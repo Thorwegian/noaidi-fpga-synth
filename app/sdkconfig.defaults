@@ -68,6 +68,11 @@ CONFIG_ESP_TASK_WDT_PANIC=y
 # over, more than the default 3584-byte main task stack holds.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 
+# C++ run-time type information: an object of a class with a virtual function
+# can be asked what it is (dynamic_cast, typeid). It takes about 2 kB of flash
+# while nothing uses it, and no RAM.
+CONFIG_COMPILER_CXX_RTTI=y
+
 # The console's tasks command: per-task state, stack high-water mark and
 # CPU share (cli_system.c).
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y
