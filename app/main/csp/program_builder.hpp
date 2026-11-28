@@ -24,7 +24,7 @@
 // operands with different offsets are still kept ceil(latency / elements)
 // rows apart, which costs nothing at sixteen elements.
 //
-// Built without exceptions or RTTI, as the firmware is.
+// Built without exceptions, as the firmware is.
 
 #pragma once
 

@@ -65,7 +65,7 @@
 // lies in the upper half, and the sinks are written through an index
 // register at the end of the pass.
 //
-// Built without exceptions or RTTI, as the firmware is.
+// Built without exceptions, as the firmware is.
 
 #pragma once
 
