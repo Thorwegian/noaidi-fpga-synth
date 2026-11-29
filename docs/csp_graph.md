@@ -5,8 +5,10 @@ License: CERN-OHL-S v2
 
 The diagram a control program is written as, in
 `app/main/csp/csp_graph.hpp`: components joined by what their pins hold.
-This is the one place the author's requirements are written down, as they
-are meant. What the diagram means is fixed here; how the CSP computes it
+This is the one place the instrument's requirements are written down, as
+they are meant. The graph's author is the sound engine
+(`app/main/sound_engine.cpp`), which decides what graph is constructed;
+these are what it asks for, and a person writes no graph by hand. What the diagram means is fixed here; how the CSP computes it
 is the compiler's, and [csp2_isa.md](csp2_isa.md) is the instruction set
 it compiles to.
 
@@ -40,6 +42,8 @@ operation on the two data types is two operations:
 - **any integer may select, a phase included.** Switching on a phase is an
   effect, not an error: the graph checks the data type and says nothing about
   what the integer means.
+- A select outside a mux's range is the mux's question. Wrapping is one way a
+  mux could answer an overflow; nothing feeds a phase into a mux yet.
 
 So nothing has to say that a wrap is wanted: the operand's type says it,
 and the author never chooses. The one operation that moves between the
@@ -70,14 +74,15 @@ integer number of phase steps per pass, added to the phase each pass. A
 knob's rate in hertz is the firmware's, and turning it into steps per
 pass is the conversion that leads from a requirement to a format.
 
-## What the author states, at the two ends
+## What the sound engine states, at the two ends
 
-Nothing inside the graph states a range. The author states two kinds of
-bound, at the two ends, and they are violated in opposite directions.
+Nothing inside the graph states a range. The sound engine states two
+kinds of bound, at the two ends, and they are violated in opposite
+directions.
 
 - **A requirement**, at the firmware's end: the range a value **must be
-  able to take**, with the smallest step the author asks for, in the
-  wish's own units. It is a floor on the design. A format that cannot
+  able to take**, with the smallest step it asks for, in the wish's own
+  units. It is a floor on the design. A format that cannot
   hold it is refused, naming the requirement.
 - **A limit**, at a partial's end: the range a value **must stay
   inside**, enforced by the hardware. It is a ceiling. A value past it
@@ -94,7 +99,9 @@ The requirements the instrument has, as they are meant:
   sizes this instrument works at. 1024 steps an octave is 1.17 cents,
   the nearest binary fit, and the fit is the compiler's to choose.
 
-Every other range follows from the components.
+Every other range follows from the components. The graph tracks no role:
+it checks the data type, and what a value is for is read from where it
+sits.
 
 ## What the graph refuses
 
@@ -109,4 +116,4 @@ Every other range follows from the components.
 Formats, the scale of a value, the accumulator's width, rows, cycles, the
 order of the program, which instances run as a vector loop, and the
 rearranging. Those are the compiler's, and they are settled from what the
-author states here.
+the sound engine states here.
