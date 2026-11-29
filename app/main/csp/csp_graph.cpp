@@ -1,4 +1,4 @@
-// csp_graph.cpp — the walk, and what it anchors
+// csp_graph.cpp — the walk, and the bound it gives each value
 //
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
@@ -13,36 +13,49 @@ namespace csp::graph {
 
 namespace {
 
-constexpr float kUnbounded = 1.0e9f;
-
-Range unbounded() {
-    return Range{-kUnbounded, kUnbounded};
+float finer(float a, float b) {
+    if (a <= 0.0f) {
+        return b;
+    }
+    if (b <= 0.0f) {
+        return a;
+    }
+    return std::min(a, b);
 }
 
-Range intersect(const Range &a, const Range &b) {
-    return Range{std::max(a.least, b.least), std::min(a.greatest, b.greatest)};
-}
-
-bool same(const Range &a, const Range &b) {
-    return a.least == b.least && a.greatest == b.greatest;
-}
-
-Range clamp_narrow(const Range &r) {
-    return Range{std::max(r.least, -kUnbounded),
-                 std::min(r.greatest, kUnbounded)};
+Bound union_of(const Bound &a, const Bound &b) {
+    Bound out;
+    out.magnitude = std::max(a.magnitude, b.magnitude);
+    out.step      = finer(a.step, b.step);
+    out.is_signed = a.is_signed || b.is_signed;
+    return out;
 }
 
 } // namespace
 
-std::string to_text(const Range &range) {
-    char text[96];
-    std::snprintf(text, sizeof text, "[%g, %g]",
-                  static_cast<double>(range.least),
-                  static_cast<double>(range.greatest));
+int bits(const Bound &bound) {
+    int count              = bound.is_signed ? 1 : 0;
+    const double magnitude = static_cast<double>(bound.magnitude);
+    if (magnitude > 1.0) {
+        count += static_cast<int>(std::ceil(std::log2(magnitude)));
+    }
+    const double step = static_cast<double>(bound.step);
+    if (step > 0.0 && step < 1.0) {
+        count += static_cast<int>(std::ceil(-std::log2(step)));
+    }
+    return count;
+}
+
+std::string to_text(const Bound &bound) {
+    char text[128];
+    std::snprintf(text, sizeof text, "{magnitude %g, step %g, %s}",
+                  static_cast<double>(bound.magnitude),
+                  static_cast<double>(bound.step),
+                  bound.is_signed ? "signed" : "unsigned");
     return text;
 }
 
-// ---- the walk -------------------------------------------------------------
+// ---- walking it -----------------------------------------------------------
 
 void Walk::refuse(Refusal::Kind kind, const Node &node, int pin,
                   const std::string &what) {
@@ -50,16 +63,7 @@ void Walk::refuse(Refusal::Kind kind, const Node &node, int pin,
 }
 
 void Walk::from(const Node &node, int pin) {
-    const std::optional<Source> &held =
-            node.pins[static_cast<std::size_t>(pin)];
-    const Key target{held && held->node ? held->node : &node,
-                     held ? held->pin : pin};
-    const bool already =
-            std::find(done_.begin(), done_.end(), target) != done_.end();
     visit_pin(node, pin, node.size);
-    if (!already && dynamic_cast<const Partials *>(&node) != nullptr) {
-        steps_.push_back(Step{Step::Kind::partial, &node, pin, node.size});
-    }
 }
 
 void Walk::visit_pin(const Node &node, int pin, int width) {
@@ -68,33 +72,24 @@ void Walk::visit_pin(const Node &node, int pin, int width) {
     }
     const std::optional<Source> &held =
             node.pins[static_cast<std::size_t>(pin)];
-    if (!held) {
+    if (!held || held->node == nullptr) {
         refuse(Refusal::Kind::open_pin, node, pin, "a pin holds no source");
         return;
     }
-    const Source &source = *held;
-    if (source.node == nullptr) {
-        refuse(Refusal::Kind::not_a_source, node, pin,
-               "a source names no node");
-        return;
-    }
-    // a fat wire runs element for element, and a still one reaches every
-    // element; anything else is a width the diagram cannot wire
-    const int inner = source.node->size;
+    const int inner = held->node->size;
     if (inner != width && inner != 1 && width != 1) {
         refuse(Refusal::Kind::width, node, pin,
                "a wire of " + std::to_string(inner) + " onto "
                        + std::to_string(width));
         return;
     }
-    visit(*source.node, source.pin, width);
+    visit(*held->node, held->pin);
 }
 
-void Walk::visit(const Node &node, int pin, int width) {
-    (void) width;
+void Walk::visit(const Node &node, int pin) {
     const Key key{&node, pin};
     if (std::find(done_.begin(), done_.end(), key) != done_.end()) {
-        return; // already computed: it does not need computing again
+        return; // computed once
     }
     if (std::find(on_the_way_.begin(), on_the_way_.end(), key)
         != on_the_way_.end()) {
@@ -103,53 +98,24 @@ void Walk::visit(const Node &node, int pin, int width) {
         return;
     }
 
-    // a state is cut in two: what it gives this pass exists when the walk
-    // starts, and what it is given is followed afterwards
-    if (const auto *state = dynamic_cast<const State *>(&node)) {
+    if (dynamic_cast<const State *>(&node) != nullptr) {
         if (pin == State::output) {
-            // what it gives this pass, and then what the pass gives it
             steps_.push_back(
                     Step{Step::Kind::state_read, &node, pin, node.size});
             done_.push_back(key);
             visit_pin(node, State::input, node.size);
             steps_.push_back(
                     Step{Step::Kind::state_write, &node, pin, node.size});
-            return;
-        }
-        if (pin == State::input) {
+        } else {
             done_.push_back(key);
-            return;
         }
-        (void) state;
+        return;
     }
 
-    if (dynamic_cast<const Parameters *>(&node) != nullptr) {
+    if (dynamic_cast<const Parameter *>(&node) != nullptr
+        || dynamic_cast<const Constant *>(&node) != nullptr) {
         steps_.push_back(Step{Step::Kind::parameter, &node, pin, node.size});
         done_.push_back(key);
-        return;
-    }
-    if (dynamic_cast<const Partials *>(&node) != nullptr) {
-        steps_.push_back(Step{Step::Kind::partial, &node, pin, node.size});
-        done_.push_back(key);
-        return;
-    }
-    if (dynamic_cast<const Constant *>(&node) != nullptr) {
-        steps_.push_back(Step{Step::Kind::operation, &node, pin, node.size});
-        done_.push_back(key);
-        return;
-    }
-
-    if (dynamic_cast<const Module *>(&node) != nullptr) {
-        // wiring: the walk passes through it
-        visit_pin(node, pin, node.size);
-        done_.push_back(key);
-        return;
-    }
-
-    const auto *operation = dynamic_cast<const Operation *>(&node);
-    if (operation == nullptr) {
-        refuse(Refusal::Kind::not_a_source, node, pin,
-               "a node that gives nothing");
         return;
     }
 
@@ -164,7 +130,11 @@ void Walk::visit(const Node &node, int pin, int width) {
     done_.push_back(key);
 }
 
-// ---- the inference --------------------------------------------------------
+// ---- the bound each value gets --------------------------------------------
+
+void Inference::note(const std::string &what) {
+    notes_.push_back(what);
+}
 
 void Inference::collect(const Node &node) {
     if (std::find(nodes_.begin(), nodes_.end(), &node) != nodes_.end()) {
@@ -188,28 +158,27 @@ std::optional<std::size_t> Inference::index_of(const Node &node,
     return std::nullopt;
 }
 
+std::size_t Inference::root_of(std::size_t at) {
+    while (parent_[at] != static_cast<int>(at)) {
+        parent_[at] = parent_[static_cast<std::size_t>(parent_[at])];
+        at          = static_cast<std::size_t>(parent_[at]);
+    }
+    return at;
+}
+
 void Inference::join_types(const Node &a, int pin_a, const Node &b, int pin_b) {
     const std::optional<std::size_t> ia = index_of(a, pin_a);
     const std::optional<std::size_t> ib = index_of(b, pin_b);
     if (!ia || !ib) {
         return;
     }
-    auto root = [this](std::size_t at) {
-        while (parent_[at] != static_cast<int>(at)) {
-            parent_[at] = parent_[static_cast<std::size_t>(parent_[at])];
-            at          = static_cast<std::size_t>(parent_[at]);
-        }
-        return at;
-    };
-    const std::size_t ra = root(*ia);
-    const std::size_t rb = root(*ib);
+    const std::size_t ra = root_of(*ia);
+    const std::size_t rb = root_of(*ib);
     if (ra == rb) {
         return;
     }
     if (types_[ra] && types_[rb] && *types_[ra] != *types_[rb]) {
-        refusals_.push_back(
-                Refusal{Refusal::Kind::joined_types, &a, pin_a,
-                        "two pins joined that carry different data types"});
+        note("two pins joined that carry different data types");
         return;
     }
     parent_[rb] = static_cast<int>(ra);
@@ -224,98 +193,69 @@ void Inference::force_type(const Node &node, int pin, DataType type) {
     if (!at) {
         return;
     }
-    std::size_t root = *at;
-    while (parent_[root] != static_cast<int>(root)) {
-        root = static_cast<std::size_t>(parent_[root]);
-    }
+    const std::size_t root = root_of(*at);
     if (types_[root] && *types_[root] != type) {
-        refusals_.push_back(Refusal{Refusal::Kind::joined_types, &node, pin,
-                                    "a pin that carries another data type"});
+        note("a pin that carries another data type");
         return;
     }
     types_[root] = type;
 }
 
-void Inference::set(const Node &node, int pin, const Range &range) {
-    if (const std::optional<std::size_t> at = index_of(node, pin)) {
-        ranges_[*at] = clamp_narrow(range);
-    }
-}
-
-void Inference::cut(const Node &node, int pin, const Range &range) {
-    const std::optional<std::size_t> at = index_of(node, pin);
-    if (!at) {
-        return;
-    }
-    ranges_[*at] =
-            clamp_narrow(intersect(ranges_[*at].value_or(unbounded()), range));
-}
-
-void Inference::of(const Partials &partials) {
+void Inference::of(const Node &root) {
     nodes_.clear();
     keys_.clear();
     parent_.clear();
     types_.clear();
-    ranges_.clear();
-    refusals_.clear();
+    bounds_.clear();
+    carried_.clear();
+    state_bounds_.clear();
+    notes_.clear();
 
-    collect(partials);
+    collect(root);
 
     for (const Node *node : nodes_) {
         for (int pin = 0; pin < static_cast<int>(node->pins.size()); ++pin) {
             keys_.push_back(Key{node, pin});
             parent_.push_back(static_cast<int>(keys_.size()) - 1);
             types_.push_back(std::nullopt);
-            ranges_.push_back(std::nullopt);
+            bounds_.push_back(std::nullopt);
+            carried_.push_back(std::nullopt);
+            state_bounds_.push_back(std::nullopt);
         }
     }
 
-    // ---- what each node says about the data types of its pins
+    // ---- the data types: a selector takes its index as an integer, a
+    // comparator takes two of one type, and a connection carries one type
     for (const Node *node : nodes_) {
-        if (const auto *parameters = dynamic_cast<const Parameters *>(node)) {
-            for (int pin = 0; pin < static_cast<int>(parameters->stated.size());
+        if (const auto *parameter = dynamic_cast<const Parameter *>(node)) {
+            for (int pin = 0; pin < static_cast<int>(parameter->stated.size());
                  ++pin) {
                 force_type(
                         *node, pin,
-                        parameters->stated[static_cast<std::size_t>(pin)].type);
-            }
-        } else if (const auto *sinks = dynamic_cast<const Partials *>(node)) {
-            for (int pin = 0; pin < static_cast<int>(sinks->stated.size());
-                 ++pin) {
-                force_type(*node, pin,
-                           sinks->stated[static_cast<std::size_t>(pin)].type);
+                        parameter->stated[static_cast<std::size_t>(pin)].type);
             }
         } else if (const auto *constant =
                            dynamic_cast<const Constant *>(node)) {
             force_type(*node, Constant::output, constant->type);
         } else if (dynamic_cast<const State *>(node) != nullptr) {
             join_types(*node, State::input, *node, State::output);
-        } else if (dynamic_cast<const Comparison *>(node) != nullptr) {
-            const int operands = static_cast<int>(node->pins.size()) - 1;
-            for (int at = 1; at < operands; ++at) {
-                join_types(*node, Operation::input, *node,
-                           Operation::input + at);
-            }
+        } else if (dynamic_cast<const Comparator *>(node) != nullptr) {
+            join_types(*node, Operation::input, *node, Operation::input + 1);
             force_type(*node, Operation::output, DataType::integer);
-        } else if (dynamic_cast<const Mux *>(node) != nullptr) {
-            force_type(*node, Mux::select, DataType::integer);
-            const int sinks = static_cast<int>(node->pins.size()) - 2;
-            for (int at = 0; at < sinks; ++at) {
-                join_types(*node, Operation::output, *node, Mux::sink + at);
+        } else if (dynamic_cast<const Selector *>(node) != nullptr) {
+            force_type(*node, Selector::select, DataType::integer);
+            const int sources = static_cast<int>(node->pins.size()) - 2;
+            for (int at = 0; at < sources; ++at) {
+                join_types(*node, Operation::output, *node,
+                           Selector::source + at);
             }
         } else if (dynamic_cast<const Operation *>(node) != nullptr) {
-            // sum, product, minimum, maximum and absolute value are reals,
-            // and an integer is not arithmetic
             for (int pin = 0; pin < static_cast<int>(node->pins.size());
                  ++pin) {
                 join_types(*node, Operation::output, *node, pin);
                 force_type(*node, pin, DataType::real);
             }
         }
-    }
-
-    // a connection joins two pins, and they carry one type
-    for (const Node *node : nodes_) {
         for (int pin = 0; pin < static_cast<int>(node->pins.size()); ++pin) {
             const std::optional<Source> &held =
                     node->pins[static_cast<std::size_t>(pin)];
@@ -325,254 +265,230 @@ void Inference::of(const Partials &partials) {
         }
     }
 
-    // ---- what each place states, before the walk anchors anything
-    for (const Node *node : nodes_) {
-        if (const auto *parameters = dynamic_cast<const Parameters *>(node)) {
-            for (int pin = 0; pin < static_cast<int>(parameters->stated.size());
-                 ++pin) {
-                const auto &stated =
-                        parameters->stated[static_cast<std::size_t>(pin)];
-                if (stated.type == DataType::real) {
-                    set(*node, pin, stated.requirement.range);
-                }
-            }
-        } else if (const auto *sinks = dynamic_cast<const Partials *>(node)) {
-            for (int pin = 0; pin < static_cast<int>(sinks->stated.size());
-                 ++pin) {
-                set(*node, pin,
-                    sinks->stated[static_cast<std::size_t>(pin)].permitted);
-            }
-        } else if (const auto *constant =
-                           dynamic_cast<const Constant *>(node)) {
-            set(*node, Constant::output,
-                Range{constant->value, constant->value});
-        } else if (dynamic_cast<const Comparison *>(node) != nullptr) {
-            set(*node, Operation::output, Range{0.0f, 1.0f});
-        } else if (dynamic_cast<const Mux *>(node) != nullptr) {
-            set(*node, Mux::select,
-                Range{0.0f, static_cast<float>(node->pins.size() - 3)});
-        } else if (const auto *state = dynamic_cast<const State *>(node)) {
-            if (state->kind == State::Kind::wrap) {
-                // a turn: normalized, and nothing above it constrains it
-                set(*node, State::output, Range{0.0f, 1.0f});
-                set(*node, State::input, Range{0.0f, 1.0f});
-            }
-        }
-    }
+    // ---- the bounds, and a state's own from its source with the state
+    // unknown: that is what closes a loop instead of widening it
+    derive_state_bounds();
 
-    // ---- and then the bounds, in both directions, until they stop moving
-    for (int round = 0; round < 64; ++round) {
-        if (!one_round()) {
-            break;
+    // what the first pass worked out was with the states unknown: it served to
+    // give them their bounds, and it is not the answer for anything else
+    std::fill(bounds_.begin(), bounds_.end(), std::nullopt);
+
+    for (const Node *node : nodes_) {
+        for (int pin = 0; pin < static_cast<int>(node->pins.size()); ++pin) {
+            carry(*node, pin, true);
         }
     }
 }
 
-bool Inference::one_round() {
-    bool moved  = false;
-    auto before = ranges_;
-
+void Inference::derive_state_bounds() {
     for (const Node *node : nodes_) {
-        const int pin_count = static_cast<int>(node->pins.size());
-
-        // a producer must fit every pin that holds it
-        for (int pin = 0; pin < pin_count; ++pin) {
-            const std::optional<std::size_t> at = index_of(*node, pin);
-            if (!at || !ranges_[*at]) {
-                continue;
-            }
-            const std::optional<Source> &held =
-                    node->pins[static_cast<std::size_t>(pin)];
-            if (!held || held->node == nullptr) {
-                continue;
-            }
-            cut(*held->node, held->pin, *ranges_[*at]);
-            if (dynamic_cast<const Module *>(node) != nullptr) {
-                // a module's pin is a wire, so what it holds is what it is
-                if (const auto inner = range(*held->node, held->pin)) {
-                    cut(*node, pin, *inner);
-                }
-            }
-        }
-
-        // and a wire's pin sees what its source can give: that is the other
-        // walk, and without it a pin only knows what it must fit
-        if (dynamic_cast<const Operation *>(node) != nullptr
-            || dynamic_cast<const Module *>(node) != nullptr) {
-            for (int pin = 0; pin < pin_count; ++pin) {
-                const std::optional<Source> &held =
-                        node->pins[static_cast<std::size_t>(pin)];
-                if (!held || held->node == nullptr) {
-                    continue;
-                }
-                if (const auto given = range(*held->node, held->pin)) {
-                    cut(*node, pin, *given);
-                }
-            }
-        }
-
-        const auto *operation = dynamic_cast<const Operation *>(node);
-        if (operation == nullptr) {
-            if (dynamic_cast<const State *>(node) != nullptr) {
-                // one place, one bound: the pass's input is what the place
-                // stores, and its output is what the place gives
-                if (const auto in = range(*node, State::input)) {
-                    cut(*node, State::output, *in);
-                }
-                if (const auto out = range(*node, State::output)) {
-                    cut(*node, State::input, *out);
-                }
-            }
+        if (dynamic_cast<const State *>(node) == nullptr) {
             continue;
         }
-
-        const int operands = pin_count - 1;
-        std::vector<Range> in;
-        bool all = true;
-        for (int at = 0; at < operands; ++at) {
-            const std::optional<Range> r = range(*node, Operation::input + at);
-            if (!r) {
-                all = false;
-                break;
-            }
-            in.push_back(*r);
+        std::optional<Bound> bound = of_pin(*node, State::input, false);
+        state_bounds_[*index_of(*node, State::output)] = bound;
+        const auto *state = dynamic_cast<const State *>(node);
+        if (state->written_by_the_engine) {
+            notes_.push_back(
+                    "the engine writes a state: its bound is the union of "
+                    "what it writes and what the source gives");
         }
+    }
+    // the engine's writes have to fit too
+    for (const Node *node : nodes_) {
+        const auto *state = dynamic_cast<const State *>(node);
+        if (state == nullptr || !state->written_by_the_engine) {
+            continue;
+        }
+        std::optional<Bound> &at =
+                state_bounds_[*index_of(*node, State::output)];
+        at = at ? std::optional<Bound>(
+                          union_of(*at, *state->written_by_the_engine))
+                : state->written_by_the_engine;
+    }
+}
 
-        // forward: what the computation can give, from what it is given
-        if (all) {
-            Range out = unbounded();
-            if (dynamic_cast<const Sum *>(node) != nullptr) {
-                float least    = 0.0f;
-                float greatest = 0.0f;
-                for (const Range &r : in) {
-                    least += r.least;
-                    greatest += r.greatest;
+std::optional<Bound> Inference::of_pin(const Node &node, int pin,
+                                       bool states_known) {
+    const std::optional<std::size_t> at = index_of(node, pin);
+    if (!at) {
+        return std::nullopt;
+    }
+    if (bounds_[*at]) {
+        return bounds_[*at];
+    }
+
+    std::optional<Bound> result;
+
+    if (dynamic_cast<const State *>(&node) != nullptr) {
+        if (pin == State::output) {
+            result = states_known ? state_bounds_[*at] : std::nullopt;
+        } else {
+            const std::optional<Source> &held =
+                    node.pins[static_cast<std::size_t>(pin)];
+            if (held && held->node != nullptr) {
+                result = of_pin(*held->node, held->pin, states_known);
+            }
+        }
+    } else if (const auto *parameter = dynamic_cast<const Parameter *>(&node)) {
+        if (pin < static_cast<int>(parameter->stated.size())) {
+            result = parameter->stated[static_cast<std::size_t>(pin)].bound;
+        }
+    } else if (const auto *constant = dynamic_cast<const Constant *>(&node)) {
+        result = constant->bound;
+    } else if (dynamic_cast<const Operation *>(&node) != nullptr) {
+        if (pin == Operation::output) {
+            const int operands = static_cast<int>(node.pins.size()) - 1;
+            std::vector<Bound> known;
+            int unknown = 0;
+            const bool is_selector =
+                    dynamic_cast<const Selector *>(&node) != nullptr;
+            const int first = is_selector ? static_cast<int>(Selector::source)
+                                          : static_cast<int>(Operation::input);
+            const int count = is_selector ? operands - 1 : operands;
+            for (int at_operand = 0; at_operand < count; ++at_operand) {
+                const int operand_pin = first + at_operand;
+                const std::optional<Source> &held =
+                        node.pins[static_cast<std::size_t>(operand_pin)];
+                std::optional<Bound> bound;
+                if (held && held->node != nullptr) {
+                    bound = of_pin(*held->node, held->pin, states_known);
                 }
-                out = Range{least, greatest};
-            } else if (dynamic_cast<const Product *>(node) != nullptr) {
-                float least    = in.front().least;
-                float greatest = in.front().greatest;
-                for (std::size_t at = 1; at < in.size(); ++at) {
-                    const float a[4] = {least * in[at].least,
-                                        least * in[at].greatest,
-                                        greatest * in[at].least,
-                                        greatest * in[at].greatest};
-                    least            = std::min({a[0], a[1], a[2], a[3]});
-                    greatest         = std::max({a[0], a[1], a[2], a[3]});
-                }
-                out = Range{least, greatest};
-            } else if (dynamic_cast<const Minimum *>(node) != nullptr) {
-                float least    = unbounded().greatest;
-                float greatest = unbounded().greatest;
-                for (const Range &r : in) {
-                    least    = std::min(least, r.least);
-                    greatest = std::min(greatest, r.greatest);
-                }
-                out = Range{least, greatest};
-            } else if (dynamic_cast<const Maximum *>(node) != nullptr) {
-                float least    = -unbounded().greatest;
-                float greatest = -unbounded().greatest;
-                for (const Range &r : in) {
-                    least    = std::max(least, r.least);
-                    greatest = std::max(greatest, r.greatest);
-                }
-                out = Range{least, greatest};
-            } else if (dynamic_cast<const AbsoluteValue *>(node) != nullptr) {
-                const Range &r = in.front();
-                if (r.least >= 0.0f) {
-                    out = r;
-                } else if (r.greatest <= 0.0f) {
-                    out = Range{-r.greatest, -r.least};
+                if (bound) {
+                    known.push_back(*bound);
                 } else {
-                    out = Range{0.0f, std::max(-r.least, r.greatest)};
-                }
-            } else if (dynamic_cast<const Comparison *>(node) != nullptr) {
-                out = Range{0.0f, 1.0f};
-            } else if (dynamic_cast<const Mux *>(node) != nullptr) {
-                float least    = unbounded().greatest;
-                float greatest = -unbounded().greatest;
-                for (int pin = Mux::sink; pin < pin_count; ++pin) {
-                    if (const auto r = range(*node, pin)) {
-                        least    = std::min(least, r->least);
-                        greatest = std::max(greatest, r->greatest);
-                    }
-                }
-                if (least <= greatest) {
-                    out = Range{least, greatest};
+                    ++unknown;
                 }
             }
-            cut(*node, Operation::output, out);
-        }
 
-        // backward: what the computation needs, from what is asked of it
-        const std::optional<Range> asked = range(*node, Operation::output);
-        if (asked) {
-            if (dynamic_cast<const Sum *>(node) != nullptr) {
-                for (int at = 0; at < operands; ++at) {
-                    float others_least    = 0.0f;
-                    float others_greatest = 0.0f;
-                    for (int other = 0; other < operands; ++other) {
-                        if (other == at) {
-                            continue;
-                        }
-                        const std::optional<Range> r =
-                                range(*node, Operation::input + other);
-                        if (!r) {
-                            others_least    = -unbounded().greatest;
-                            others_greatest = unbounded().greatest;
-                            break;
-                        }
-                        others_least += r->least;
-                        others_greatest += r->greatest;
-                    }
-                    cut(*node, Operation::input + at,
-                        Range{asked->least - others_greatest,
-                              asked->greatest - others_least});
+            const bool sum_like =
+                    dynamic_cast<const Sum *>(&node) != nullptr
+                    || dynamic_cast<const Minimum *>(&node) != nullptr
+                    || dynamic_cast<const Maximum *>(&node) != nullptr
+                    || dynamic_cast<const Selector *>(&node) != nullptr;
+            if (dynamic_cast<const Comparator *>(&node) != nullptr) {
+                if (unknown == 0) {
+                    Bound one;
+                    one.magnitude = 1.0f;
+                    one.step      = 1.0f;
+                    one.is_signed = false;
+                    result        = one;
                 }
-            } else if (dynamic_cast<const Product *>(node) != nullptr) {
-                // only a product by a stated number can be undone
-                for (int at = 0; at < operands; ++at) {
-                    float scale = 1.0f;
-                    bool known  = true;
-                    for (int other = 0; other < operands; ++other) {
-                        if (other == at) {
-                            continue;
+            } else if (sum_like) {
+                // an unknown operand is dropped: the bound is what the known
+                // ones give
+                if (!known.empty()) {
+                    Bound bound;
+                    const bool is_sum =
+                            dynamic_cast<const Sum *>(&node) != nullptr;
+                    const bool is_min =
+                            dynamic_cast<const Minimum *>(&node) != nullptr;
+                    const bool is_max =
+                            dynamic_cast<const Maximum *>(&node) != nullptr;
+                    if (is_sum) {
+                        float magnitude = 0.0f;
+                        bool any_signed = false;
+                        float step      = known.front().step;
+                        for (const Bound &operand : known) {
+                            magnitude += operand.magnitude;
+                            step       = finer(step, operand.step);
+                            any_signed = any_signed || operand.is_signed;
                         }
-                        const std::optional<Range> r =
-                                range(*node, Operation::input + other);
-                        if (!r || r->least != r->greatest || r->least == 0.0f) {
-                            known = false;
-                            break;
+                        bound.magnitude = magnitude;
+                        bound.step      = step;
+                        bound.is_signed = any_signed;
+                    } else if (is_min || is_max) {
+                        bool all_unsigned = true;
+                        float largest     = 0.0f;
+                        float smallest    = known.front().magnitude;
+                        float step        = known.front().step;
+                        bool any_signed   = false;
+                        for (const Bound &operand : known) {
+                            largest    = std::max(largest, operand.magnitude);
+                            smallest   = std::min(smallest, operand.magnitude);
+                            step       = finer(step, operand.step);
+                            any_signed = any_signed || operand.is_signed;
+                            all_unsigned = all_unsigned && !operand.is_signed;
                         }
-                        scale *= r->least;
-                    }
-                    if (!known) {
-                        continue;
-                    }
-                    if (scale > 0.0f) {
-                        cut(*node, Operation::input + at,
-                            Range{asked->least / scale,
-                                  asked->greatest / scale});
+                        bound.magnitude =
+                                (is_min && all_unsigned) ? smallest : largest;
+                        bound.step      = step;
+                        bound.is_signed = any_signed;
                     } else {
-                        cut(*node, Operation::input + at,
-                            Range{asked->greatest / scale,
-                                  asked->least / scale});
+                        // a selector: the largest magnitude and the finest step
+                        float largest   = 0.0f;
+                        float step      = known.front().step;
+                        bool any_signed = false;
+                        for (const Bound &operand : known) {
+                            largest    = std::max(largest, operand.magnitude);
+                            step       = finer(step, operand.step);
+                            any_signed = any_signed || operand.is_signed;
+                        }
+                        bound.magnitude = largest;
+                        bound.step      = step;
+                        bound.is_signed = any_signed;
                     }
+                    result = bound;
+                }
+            } else if (dynamic_cast<const AbsoluteValue *>(&node) != nullptr) {
+                if (unknown == 0 && !known.empty()) {
+                    Bound bound     = known.front();
+                    bound.is_signed = false;
+                    result          = bound;
+                }
+            } else {
+                // a product: without a factor's bound there is no bound at all
+                if (unknown == 0 && !known.empty()) {
+                    Bound bound;
+                    float magnitude = 1.0f;
+                    float step      = 1.0f;
+                    bool any_signed = false;
+                    for (const Bound &operand : known) {
+                        magnitude *= operand.magnitude;
+                        step *= operand.step;
+                        any_signed = any_signed || operand.is_signed;
+                    }
+                    bound.magnitude = magnitude;
+                    bound.step      = step;
+                    bound.is_signed = any_signed;
+                    result          = bound;
                 }
             }
+        } else {
+            const std::optional<Source> &held =
+                    node.pins[static_cast<std::size_t>(pin)];
+            if (held && held->node != nullptr) {
+                result = of_pin(*held->node, held->pin, states_known);
+            }
+        }
+    } else {
+        const std::optional<Source> &held =
+                node.pins[static_cast<std::size_t>(pin)];
+        if (held && held->node != nullptr) {
+            result = of_pin(*held->node, held->pin, states_known);
         }
     }
 
-    for (std::size_t at = 0; at < ranges_.size(); ++at) {
-        const std::optional<Range> a = before[at];
-        const std::optional<Range> b = ranges_[at];
-        if (static_cast<bool>(a) != static_cast<bool>(b)
-            || (a && !same(*a, *b))) {
-            moved = true;
-            break;
-        }
+    bounds_[*at] = result;
+    return result;
+}
+
+void Inference::carry(const Node &node, int pin, bool states_known) {
+    const std::optional<std::size_t> at = index_of(node, pin);
+    if (!at) {
+        return;
     }
-    return moved;
+    if (!bounds_[*at]) {
+        bounds_[*at] = of_pin(node, pin, states_known);
+    }
+}
+
+std::optional<Bound> Inference::bound(const Node &node, int pin) const {
+    const std::optional<std::size_t> at = index_of(node, pin);
+    if (!at) {
+        return std::nullopt;
+    }
+    return bounds_[*at];
 }
 
 std::optional<DataType> Inference::type(const Node &node, int pin) const {
@@ -585,14 +501,6 @@ std::optional<DataType> Inference::type(const Node &node, int pin) const {
         root = static_cast<std::size_t>(parent_[root]);
     }
     return types_[root];
-}
-
-std::optional<Range> Inference::range(const Node &node, int pin) const {
-    const std::optional<std::size_t> at = index_of(node, pin);
-    if (!at) {
-        return std::nullopt;
-    }
-    return ranges_[*at];
 }
 
 } // namespace csp::graph

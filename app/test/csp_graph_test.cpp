@@ -1,12 +1,12 @@
-// csp_graph_test.cpp — the CSP graph on the host: a diagram is walked both
-// ways, and the walk anchors the bounds
+// csp_graph_test.cpp — the CSP graph on the host, to Revision D
 //
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-// The example is an ADSR: a level that saturates and a stage that is an
-// integer of three values. Neither states a bound. The level's comes from the
-// gain sink it must fit, and the stage's from the mux it selects into.
+// The example is an envelope: an aim of 1.3, a sustain and a zero, three
+// rates, a level and a stage. The level is a state whose bound nothing states:
+// the walk closes the loop on the bound of its source, with the level itself
+// taken as unknown, and gets 1.3.
 
 #include <cmath>
 #include <cstdio>
@@ -28,231 +28,272 @@ void check(bool ok, const std::string &what) {
     }
 }
 
-bool same(const std::optional<Range> &range, float least, float greatest) {
-    return range && std::abs(range->least - least) < 1e-3f
-           && std::abs(range->greatest - greatest) < 1e-3f;
+constexpr float step = 1.0f / 16384.0f; // Q4.14's smallest increment
+
+bool close(float a, float b, float tolerance) {
+    return std::abs(a - b) <= tolerance;
 }
 
-// ---- the example: an ADSR -------------------------------------------------
+bool is(const std::optional<Bound> &bound, float magnitude, float increment,
+        bool is_signed, float tolerance = 1e-6f) {
+    return bound && close(bound->magnitude, magnitude, tolerance)
+           && close(bound->step, increment, increment * 1e-3f)
+           && bound->is_signed == is_signed;
+}
 
-// The level is a place, and so is the stage. The stage is an integer of three
-// values, and it advances by a table: the next stage of attack is decay, of
-// decay is release, and of release is release.
-struct Envelope : Module {
-    enum Pin { attack, decay, sustain, release, level_out, count };
+// ---- the example: an envelope --------------------------------------------
 
-    State level{State::Kind::saturate};
-    State stage;
-    Constant one{1.0f};
-    Constant zero{0.0f};
-    Constant minus_one{-1.0f};
-    Constant decay_index{DataType::integer, 1.0f};
-    Constant release_index{DataType::integer, 2.0f};
-    Comparison arrived{Comparison::At::least};
-    Mux next_stage{3}; // whose select is the stage
-    Mux advanced{2};   // whose select is whether the target is reached
-    Mux target{3};     // whose select is the stage
-    Mux rate{3};       // whose select is the stage
-    Product negated{2};
-    Sum difference{2};
-    Product step{2};
-    Sum raised{2};
+// What the firmware provides: the targets and the rates of one voice's
+// envelope.
+struct EnvelopeKnobs : Parameter {
+    enum Pin {
+        target_attack,
+        target_decay,
+        target_release,
+        rate_attack,
+        rate_decay,
+        rate_release,
+        count
+    };
 
-    Envelope() : Module(count) {
-        target.pins[Mux::select]   = {&stage, State::output};
-        target.pins[Mux::sink]     = {&one, Constant::output};
-        target.pins[Mux::sink + 1] = {this, sustain};
-        target.pins[Mux::sink + 2] = {&zero, Constant::output};
-
-        rate.pins[Mux::select]   = {&stage, State::output};
-        rate.pins[Mux::sink]     = {this, attack};
-        rate.pins[Mux::sink + 1] = {this, decay};
-        rate.pins[Mux::sink + 2] = {this, release};
-
-        arrived.pins[Operation::input]     = {&level, State::output};
-        arrived.pins[Operation::input + 1] = {&target, Operation::output};
-
-        next_stage.pins[Mux::select]   = {&stage, State::output};
-        next_stage.pins[Mux::sink]     = {&decay_index, Constant::output};
-        next_stage.pins[Mux::sink + 1] = {&release_index, Constant::output};
-        next_stage.pins[Mux::sink + 2] = {&release_index, Constant::output};
-
-        advanced.pins[Mux::select]   = {&arrived, Operation::output};
-        advanced.pins[Mux::sink]     = {&stage, State::output};
-        advanced.pins[Mux::sink + 1] = {&next_stage, Operation::output};
-        stage.pins[State::input]     = {&advanced, Operation::output};
-
-        negated.pins[Operation::input]        = {&level, State::output};
-        negated.pins[Operation::input + 1]    = {&minus_one, Constant::output};
-        difference.pins[Operation::input]     = {&target, Operation::output};
-        difference.pins[Operation::input + 1] = {&negated, Operation::output};
-        step.pins[Operation::input]           = {&rate, Operation::output};
-        step.pins[Operation::input + 1]   = {&difference, Operation::output};
-        raised.pins[Operation::input]     = {&level, State::output};
-        raised.pins[Operation::input + 1] = {&step, Operation::output};
-        level.pins[State::input]          = {&raised, Operation::output};
-
-        pins[level_out] = {&level, State::output};
+    EnvelopeKnobs() : Parameter(count) {
+        // an attack aims past full scale: that is what makes the comparator
+        // see the level reach it
+        stated[target_attack]  = {DataType::real, {1.3f, step, false}};
+        stated[target_decay]   = {DataType::real, {1.0f, step, false}};
+        stated[target_release] = {DataType::real, {0.0f, step, false}};
+        // a rate is the share of the distance a pass covers
+        stated[rate_attack]  = {DataType::real, {1.0f, step, false}};
+        stated[rate_decay]   = {DataType::real, {1.0f, step, false}};
+        stated[rate_release] = {DataType::real, {1.0f, step, false}};
     }
 };
 
-struct EnvelopeKnobs : Parameters {
-    enum Pin { attack, decay, sustain, release, count };
-
-    EnvelopeKnobs() : Parameters(count) {
-        // a rate is a step per pass, and a level is a level
-        stated[attack]  = {DataType::real, {{0.0f, 1.0f}, 1.0f / 1024.0f}};
-        stated[decay]   = {DataType::real, {{0.0f, 1.0f}, 1.0f / 1024.0f}};
-        stated[sustain] = {DataType::real, {{0.0f, 1.0f}, 1.0f / 1024.0f}};
-        stated[release] = {DataType::real, {{0.0f, 1.0f}, 1.0f / 1024.0f}};
-    }
-};
-
-struct PartialsForTest : csp::graph::Partials {
+// What the graph provides to the partials: the gain, in the platform's word.
+struct GainSink : Parameter {
     enum Pin { gain, count };
 
-    PartialsForTest() : csp::graph::Partials(count) {
-        // a sink is a word, and a gain is 0 to 1 of it
-        stated[gain] = {DataType::real, Format{18, 14}, {0.0f, 1.0f}};
+    GainSink() : Parameter(count) {
+        // Q4.14: a magnitude of 8 at a step of 2^-14, signed
+        stated[gain] = {DataType::real, {8.0f, step, true}};
     }
 };
 
-// The synth's envelope, wired to the gain its partial takes.
-struct Voice {
+struct Envelope {
     EnvelopeKnobs knobs;
-    Envelope envelope;
-    PartialsForTest partials;
+    GainSink sink;
 
-    Voice() {
-        envelope.pins[Envelope::attack]      = {&knobs, EnvelopeKnobs::attack};
-        envelope.pins[Envelope::decay]       = {&knobs, EnvelopeKnobs::decay};
-        envelope.pins[Envelope::sustain]     = {&knobs, EnvelopeKnobs::sustain};
-        envelope.pins[Envelope::release]     = {&knobs, EnvelopeKnobs::release};
-        partials.pins[PartialsForTest::gain] = {&envelope, Envelope::level_out};
+    State level; // a state, and nothing states its bound
+    State stage; // a state the engine also writes
+
+    Constant one{1.0f, {1.0f, 1.0f, false}};
+    Constant minus_one{-1.0f, {1.0f, 1.0f, true}};
+    Constant next_stage{DataType::integer, 1.0f, {1.0f, 1.0f, false}};
+
+    Selector target{3};
+    Selector rate{3};
+    Sum distance{2};
+    Product negated{2};
+    Product step_product{2};
+    Sum raised{2};
+    Comparator reached;
+    Selector advance{2};
+
+    Envelope() {
+        stage.written_by_the_engine = Bound{2.0f, 1.0f, false};
+
+        target.pins[Selector::select] = {&stage, State::output};
+        target.pins[Selector::source] = {&knobs, EnvelopeKnobs::target_attack};
+        target.pins[Selector::source + 1] = {&knobs,
+                                             EnvelopeKnobs::target_decay};
+        target.pins[Selector::source + 2] = {&knobs,
+                                             EnvelopeKnobs::target_release};
+
+        rate.pins[Selector::select]     = {&stage, State::output};
+        rate.pins[Selector::source]     = {&knobs, EnvelopeKnobs::rate_attack};
+        rate.pins[Selector::source + 1] = {&knobs, EnvelopeKnobs::rate_decay};
+        rate.pins[Selector::source + 2] = {&knobs, EnvelopeKnobs::rate_release};
+
+        negated.pins[Operation::input]     = {&level, State::output};
+        negated.pins[Operation::input + 1] = {&minus_one, Constant::output};
+
+        distance.pins[Operation::input]     = {&target, Operation::output};
+        distance.pins[Operation::input + 1] = {&negated, Operation::output};
+
+        step_product.pins[Operation::input]     = {&rate, Operation::output};
+        step_product.pins[Operation::input + 1] = {&distance,
+                                                   Operation::output};
+
+        raised.pins[Operation::input]     = {&level, State::output};
+        raised.pins[Operation::input + 1] = {&step_product, Operation::output};
+        level.pins[State::input]          = {&raised, Operation::output};
+
+        reached.pins[Operation::input]     = {&level, State::output};
+        reached.pins[Operation::input + 1] = {&one, Constant::output};
+
+        advance.pins[Selector::select]     = {&reached, Operation::output};
+        advance.pins[Selector::source]     = {&stage, State::output};
+        advance.pins[Selector::source + 1] = {&next_stage, Constant::output};
+        stage.pins[State::input]           = {&advance, Operation::output};
+
+        sink.pins[GainSink::gain] = {&level, State::output};
     }
 };
 
-// ---- the bounds the walk anchors -----------------------------------------
+// ---- the bound the walk gives --------------------------------------------
 
-void test_the_level_is_anchored_above() {
-    const Voice voice;
+void test_the_level_closes_on_its_source() {
+    Envelope envelope;
     Inference inference;
-    inference.of(voice.partials);
+    inference.of(envelope.sink);
 
-    check(inference.refusals().empty(),
-          "an ADSR wired to a gain is not refused");
-    check(inference.type(voice.envelope.level, State::output) == DataType::real,
-          "a level is a real");
-    check(same(inference.range(voice.envelope.level, State::output), 0.0f,
-               1.0f),
-          "the level's bound is the gain sink it must fit");
-    check(same(inference.range(voice.envelope.level, State::input), 0.0f, 1.0f),
-          "and one place has one bound");
+    const std::optional<Bound> bound =
+            inference.bound(envelope.level, State::output);
+    if (bound) {
+        std::printf("level %s\n", to_text(*bound).c_str());
+    }
+    check(is(bound, 1.3f, step * step, false),
+          "the level's bound is the aim, and its step is the rates' multiplied");
+    check(bits(*bound) == 1 + 28,
+          "and that takes 29 bits: one magnitude and 28 of fraction");
 }
 
-void test_the_stage_is_a_set() {
-    const Voice voice;
+void test_the_stage_is_the_set_it_selects() {
+    Envelope envelope;
     Inference inference;
-    inference.of(voice.partials);
+    inference.of(envelope.sink);
 
-    check(inference.type(voice.envelope.stage, State::output)
-                  == DataType::integer,
-          "a stage is an integer");
-    check(same(inference.range(voice.envelope.stage, State::output), 0.0f,
-               2.0f),
-          "the stage's set is the three stages its mux holds");
-    check(same(inference.range(voice.envelope.next_stage, Operation::output),
-               1.0f, 2.0f),
-          "the table gives decay and release, and never attack");
+    check(is(inference.bound(envelope.stage, State::output), 2.0f, 1.0f, false),
+          "the stage's bound is the set the engine writes, three stages");
+    check(inference.type(envelope.stage, State::output) == DataType::integer,
+          "and a stage is an integer");
+    check(is(inference.bound(envelope.reached, Operation::output), 1.0f, 1.0f,
+             false),
+          "a comparator gives one bit");
 }
 
-void test_an_integer_is_not_arithmetic() {
-    Voice voice;
+void test_the_words_bits() {
+    const Bound gain{8.0f, step, true};
+    check(bits(gain) == 18,
+          "Q4.14: a sign, three magnitude bits and fourteen of fraction");
+    Bound unsigned_gain     = gain;
+    unsigned_gain.is_signed = false;
+    check(bits(unsigned_gain) == 17, "and unsigned, it is one bit shorter");
+    check(bits(Bound{1.3f, step * step, false}) == 29, "the level takes 29");
+}
+
+// ---- the rules, one at a time --------------------------------------------
+
+struct TwoKnobs : Parameter {
+    enum Pin { a, b, count };
+
+    TwoKnobs(float magnitude_a, bool signed_a, float magnitude_b, bool signed_b)
+        : Parameter(count) {
+        stated[a] = {DataType::real, {magnitude_a, step, signed_a}};
+        stated[b] = {DataType::real, {magnitude_b, step, signed_b}};
+    }
+};
+
+void test_a_sum_adds_magnitudes() {
+    TwoKnobs knobs{8.0f, false, 8.0f, false};
     Sum sum{2};
-    sum.pins[Operation::input]     = {&voice.envelope.stage, State::output};
-    sum.pins[Operation::input + 1] = {&voice.envelope.one, Constant::output};
-    voice.partials.pins[PartialsForTest::gain] = {&sum, Operation::output};
+    sum.pins[Operation::input]     = {&knobs, TwoKnobs::a};
+    sum.pins[Operation::input + 1] = {&knobs, TwoKnobs::b};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&sum, Operation::output};
 
     Inference inference;
-    inference.of(voice.partials);
-    bool refused = false;
-    for (const Refusal &refusal : inference.refusals()) {
-        if (refusal.kind == Refusal::Kind::joined_types) {
-            refused = true;
-        }
-    }
-    check(refused, "a sum of an integer and a real is refused");
+    inference.of(sink);
+    check(is(inference.bound(sum, Operation::output), 16.0f, step, false),
+          "a sum of two magnitudes of 8 has a magnitude of 16, and stays unsigned");
 }
 
-void test_a_real_does_not_select() {
-    Voice voice;
-    Mux mux{2};
-    mux.pins[Mux::select]   = {&voice.envelope.level, State::output};
-    mux.pins[Mux::sink]     = {&voice.envelope.one, Constant::output};
-    mux.pins[Mux::sink + 1] = {&voice.envelope.zero, Constant::output};
-    voice.partials.pins[PartialsForTest::gain] = {&mux, Operation::output};
+void test_the_minimum_of_unsigned_is_smaller() {
+    TwoKnobs knobs{8.0f, false, 1.0f, false};
+    Minimum smaller{2};
+    smaller.pins[Operation::input]     = {&knobs, TwoKnobs::a};
+    smaller.pins[Operation::input + 1] = {&knobs, TwoKnobs::b};
+    Maximum larger{2};
+    larger.pins[Operation::input]     = {&knobs, TwoKnobs::a};
+    larger.pins[Operation::input + 1] = {&knobs, TwoKnobs::b};
+    Sum both{2};
+    both.pins[Operation::input]     = {&smaller, Operation::output};
+    both.pins[Operation::input + 1] = {&larger, Operation::output};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&both, Operation::output};
 
     Inference inference;
-    inference.of(voice.partials);
-    bool refused = false;
-    for (const Refusal &refusal : inference.refusals()) {
-        if (refusal.kind == Refusal::Kind::joined_types) {
-            refused = true;
+    inference.of(sink);
+    check(is(inference.bound(smaller, Operation::output), 1.0f, step, false),
+          "a minimum of two unsigned values keeps the smaller magnitude");
+    check(is(inference.bound(larger, Operation::output), 8.0f, step, false),
+          "a maximum keeps the larger");
+}
+
+void test_a_signed_operand_makes_the_sum_signed() {
+    TwoKnobs knobs{8.0f, false, 2.0f, true};
+    Sum sum{2};
+    sum.pins[Operation::input]     = {&knobs, TwoKnobs::a};
+    sum.pins[Operation::input + 1] = {&knobs, TwoKnobs::b};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&sum, Operation::output};
+
+    Inference inference;
+    inference.of(sink);
+    check(is(inference.bound(sum, Operation::output), 10.0f, step, true),
+          "a signed operand makes the sum signed");
+}
+
+void test_an_integer_where_a_real_belongs() {
+    Envelope envelope;
+    envelope.advance.pins[Selector::select] = {&envelope.distance,
+                                               Operation::output};
+
+    Inference inference;
+    inference.of(envelope.sink);
+    bool noted = false;
+    for (const std::string &note : inference.notes()) {
+        if (note.find("data types") != std::string::npos) {
+            noted = true;
         }
     }
-    check(refused,
-          "a level does not select: a real where an integer belongs is refused");
+    check(noted, "a real where a selector's index belongs is noted");
 }
 
 // ---- the walk -------------------------------------------------------------
 
-int count_of(const Walk &walk, Step::Kind kind, int pin, const Node *node) {
-    for (const Step &step : walk.steps()) {
-        if (step.kind == kind && step.pin == pin && step.node == node) {
-            return step.count;
-        }
-    }
-    return 0;
-}
-
-bool any_of(const Walk &walk, Step::Kind kind, const Node *node) {
+int count_of(const Walk &walk, Step::Kind kind, const Node *node) {
+    int count = 0;
     for (const Step &step : walk.steps()) {
         if (step.kind == kind && step.node == node) {
-            return true;
+            ++count;
         }
     }
-    return false;
+    return count;
 }
 
 void test_the_walk() {
-    const Voice voice;
+    Envelope envelope;
     Walk walk;
-    walk.from(voice.partials, PartialsForTest::gain);
+    walk.from(envelope.sink, GainSink::gain);
 
-    check(walk.refusals().empty(), "the walk is not refused");
-    check(any_of(walk, Step::Kind::state_read, &voice.envelope.level),
-          "the walk reads the level");
-    check(any_of(walk, Step::Kind::state_read, &voice.envelope.stage),
-          "the walk reads the stage");
-    check(count_of(walk, Step::Kind::parameter, EnvelopeKnobs::attack,
-                   &voice.knobs)
-                  == 1,
-          "the attack rate is read");
-    const Step &last = walk.steps().back();
-    check(last.kind == Step::Kind::partial && last.count == 1,
-          "and the last thing the walk does is write the gain");
+    check(walk.refusals().empty(), "the envelope walks");
+    check(count_of(walk, Step::Kind::state_read, &envelope.level) == 1,
+          "the level is read once");
+    check(count_of(walk, Step::Kind::state_write, &envelope.level) == 1,
+          "and written once, after what it depends on");
 
     const std::size_t before = walk.steps().size();
-    walk.from(voice.partials, PartialsForTest::gain);
+    walk.from(envelope.sink, GainSink::gain);
     check(walk.steps().size() == before,
           "a value already computed is not again");
 }
 
 void test_the_walks_refusals() {
     {
-        PartialsForTest partials;
+        GainSink sink;
         Walk walk;
-        walk.from(partials, PartialsForTest::gain);
+        walk.from(sink, GainSink::gain);
         check(walk.refusals().size() == 1
                       && walk.refusals().front().kind
                                  == Refusal::Kind::open_pin,
@@ -261,10 +302,10 @@ void test_the_walks_refusals() {
     {
         Sum stuck{1};
         stuck.pins[Operation::input] = {&stuck, Operation::output};
-        PartialsForTest partials;
-        partials.pins[PartialsForTest::gain] = {&stuck, Operation::output};
+        GainSink sink;
+        sink.pins[GainSink::gain] = {&stuck, Operation::output};
         Walk walk;
-        walk.from(partials, PartialsForTest::gain);
+        walk.from(sink, GainSink::gain);
         check(walk.refusals().size() == 1
                       && walk.refusals().front().kind
                                  == Refusal::Kind::self_dependent,
@@ -275,10 +316,13 @@ void test_the_walks_refusals() {
 } // namespace
 
 int main() {
-    test_the_level_is_anchored_above();
-    test_the_stage_is_a_set();
-    test_an_integer_is_not_arithmetic();
-    test_a_real_does_not_select();
+    test_the_level_closes_on_its_source();
+    test_the_stage_is_the_set_it_selects();
+    test_the_words_bits();
+    test_a_sum_adds_magnitudes();
+    test_the_minimum_of_unsigned_is_smaller();
+    test_a_signed_operand_makes_the_sum_signed();
+    test_an_integer_where_a_real_belongs();
     test_the_walk();
     test_the_walks_refusals();
     if (g_failures == 0) {
