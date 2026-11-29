@@ -172,6 +172,46 @@ control signal once a pass. The instruction set is
 - **hold / held** — the CSP stopped between passes so the memories take
   writes (program load, chip check). **release** — let it run.
 
+## The CSP graph
+
+The diagram a control program is written as, `app/main/csp/csp_graph.hpp`:
+components joined by what their pins hold. What it means is fixed here and
+nowhere else; how the CSP computes it is the compiler's (#664).
+
+- **node** — one thing in the graph, a component or a module. It has pins,
+  and a **size**: above one it is an array.
+- **pin** — where a value enters or leaves a node. A type's pins are one
+  enumeration, sinks and sources together, ending in `count`.
+- **source**, **sink** — a pin that gives a value, and a pin that takes one.
+- **component** — a kind of node that is given: constant, sum, product,
+  absolute value, phase to control, accumulator, z⁻¹.
+- **module** — a kind of node defined from other nodes, as a CSP module is
+  from its LFOs and envelopes. It is wiring: each of its pins holds a source,
+  and the walk passes through.
+- **the two ends** — `Parameters`, the values the firmware sets, and `Sinks`,
+  a partial's parameters. Each of their pins states its unit and its range,
+  and no other pin states anything.
+- **raw form** — how the graph is written in C++: a type is a struct with its
+  enumeration of pins, its instances as members, and its connections as
+  assignments, this pin holds that node's pin.
+- **array** — a node with a size above one: the channels, the voices. One
+  object, wired as a whole, one statement for each pin.
+- **fat wire** — a source from an array of the array's own size: element for
+  element, channel 3 to voice 3.
+- **select** — a pin that takes one element of an array, the one another
+  source picks; a voice reads the channel its own parameter names so.
+- **unit** — what a signal carries: a **control value** (a number as the
+  author means it), a **phase** (a fraction of a cycle, which wraps), or a
+  **select** (one of an enumeration).
+- **range** — the least and the greatest value a signal may take. The author
+  states it at the two ends; every other range follows from the components.
+  Saturation happens only at a partial's sink and at a state that is kept
+  (`Inference`).
+- **the walk** — back from a partial's sink to every source it depends on,
+  with its own table of what it is in the middle of and what it has finished
+  (`Walk`). A z⁻¹ is cut in two, so a feedback loop through one is no loop to
+  the walk and one without is refused.
+
 ## The control plane
 
 - **the door** — the write FIFO's address, `0x06000`: a dword written to

@@ -5,6 +5,8 @@
 
 #include "csp_graph.hpp"
 
+#include <algorithm>
+
 namespace csp::graph {
 
 void Walk::from(const Sinks &sinks, int pin) {
@@ -50,8 +52,7 @@ void Walk::follow(const Node &holder, int pin) {
     }
     // A module's own pin, seen from inside it, is no fat wire.
     const bool leaving = !inside_.empty() && inside_.back() == source.node;
-    if (!leaving && source.node->size > 1
-        && source.node->size != holder.size) {
+    if (!leaving && source.node->size > 1 && source.node->size != holder.size) {
         refusals_.push_back({Refusal::Kind::width, &holder, pin});
         return;
     }
@@ -100,18 +101,301 @@ void Walk::visit(const Source &source) {
         delays_.push_back({delay, inside_});
         return;
     }
-    for (int pin = Operation::operand;
-         pin < static_cast<int>(node.pins.size()); ++pin) {
+    for (int pin = Operation::operand; pin < static_cast<int>(node.pins.size());
+         ++pin) {
         follow(node, pin);
     }
     entry->second = Mark::done;
     if (dynamic_cast<const Constant *>(&node) != nullptr) {
-        steps_.push_back(
-                {Step::Kind::constant, &node, Operation::output, 1});
+        steps_.push_back({Step::Kind::constant, &node, Operation::output, 1});
     } else {
         steps_.push_back(
                 {Step::Kind::operation, &node, Operation::output, count()});
     }
+}
+
+
+// ---- units and ranges ------------------------------------------------------
+
+namespace {
+
+// A pin and its id, for the group that must share one unit.
+using Place = std::pair<const Node *, int>;
+
+// Groups of pins that are one unit: a union by size, over the pins of the
+// program.
+struct Groups {
+    std::vector<int> parent;
+    std::vector<int> weight;
+
+    int add() {
+        parent.push_back(static_cast<int>(parent.size()));
+        weight.push_back(1);
+        return static_cast<int>(parent.size()) - 1;
+    }
+    int find(int at) {
+        while (parent[static_cast<std::size_t>(at)] != at) {
+            parent[static_cast<std::size_t>(at)] =
+                    parent[static_cast<std::size_t>(
+                            parent[static_cast<std::size_t>(at)])];
+            at = parent[static_cast<std::size_t>(at)];
+        }
+        return at;
+    }
+    void join(int left, int right) {
+        left  = find(left);
+        right = find(right);
+        if (left == right) {
+            return;
+        }
+        if (weight[static_cast<std::size_t>(left)]
+            < weight[static_cast<std::size_t>(right)]) {
+            std::swap(left, right);
+        }
+        parent[static_cast<std::size_t>(right)] = left;
+        weight[static_cast<std::size_t>(left)] +=
+                weight[static_cast<std::size_t>(right)];
+    }
+};
+
+Range added(const Range &left, const Range &right) {
+    return {left.least + right.least, left.greatest + right.greatest};
+}
+
+Range multiplied(const Range &left, const Range &right) {
+    const float corners[] = {
+            left.least * right.least, left.least * right.greatest,
+            left.greatest * right.least, left.greatest * right.greatest};
+    Range product{corners[0], corners[0]};
+    for (const float corner : corners) {
+        product.least    = std::min(product.least, corner);
+        product.greatest = std::max(product.greatest, corner);
+    }
+    return product;
+}
+
+Range absolute(const Range &of) {
+    if (of.least >= 0.0f) {
+        return of;
+    }
+    if (of.greatest <= 0.0f) {
+        return {-of.greatest, -of.least};
+    }
+    return {0.0f, std::max(-of.least, of.greatest)};
+}
+
+} // namespace
+
+void Inference::of(const Sinks &sinks) {
+    // ---- the program: the sinks and every node they depend on
+    std::vector<const Node *> nodes;
+    std::set<const Node *> seen{&sinks};
+    std::vector<const Node *> open{&sinks};
+    while (!open.empty()) {
+        const Node *node = open.back();
+        open.pop_back();
+        nodes.push_back(node);
+        for (const Source &source : node->pins) {
+            for (const Node *next : {source.node, source.select_node}) {
+                if (next != nullptr && seen.insert(next).second) {
+                    open.push_back(next);
+                }
+            }
+        }
+    }
+
+    // ---- units: the pins that carry one value share a group
+    Groups groups;
+    std::map<Place, int> ids;
+    for (const Node *node : nodes) {
+        for (int pin = 0; pin < static_cast<int>(node->pins.size()); ++pin) {
+            ids[{node, pin}] = groups.add();
+        }
+    }
+    const auto group = [&](const Node *node, int pin) {
+        return groups.find(ids.at({node, pin}));
+    };
+    // A pin that holds a source carries that source's value: one unit, one
+    // range.
+    for (const Node *node : nodes) {
+        for (int pin = 0; pin < static_cast<int>(node->pins.size()); ++pin) {
+            const Source &source = node->pins[static_cast<std::size_t>(pin)];
+            if (source.node != nullptr) {
+                groups.join(ids.at({node, pin}),
+                            ids.at({source.node, source.pin}));
+            }
+        }
+    }
+    // The components whose pins are one unit among themselves.
+    for (const Node *node : nodes) {
+        if (const auto *sum = dynamic_cast<const Sum *>(node)) {
+            for (int pin = Operation::operand;
+                 pin < static_cast<int>(sum->pins.size()); ++pin) {
+                groups.join(ids.at({node, Sum::output}), ids.at({node, pin}));
+            }
+        }
+        if (dynamic_cast<const Delay *>(node) != nullptr) {
+            groups.join(ids.at({node, Delay::input}),
+                        ids.at({node, Delay::output}));
+        }
+    }
+
+    // ---- units: what the components and the ends say
+    std::vector<std::optional<Unit>> fixed(groups.parent.size());
+    const auto say = [&](const Node *node, int pin, Unit unit) {
+        const int root = group(node, pin);
+        if (fixed[static_cast<std::size_t>(root)].has_value()) {
+            if (*fixed[static_cast<std::size_t>(root)] != unit) {
+                refusals_.push_back({Refusal::Kind::unit, node, pin});
+            }
+            return;
+        }
+        fixed[static_cast<std::size_t>(root)] = unit;
+    };
+    for (const Node *node : nodes) {
+        if (dynamic_cast<const Constant *>(node) != nullptr) {
+            say(node, Constant::output, Unit::control);
+        } else if (dynamic_cast<const Product *>(node) != nullptr
+                   || dynamic_cast<const AbsoluteValue *>(node) != nullptr) {
+            for (int pin = 0; pin < static_cast<int>(node->pins.size());
+                 ++pin) {
+                say(node, pin, Unit::control);
+            }
+        } else if (dynamic_cast<const PhaseToControl *>(node) != nullptr) {
+            say(node, PhaseToControl::input, Unit::phase);
+            say(node, PhaseToControl::output, Unit::control);
+        } else if (dynamic_cast<const Accumulator *>(node) != nullptr) {
+            say(node, Accumulator::step, Unit::control);
+            say(node, Accumulator::value, Unit::phase);
+        } else if (const auto *end = dynamic_cast<const End *>(node)) {
+            for (int pin = 0; pin < static_cast<int>(end->stated.size());
+                 ++pin) {
+                say(node, pin, end->stated[static_cast<std::size_t>(pin)].unit);
+            }
+        }
+    }
+    for (const Node *node : nodes) {
+        for (int pin = 0; pin < static_cast<int>(node->pins.size()); ++pin) {
+            const auto said = fixed[static_cast<std::size_t>(group(node, pin))];
+            if (said.has_value()) {
+                units_[{node, pin}] = *said;
+            }
+        }
+    }
+
+    // ---- ranges: each a function of what feeds it, to a fixed point
+    std::map<Place, Range> ranges;
+    for (const Node *node : nodes) {
+        if (dynamic_cast<const Delay *>(node) != nullptr) {
+            // the chip's state is cleared when a program is loaded
+            ranges[{node, Delay::output}] = Range{0.0f, 0.0f};
+        }
+        if (const auto *end = dynamic_cast<const End *>(node)) {
+            for (int pin = 0; pin < static_cast<int>(end->stated.size());
+                 ++pin) {
+                ranges[{node, pin}] =
+                        end->stated[static_cast<std::size_t>(pin)].range;
+            }
+        }
+    }
+    const auto at = [&ranges](const Node *node,
+                              int pin) -> std::optional<Range> {
+        const auto found = ranges.find({node, pin});
+        if (found == ranges.end()) {
+            return std::nullopt;
+        }
+        return found->second;
+    };
+    // In place, round after round: a loop's range reaches itself once around
+    // the loop each round, and a range that keeps growing is refused.
+    constexpr int rounds = 200;
+    bool settled         = false;
+    for (int round = 0; round < rounds && !settled; ++round) {
+        const std::map<Place, Range> before_round = ranges;
+        for (const Node *node : nodes) {
+            // a pin that holds a source carries that source's value
+            for (int pin = 0; pin < static_cast<int>(node->pins.size());
+                 ++pin) {
+                const Source &source =
+                        node->pins[static_cast<std::size_t>(pin)];
+                if (source.node == nullptr) {
+                    continue;
+                }
+                if (const auto held = at(source.node, source.pin)) {
+                    ranges[{node, pin}] = *held;
+                }
+            }
+            if (dynamic_cast<const PhaseToControl *>(node) != nullptr) {
+                ranges[{node, PhaseToControl::output}] = Range{-1.0f, 1.0f};
+            } else if (dynamic_cast<const Accumulator *>(node) != nullptr) {
+                ranges[{node, Accumulator::value}] = Range{0.0f, 1.0f};
+            } else if (dynamic_cast<const AbsoluteValue *>(node) != nullptr) {
+                if (const auto of = at(node, AbsoluteValue::input)) {
+                    ranges[{node, AbsoluteValue::output}] = absolute(*of);
+                }
+            } else if (dynamic_cast<const Constant *>(node) != nullptr) {
+                const auto *constant = static_cast<const Constant *>(node);
+                ranges[{node, Constant::output}] =
+                        Range{constant->value, constant->value};
+            } else if (dynamic_cast<const Sum *>(node) != nullptr
+                       || dynamic_cast<const Product *>(node) != nullptr) {
+                const bool sum = dynamic_cast<const Sum *>(node) != nullptr;
+                std::optional<Range> all;
+                for (int pin = Operation::operand;
+                     pin < static_cast<int>(node->pins.size()); ++pin) {
+                    const auto one = at(node, pin);
+                    if (!one) {
+                        all.reset();
+                        break;
+                    }
+                    all = all ? (sum ? added(*all, *one)
+                                     : multiplied(*all, *one))
+                              : *one;
+                }
+                if (all) {
+                    ranges[{node, Operation::output}] = *all;
+                }
+            } else if (dynamic_cast<const Delay *>(node) != nullptr) {
+                if (const auto in = at(node, Delay::input)) {
+                    ranges[{node, Delay::output}] = *in;
+                }
+            }
+        }
+        settled = ranges == before_round;
+    }
+    if (!settled) {
+        // the places that were still moving are where the loop is
+        int told = 0;
+        for (const auto &[place, value] : ranges) {
+            ranges_[place] = value;
+            if (told == 8) {
+                break;
+            }
+            refusals_.push_back({Refusal::Kind::range_never_settles,
+                                 place.first, place.second});
+            ++told;
+        }
+        return;
+    }
+    for (const auto &[place, value] : ranges) {
+        ranges_[place] = value;
+    }
+}
+
+std::optional<Unit> Inference::unit(const Node &node, int pin) const {
+    const auto found = units_.find({&node, pin});
+    if (found == units_.end()) {
+        return std::nullopt;
+    }
+    return found->second;
+}
+
+std::optional<Range> Inference::range(const Node &node, int pin) const {
+    const auto found = ranges_.find({&node, pin});
+    if (found == ranges_.end()) {
+        return std::nullopt;
+    }
+    return found->second;
 }
 
 } // namespace csp::graph

@@ -49,6 +49,7 @@
 
 #include <deque>
 #include <map>
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>
@@ -56,6 +57,24 @@
 namespace csp::graph {
 
 struct Node;
+
+// A pin of a node: where a value lives in the graph.
+using Place = std::pair<const Node *, int>;
+
+// What a signal carries.
+enum class Unit {
+    control, // a number as the author means it: 1.0 is 1.0
+    phase,   // a fraction of a cycle: it wraps
+    select,  // one of an enumeration
+};
+
+// The least and the greatest value a signal may take.
+struct Range {
+    float least    = 0.0f;
+    float greatest = 0.0f;
+
+    bool operator==(const Range &) const = default;
+};
 
 // A node and one of its pins. Into an array, a select may pick the element.
 struct Source {
@@ -71,9 +90,7 @@ struct Node {
     std::vector<Source> pins; // the source each pin holds
     int size = 1;             // how many there are of it: above one, an array
 
-    explicit Node(int pin_count)
-            : pins(static_cast<std::size_t>(pin_count)) {
-    }
+    explicit Node(int pin_count) : pins(static_cast<std::size_t>(pin_count)) {}
     // A node is pointed at, so it stays where it is.
     Node(const Node &)            = delete;
     Node &operator=(const Node &) = delete;
@@ -85,14 +102,27 @@ struct Module : Node {
     using Node::Node;
 };
 
+// The two ends of a graph, where the author states what each pin carries.
+// Every other unit and every other range is worked out from these.
+struct End : Node {
+    struct Stated {
+        Unit unit;
+        Range range;
+    };
+    std::vector<Stated> stated;
+
+    explicit End(int pin_count)
+        : Node(pin_count), stated(static_cast<std::size_t>(pin_count)) {}
+};
+
 // Values the firmware sets: every pin is a source, and holds nothing.
-struct Parameters : Node {
-    using Node::Node;
+struct Parameters : End {
+    using End::End;
 };
 
 // A partial's parameters: every pin is a sink.
-struct Sinks : Node {
-    using Node::Node;
+struct Sinks : End {
+    using End::End;
 };
 
 // ---- components -----------------------------------------------------------
@@ -101,30 +131,26 @@ struct Sinks : Node {
 struct Operation : Node {
     enum Pin { output, operand }; // the operands are operand, operand + 1, …
 
-    explicit Operation(int operand_count) : Node(operand + operand_count) {
-    }
+    explicit Operation(int operand_count) : Node(operand + operand_count) {}
 };
 
 struct Unary : Operation {
     enum Pin { output, input, count };
 
-    Unary() : Operation(1) {
-    }
+    Unary() : Operation(1) {}
 };
 
 struct Binary : Operation {
     enum Pin { output, left, right, count };
 
-    Binary() : Operation(2) {
-    }
+    Binary() : Operation(2) {}
 };
 
 // A value written in its unit.
 struct Constant : Operation {
     float value;
 
-    explicit Constant(float value) : Operation(0), value(value) {
-    }
+    explicit Constant(float value) : Operation(0), value(value) {}
 };
 
 struct Sum : Operation {
@@ -175,6 +201,8 @@ struct Refusal {
         width,          // a fat wire onto an array of another size
         self_dependent, // a value that depends on itself with no z⁻¹ between
         not_a_source,   // a source that names a node of sinks
+        unit,           // two units joined
+        range_never_settles, // a feedback loop whose range keeps growing
     };
     Kind kind;
     const Node *node;
@@ -203,7 +231,6 @@ public:
 
 private:
     enum class Mark { in_progress, done };
-    using Place = std::pair<const Node *, int>;
     struct Pending {
         const Delay *delay;
         std::vector<const Node *> inside;
@@ -219,6 +246,38 @@ private:
     std::set<Place> selects_;
     std::deque<Pending> delays_; // each z⁻¹ met, its sink still to follow
     std::vector<Step> steps_;
+    std::vector<Refusal> refusals_;
+};
+
+// What the graph means: the unit at every pin of the program, and the range
+// of the value there.
+//
+// A unit is not written on a connection. It follows from the two ends, where
+// the author states it, and from the components' own rules, so that one fact
+// is stated once. A pin that holds a source carries that source's value, so
+// the two are one unit and one range: that is the whole of what a connection
+// means, and it is why a module's pins need nothing said about them.
+//
+// A range is a function of what feeds it, so a feedback loop reaches its
+// range once around the loop per round of the inference. A z⁻¹'s source
+// starts at zero, as the chip's state does when a program is loaded. A loop
+// that settles has that range; one that keeps growing is refused.
+class Inference {
+public:
+    // Every pin of the sinks that holds a source, and everything it depends
+    // on. A pin left open is not part of the program and is not refused here.
+    void of(const Sinks &sinks);
+
+    const std::vector<Refusal> &refusals() const {
+        return refusals_;
+    }
+    // Nothing where no path says: a pin outside the program.
+    std::optional<Unit> unit(const Node &node, int pin) const;
+    std::optional<Range> range(const Node &node, int pin) const;
+
+private:
+    std::map<Place, Unit> units_;
+    std::map<Place, Range> ranges_;
     std::vector<Refusal> refusals_;
 };
 

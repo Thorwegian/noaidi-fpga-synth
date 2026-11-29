@@ -42,13 +42,14 @@ struct Triangle : Module {
     Sum shifted{2};
 
     Triangle() : Module(count) {
-        bipolar.pins[PhaseToControl::input] = {this, phase};
-        magnitude.pins[AbsoluteValue::input] = {&bipolar, PhaseToControl::output};
+        bipolar.pins[PhaseToControl::input]  = {this, phase};
+        magnitude.pins[AbsoluteValue::input] = {&bipolar,
+                                                PhaseToControl::output};
         doubled.pins[Product::operand] = {&magnitude, AbsoluteValue::output};
         doubled.pins[Product::operand + 1] = {&two, Operation::output};
-        shifted.pins[Sum::operand] = {&doubled, Operation::output};
-        shifted.pins[Sum::operand + 1] = {&minus_one, Operation::output};
-        pins[wave] = {&shifted, Operation::output};
+        shifted.pins[Sum::operand]         = {&doubled, Operation::output};
+        shifted.pins[Sum::operand + 1]     = {&minus_one, Operation::output};
+        pins[wave]                         = {&shifted, Operation::output};
     }
 };
 
@@ -60,31 +61,38 @@ struct Lfo : Module {
     Product scaled{2};
 
     Lfo() : Module(count) {
-        phase.pins[Accumulator::step] = {this, rate};
-        triangle.pins[Triangle::phase] = {&phase, Accumulator::value};
-        scaled.pins[Product::operand] = {this, depth};
+        phase.pins[Accumulator::step]     = {this, rate};
+        triangle.pins[Triangle::phase]    = {&phase, Accumulator::value};
+        scaled.pins[Product::operand]     = {this, depth};
         scaled.pins[Product::operand + 1] = {&triangle, Triangle::wave};
-        pins[wave] = {&scaled, Operation::output};
+        pins[wave]                        = {&scaled, Operation::output};
     }
 };
 
 struct Channel : Module {
-    enum Pin { bend, lfo_1_rate, lfo_1_depth, lfo_2_rate, lfo_2_depth, pitch,
-               count };
+    enum Pin {
+        bend,
+        lfo_1_rate,
+        lfo_1_depth,
+        lfo_2_rate,
+        lfo_2_depth,
+        pitch,
+        count
+    };
 
     Lfo lfo_1;
     Lfo lfo_2;
     Sum moved{3};
 
     Channel() : Module(count) {
-        lfo_1.pins[Lfo::rate] = {this, lfo_1_rate};
-        lfo_1.pins[Lfo::depth] = {this, lfo_1_depth};
-        lfo_2.pins[Lfo::rate] = {this, lfo_2_rate};
-        lfo_2.pins[Lfo::depth] = {this, lfo_2_depth};
-        moved.pins[Sum::operand] = {this, bend};
+        lfo_1.pins[Lfo::rate]        = {this, lfo_1_rate};
+        lfo_1.pins[Lfo::depth]       = {this, lfo_1_depth};
+        lfo_2.pins[Lfo::rate]        = {this, lfo_2_rate};
+        lfo_2.pins[Lfo::depth]       = {this, lfo_2_depth};
+        moved.pins[Sum::operand]     = {this, bend};
         moved.pins[Sum::operand + 1] = {&lfo_1, Lfo::wave};
         moved.pins[Sum::operand + 2] = {&lfo_2, Lfo::wave};
-        pins[pitch] = {&moved, Operation::output};
+        pins[pitch]                  = {&moved, Operation::output};
     }
 };
 
@@ -94,9 +102,9 @@ struct Voice : Module {
     Sum sum{2};
 
     Voice() : Module(count) {
-        sum.pins[Sum::operand] = {this, note};
+        sum.pins[Sum::operand]     = {this, note};
         sum.pins[Sum::operand + 1] = {this, channel_pitch};
-        pins[pitch] = {&sum, Operation::output};
+        pins[pitch]                = {&sum, Operation::output};
     }
 };
 
@@ -104,6 +112,11 @@ struct ChannelKnobs : Parameters {
     enum Pin { bend, lfo_1_rate, lfo_1_depth, lfo_2_rate, lfo_2_depth, count };
 
     ChannelKnobs() : Parameters(count) {
+        stated[bend]        = {Unit::control, {-5.0f, 5.0f}};
+        stated[lfo_1_rate]  = {Unit::control, {0.0f, 0.002f}};
+        stated[lfo_1_depth] = {Unit::control, {-1.0f, 1.0f}};
+        stated[lfo_2_rate]  = {Unit::control, {0.0f, 0.002f}};
+        stated[lfo_2_depth] = {Unit::control, {-1.0f, 1.0f}};
     }
 };
 
@@ -111,6 +124,8 @@ struct VoiceKnobs : Parameters {
     enum Pin { channel, note, count };
 
     VoiceKnobs() : Parameters(count) {
+        stated[channel] = {Unit::select, {0.0f, 15.0f}};
+        stated[note]    = {Unit::control, {-5.0f, 5.0f}};
     }
 };
 
@@ -118,6 +133,7 @@ struct Partials : Sinks {
     enum Pin { pitch, count };
 
     Partials() : Sinks(count) {
+        stated[pitch] = {Unit::control, {-12.0f, 12.0f}};
     }
 };
 
@@ -136,22 +152,20 @@ struct Synth {
         voices.size        = 32;
         partials.size      = 32;
 
-        channels.pins[Channel::bend] = {&channel_knobs,
-                                        ChannelKnobs::bend};
-        channels.pins[Channel::lfo_1_rate] = {&channel_knobs,
-                                              ChannelKnobs::lfo_1_rate};
+        channels.pins[Channel::bend] = {&channel_knobs, ChannelKnobs::bend};
+        channels.pins[Channel::lfo_1_rate]  = {&channel_knobs,
+                                               ChannelKnobs::lfo_1_rate};
         channels.pins[Channel::lfo_1_depth] = {&channel_knobs,
                                                ChannelKnobs::lfo_1_depth};
-        channels.pins[Channel::lfo_2_rate] = {&channel_knobs,
-                                              ChannelKnobs::lfo_2_rate};
+        channels.pins[Channel::lfo_2_rate]  = {&channel_knobs,
+                                               ChannelKnobs::lfo_2_rate};
         channels.pins[Channel::lfo_2_depth] = {&channel_knobs,
                                                ChannelKnobs::lfo_2_depth};
-        voices.pins[Voice::note] = {&voice_knobs, VoiceKnobs::note};
+        voices.pins[Voice::note]            = {&voice_knobs, VoiceKnobs::note};
         // each voice reads the channel its own select picks
         voices.pins[Voice::channel_pitch] = {&channels, Channel::pitch,
-                                             &voice_knobs,
-                                             VoiceKnobs::channel};
-        partials.pins[Partials::pitch] = {&voices, Voice::pitch};
+                                             &voice_knobs, VoiceKnobs::channel};
+        partials.pins[Partials::pitch]    = {&voices, Voice::pitch};
     }
 };
 
@@ -174,8 +188,8 @@ void test_a_synth() {
     check(walk.refusals().empty(), "a synth built as described is not refused");
 
     const std::vector<Step> &steps = walk.steps();
-    int operations = 0;
-    int elements   = 0;
+    int operations                 = 0;
+    int elements                   = 0;
     for (const Step &step : steps) {
         if (step.kind == Step::Kind::operation) {
             ++operations;
@@ -183,7 +197,8 @@ void test_a_synth() {
         }
     }
     check(operations == 14, "fourteen components: seven for each of two LFOs");
-    check(elements == 240, "sixteen of each channel's, thirty-two of the voice's");
+    check(elements == 240,
+          "sixteen of each channel's, thirty-two of the voice's");
 
     // the voice's sum is the last thing computed, and the select before it
     check(steps.back().kind == Step::Kind::operation
@@ -199,7 +214,7 @@ void test_a_synth() {
     int phase_steps = 0;
     for (const Step &step : steps) {
         if (step.node == &synth.channels.lfo_1.phase
-                || step.node == &synth.channels.lfo_2.phase) {
+            || step.node == &synth.channels.lfo_2.phase) {
             ++phase_steps;
         }
     }
@@ -244,8 +259,7 @@ void test_a_still_sink() {
     Walk walk;
     walk.from(synth.partials, Partials::pitch);
     check(walk.refusals().empty(), "a still sink is not a fat wire");
-    check(count_of(walk.steps(), Step::Kind::constant, Operation::output,
-                   &full)
+    check(count_of(walk.steps(), Step::Kind::constant, Operation::output, &full)
                   == 1,
           "the same source for every element is computed once");
 }
@@ -255,9 +269,9 @@ void test_feedback_through_a_delay() {
     Delay last;
     Sum level{2};
     Parameters rate{1};
-    level.pins[Sum::operand] = {&last, Delay::output};
+    level.pins[Sum::operand]     = {&last, Delay::output};
     level.pins[Sum::operand + 1] = {&rate, 0};
-    last.pins[Delay::input] = {&level, Operation::output};
+    last.pins[Delay::input]      = {&level, Operation::output};
 
     Partials partials;
     partials.pins[Partials::pitch] = {&level, Operation::output};
@@ -290,7 +304,7 @@ void test_the_refusals() {
         Channel channels;
         channels.size = 16;
         Partials partials;
-        partials.size = 32;
+        partials.size                  = 32;
         partials.pins[Partials::pitch] = {&channels, Channel::pitch};
         Walk walk;
         walk.from(partials, Partials::pitch);
@@ -310,6 +324,108 @@ void test_the_refusals() {
     }
 }
 
+// ---- units and ranges -----------------------------------------------------
+
+const Refusal *first_refusal(const Inference &inference, Refusal::Kind kind) {
+    for (const Refusal &refusal : inference.refusals()) {
+        if (refusal.kind == kind) {
+            return &refusal;
+        }
+    }
+    return nullptr;
+}
+
+bool same(const std::optional<Range> &range, float least, float greatest) {
+    return range && range->least == least && range->greatest == greatest;
+}
+
+void test_units_and_ranges() {
+    const Synth synth;
+    Inference inference;
+    inference.of(synth.partials);
+    check(inference.refusals().empty(),
+          "a synth whose ends are stated has no unit or range refused");
+
+    // the accumulator's step is a control value and its source a phase
+    check(inference.unit(synth.channels.lfo_1.phase, Accumulator::step)
+                  == Unit::control,
+          "an accumulator's step is a control value");
+    check(inference.unit(synth.channels.lfo_1.phase, Accumulator::value)
+                  == Unit::phase,
+          "an accumulator's source is a phase");
+    check(inference.unit(synth.channels.lfo_1.triangle.bipolar,
+                         PhaseToControl::input)
+                  == Unit::phase,
+          "a phase reaches the component that turns it into a control value");
+    check(inference.unit(synth.channels.lfo_1.triangle.bipolar,
+                         PhaseToControl::output)
+                  == Unit::control,
+          "and comes out a control value");
+
+    // a channel's pitch: the bend and two waves of −1 … +1
+    check(same(inference.range(synth.channels, Channel::pitch), -7.0f, 7.0f),
+          "a channel's pitch is −7 … +7 octaves");
+    check(same(inference.range(synth.partials, Partials::pitch), -12.0f, 12.0f),
+          "and a voice adds its own note, −5 … +5");
+}
+
+void test_a_phase_where_a_control_value_belongs() {
+    Accumulator phase;
+    AbsoluteValue magnitude;
+    magnitude.pins[AbsoluteValue::input] = {&phase, Accumulator::value};
+    Partials partials;
+    partials.pins[Partials::pitch] = {&magnitude, AbsoluteValue::output};
+
+    Inference inference;
+    inference.of(partials);
+    check(first_refusal(inference, Refusal::Kind::unit) != nullptr,
+          "a phase joined to an absolute value is refused");
+}
+
+void test_a_loop_that_settles() {
+    // level = 0.5 · last + 1, which settles at 2
+    Delay last;
+    Constant half{0.5f};
+    Constant one{1.0f};
+    Product halved{2};
+    Sum level{2};
+    halved.pins[Product::operand]     = {&last, Delay::output};
+    halved.pins[Product::operand + 1] = {&half, Constant::output};
+    level.pins[Sum::operand]          = {&halved, Operation::output};
+    level.pins[Sum::operand + 1]      = {&one, Constant::output};
+    last.pins[Delay::input]           = {&level, Operation::output};
+
+    Partials partials;
+    partials.pins[Partials::pitch] = {&level, Operation::output};
+
+    Inference inference;
+    inference.of(partials);
+    check(inference.refusals().empty(),
+          "a feedback loop that settles is legal");
+    const std::optional<Range> settled = inference.range(last, Delay::output);
+    check(settled && settled->greatest <= 2.0f && settled->greatest > 1.9f,
+          "a feedback loop's range is the one it settles at");
+}
+
+void test_a_loop_that_never_settles() {
+    // level = last + 1: the range grows without end
+    Delay last;
+    Constant one{1.0f};
+    Sum level{2};
+    level.pins[Sum::operand]     = {&last, Delay::output};
+    level.pins[Sum::operand + 1] = {&one, Constant::output};
+    last.pins[Delay::input]      = {&level, Operation::output};
+
+    Partials partials;
+    partials.pins[Partials::pitch] = {&level, Operation::output};
+
+    Inference inference;
+    inference.of(partials);
+    check(first_refusal(inference, Refusal::Kind::range_never_settles)
+                  != nullptr,
+          "a feedback loop whose range keeps growing is refused");
+}
+
 } // namespace
 
 int main() {
@@ -318,6 +434,10 @@ int main() {
     test_a_still_sink();
     test_feedback_through_a_delay();
     test_the_refusals();
+    test_units_and_ranges();
+    test_a_phase_where_a_control_value_belongs();
+    test_a_loop_that_settles();
+    test_a_loop_that_never_settles();
     if (g_failures == 0) {
         std::printf("csp_graph: ALL PASS\n");
         return 0;
