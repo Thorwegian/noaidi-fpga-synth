@@ -202,15 +202,17 @@ nowhere else; how the CSP computes it is the compiler's (#664).
   element, channel 3 to voice 3.
 - **select** — a pin that takes one element of an array, the one another
   source picks; a voice reads the channel its own parameter names so.
-- **data type** — what a value is: a **phase** (an integer position in a
-  cycle, which wraps) or a **control value** (a fixed-point number the author
-  means, octaves or cents or a level). Operators care about it: a sum of
-  phases is an integer addition that wraps, a sum of control values is fixed
-  point that saturates, and a product of phases does not exist. A **select**
-  is not a data type: it is dynamic routing, which element or which wave or
-  which branch, and it measures nothing.
+- **data type** — what a value is: an **integer**, which wraps, or a
+  **control value**, which is fixed point and saturates at its limit.
+  Operators care about it: a sum of integers is an integer addition that
+  wraps, a sum of control values is fixed point that saturates, and a product
+  of phases does not exist. What a value is *for* is a role, read from where
+  it sits: a **phase** is an integer position in a cycle, a **select index**
+  is an integer element number, which is dynamic routing and measures
+  nothing, and a comparison's result is an integer of two values.
 - **cast** — the one operation that moves a value from one data type to the
-  other: a phase as a control value, one cycle being −1 … +1.
+  other: an integer position in a cycle as a control value, one cycle being
+  −1 … +1.
 - **requirement** — the range a value at the firmware's end **must be able to
   take**: a floor on the design, with the smallest step the author asks for.
   A format that cannot hold it is refused, naming it. 1.5 cents of pitch is a

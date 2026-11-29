@@ -132,7 +132,8 @@ struct VoiceKnobs : Parameters {
 
     VoiceKnobs() : Parameters(count) {
         // a MIDI note, in octaves from middle C (sound_engine.cpp note_word)
-        stated[channel] = {Carried::select, std::nullopt};
+        // an element's number: an integer, and the channel array has sixteen
+        stated[channel] = {Carried::integer, Requirement{0.0f, 15.0f, 1.0f}};
         // the note's range, and the finest pitch a person hears, 1.5 cents
         stated[note] = {Carried::control,
                         Requirement{(0.0f - 60.0f) / 12.0f,
@@ -364,11 +365,11 @@ void test_units_and_ranges() {
                   == Carried::control,
           "an accumulator's step is a control value");
     check(inference.carried(synth.channels.lfo_1.phase, Accumulator::value)
-                  == Carried::phase,
-          "an accumulator's source is a phase");
+                  == Carried::integer,
+          "an accumulator's source is an integer");
     check(inference.carried(synth.channels.lfo_1.triangle.bipolar,
                             PhaseToControl::input)
-                  == Carried::phase,
+                  == Carried::integer,
           "a phase reaches the cast");
     check(inference.carried(synth.channels.lfo_1.triangle.bipolar,
                             PhaseToControl::output)

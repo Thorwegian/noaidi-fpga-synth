@@ -61,19 +61,21 @@ struct Node;
 // A pin of a node: where a value lives in the graph.
 using Place = std::pair<const Node *, int>;
 
-// What a pin carries: a value of one of the two data types, or a select,
-// which is routing and has no data type.
+// What a pin carries: one of the two data types. An operator cares about it,
+// and the same operation on the two is two operations.
 //
-// An operator cares about the data type, and the same operation on the two
-// is two operations: a sum of phases is an integer addition, which wraps
-// because that is what integers do, and a sum of control values is fixed
-// point, which saturates at its limit. A phase is only ever added, never
-// multiplied. A control value is a number as the author means it, octaves or
-// cents or a level, and naming the quantity is the author's business.
+// **integer**: wraps, because that is what integer arithmetic does. A phase
+// is an integer used as a position in a cycle, one cycle being its whole
+// range, and it is only ever added, never multiplied. A select index is an
+// integer too, the number of an element, and a comparison's result is the
+// integer of a two-value select.
+//
+// **control**: fixed point, which saturates at its limit. It is a number as
+// the author means it, octaves or cents or a level, and naming the quantity
+// is the author's business.
 enum class Carried {
-    phase,   // an integer position in a cycle, which wraps
+    integer, // a position in a cycle, an element's number, a boolean
     control, // a fixed-point number the author means
-    select,  // routing: which element, which wave, which branch
 };
 
 // The least and the greatest value a signal may take.
@@ -137,7 +139,7 @@ struct Limit {
 struct Parameters : Node {
     struct Stated {
         Carried carried;
-        std::optional<Requirement> required; // none: a phase, which wraps
+        std::optional<Requirement> required; // a phase wraps and has none
     };
     std::vector<Stated> stated;
 
@@ -149,7 +151,7 @@ struct Parameters : Node {
 struct Sinks : Node {
     struct Stated {
         Carried carried;
-        std::optional<Limit> limited; // none: a select, which routes
+        std::optional<Limit> limited; // a routing pin has none
     };
     std::vector<Stated> stated;
 
@@ -196,7 +198,8 @@ struct Product : Operation {
 // |x|
 struct AbsoluteValue : Unary {};
 
-// A cast: a phase as a control value, one cycle being −1 … +1.
+// A cast: an integer position in a cycle as a control value, one cycle being
+// −1 … +1.
 struct PhaseToControl : Unary {};
 
 // y[n] = y[n−1] + x[n]

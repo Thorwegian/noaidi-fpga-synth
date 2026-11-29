@@ -12,12 +12,14 @@ it compiles to.
 
 ## What a pin carries
 
-- **A phase** is an integer position in a cycle. It is one of the two data
-  types.
-- **A control value** is a fixed-point number as the author means it: an
-  octave, a cent, a level, a step. The other data type.
-- **A select** is routing: which element, which wave, which segment. It
-  measures nothing, no arithmetic is done on it, and it has no data type.
+There are two data types, and what a value is *for* is a role the graph
+reads from where the value sits.
+
+- **An integer** wraps. It is used as a phase, a position in a cycle, one
+  cycle being its whole range; as a select index, the number of an element;
+  and as the result of a comparison, the integer of a two-value select.
+- **A control value** is fixed point, and saturates at its limit. It is a
+  number as the author means it: an octave, a cent, a level, a step.
 
 A pin carries one of the three. Two pins may be joined only when they
 carry the same one, so a phase can never be multiplied or added to a
@@ -32,17 +34,19 @@ operation on the two data types is two operations:
   what integers do;
 - a **sum of control values** is fixed point, and it saturates at its
   limit;
-- a **product of phases** does not exist.
+- a **product of phases** does not exist;
+- a **select index** is an integer, so a mux's select is an integer operand
+  and a comparison's result is an integer of two values.
 
 So nothing has to say that a wrap is wanted: the operand's type says it,
 and the author never chooses. The one operation that moves between the
 types is a **cast**, which reads a phase and gives a control value.
 
-## The phase is a data type of its own
+## The phase
 
-A phase is an **integer that wraps**. Most integer arithmetic in the
-world does, so nothing has to be said to make it wrap: it is what the
-type does.
+A phase is an integer used as a position in a cycle, and the integer
+type is what wraps: most integer arithmetic in the world does, so
+nothing has to be said to make it wrap.
 
 - **Only ever added, never multiplied.** A phase is advanced by a step
   and read; there is no product of two phases and no reason for one.
