@@ -74,8 +74,9 @@ struct GainSink : Parameter {
     enum Pin { gain, count };
 
     GainSink() : Parameter(count) {
-        // Q4.14: a magnitude of 8 at a step of 2^-14, signed
-        stated[gain] = {DataType::real, {8.0f, step, true}};
+        // Q4.14: a step of 2^-14, and a magnitude of 8 less one step, which is
+        // the largest value the word holds
+        stated[gain] = {DataType::real, {8.0f - step, step, true}};
     }
 };
 
@@ -100,9 +101,8 @@ struct Envelope {
     Selector advance{2};
 
     Envelope() {
-        // the engine writes one of three stages: 0, 1 or 2, so the top the
-        // bound gives is 3, exclusive
-        stage.written_by_the_engine = Bound{3.0f, 1.0f, false};
+        // the engine writes one of three stages: 0, 1 or 2
+        stage.written_by_the_engine = Bound{2.0f, 1.0f, false};
 
         target.pins[Selector::select] = {&stage, State::output};
         target.pins[Selector::source] = {&knobs, EnvelopeKnobs::target_attack};
@@ -165,23 +165,26 @@ void test_the_stage_is_the_set_it_selects() {
     Inference inference;
     inference.of(envelope.sink);
 
-    check(is(inference.bound(envelope.stage, State::output), 3.0f, 1.0f, false),
+    check(is(inference.bound(envelope.stage, State::output), 2.0f, 1.0f, false),
           "the stage's bound is the set the engine writes, three stages");
     check(inference.type(envelope.stage, State::output) == DataType::integer,
           "and a stage is an integer");
-    check(is(inference.bound(envelope.reached, Operation::output), 2.0f, 1.0f,
+    check(is(inference.bound(envelope.reached, Operation::output), 1.0f, 1.0f,
              false),
-          "a comparator gives one bit: two values");
+          "a comparator gives one bit");
 }
 
 void test_the_words_bits() {
-    const Bound gain{8.0f, step, true};
+    const Bound gain{8.0f - step, step, true};
     check(bits(gain) == 18,
           "Q4.14: a sign, three magnitude bits and fourteen of fraction");
     Bound unsigned_gain     = gain;
     unsigned_gain.is_signed = false;
     check(bits(unsigned_gain) == 17, "and unsigned, it is one bit shorter");
     check(bits(Bound{1.3f, step * step, false}) == 29, "the level takes 29");
+    check(bits(Bound{1.0f, 1.0f, false}) == 1, "a gate, 0 or 1, takes one bit");
+    check(bits(Bound{2.0f, 1.0f, false}) == 2,
+          "a stage of three values takes two");
 }
 
 // ---- the rules, one at a time --------------------------------------------

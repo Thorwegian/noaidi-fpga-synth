@@ -34,14 +34,17 @@ Bound union_of(const Bound &a, const Bound &b) {
 } // namespace
 
 int bits(const Bound &bound) {
+    // a bound's magnitude is inclusive, and a value takes as many codes as
+    // there are steps up to it and back down to zero: one more than the steps
     int count              = bound.is_signed ? 1 : 0;
+    const double step      = static_cast<double>(bound.step);
     const double magnitude = static_cast<double>(bound.magnitude);
-    if (magnitude > 1.0) {
-        count += static_cast<int>(std::ceil(std::log2(magnitude)));
+    if (step <= 0.0) {
+        return count;
     }
-    const double step = static_cast<double>(bound.step);
-    if (step > 0.0 && step < 1.0) {
-        count += static_cast<int>(std::ceil(-std::log2(step)));
+    const double codes = std::floor(magnitude / step) + 1.0;
+    if (codes > 1.0) {
+        count += static_cast<int>(std::ceil(std::log2(codes)));
     }
     return count;
 }
@@ -378,10 +381,9 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                     || dynamic_cast<const Maximum *>(&node) != nullptr
                     || dynamic_cast<const Selector *>(&node) != nullptr;
             if (dynamic_cast<const Comparator *>(&node) != nullptr) {
-                // whatever it compares, it gives one bit: two values, so the
-                // top the bound gives is 2
+                // whatever it compares, it gives one bit: 0 or 1
                 Bound bit;
-                bit.magnitude = 2.0f;
+                bit.magnitude = 1.0f;
                 bit.step      = 1.0f;
                 bit.is_signed = false;
                 result        = bit;
