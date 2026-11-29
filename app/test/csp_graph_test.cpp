@@ -9,6 +9,7 @@
 // picks, and a partial array at the end. The walk goes back from the partials'
 // pitch and is held to what it must find, in order and in number.
 
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -112,7 +113,10 @@ struct ChannelKnobs : Parameters {
     enum Pin { bend, lfo_1_rate, lfo_1_depth, lfo_2_rate, lfo_2_depth, count };
 
     ChannelKnobs() : Parameters(count) {
-        stated[bend]        = {Unit::control, {-5.0f, 5.0f}};
+        // octaves: a bend range of 48 semitones either way
+        // (preset_units.hpp:90), and a pitch LFO's top of one octave
+        // (param_conventions.md, LFO to cutoff and pitch)
+        stated[bend]        = {Unit::control, {-4.0f, 4.0f}};
         stated[lfo_1_rate]  = {Unit::control, {0.0f, 0.002f}};
         stated[lfo_1_depth] = {Unit::control, {-1.0f, 1.0f}};
         stated[lfo_2_rate]  = {Unit::control, {0.0f, 0.002f}};
@@ -124,8 +128,10 @@ struct VoiceKnobs : Parameters {
     enum Pin { channel, note, count };
 
     VoiceKnobs() : Parameters(count) {
+        // a MIDI note, in octaves from middle C (sound_engine.cpp note_word)
         stated[channel] = {Unit::select, {0.0f, 15.0f}};
-        stated[note]    = {Unit::control, {-5.0f, 5.0f}};
+        stated[note]    = {Unit::control,
+                           {(0.0f - 60.0f) / 12.0f, (127.0f - 60.0f) / 12.0f}};
     }
 };
 
@@ -337,7 +343,8 @@ const Refusal *first_refusal(const Inference &inference, Refusal::Kind kind) {
 }
 
 bool same(const std::optional<Range> &range, float least, float greatest) {
-    return range && range->least == least && range->greatest == greatest;
+    return range && std::abs(range->least - least) < 1e-4f
+           && std::abs(range->greatest - greatest) < 1e-4f;
 }
 
 void test_units_and_ranges() {
@@ -363,11 +370,12 @@ void test_units_and_ranges() {
                   == Unit::control,
           "and comes out a control value");
 
-    // a channel's pitch: the bend and two waves of −1 … +1
-    check(same(inference.range(synth.channels, Channel::pitch), -7.0f, 7.0f),
-          "a channel's pitch is −7 … +7 octaves");
-    check(same(inference.range(synth.partials, Partials::pitch), -12.0f, 12.0f),
-          "and a voice adds its own note, −5 … +5");
+    // a channel's pitch, in octaves: the bend and two LFOs of ±1
+    check(same(inference.range(synth.channels, Channel::pitch), -6.0f, 6.0f),
+          "a channel's pitch is ±6 octaves: the bend's ±4 and two of ±1");
+    check(same(inference.range(synth.partials, Partials::pitch), -11.0f,
+               11.583333f),
+          "a voice adds its note to the channel's: −11 … +11.58 octaves");
 }
 
 void test_a_phase_where_a_control_value_belongs() {
