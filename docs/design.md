@@ -7,7 +7,9 @@ The single reference for the synth's architecture. The SPI/BSRAM
 control plane and the sink words are detailed in
 [memory_map.md](memory_map.md), the modulation model (the CSP) in
 [csp2_isa.md](csp2_isa.md) (the instruction set) and
-[csp2_architecture.md](csp2_architecture.md) (the machine). For numeric
+[csp2_architecture.md](csp2_architecture.md) (the machine), and the
+diagram a control program is written as, with the requirements the author
+states, in [csp_graph.md](csp_graph.md). For numeric
 constants the code is the source of truth: `rtl/synth_pkg.sv` and the
 generators in `scripts/`.
 

@@ -116,13 +116,12 @@ struct ChannelKnobs : Parameters {
         // octaves: a bend range of 48 semitones either way
         // (preset_units.hpp:90), and a pitch LFO's top of one octave
         // (param_conventions.md, LFO to cutoff and pitch)
-        stated[bend]       = {Carried::control, Requirement{-4.0f, 4.0f, 0.0f}};
-        stated[lfo_1_rate] = {Carried::control,
-                              Requirement{0.0f, 0.002f, 0.0f}};
+        stated[bend] = {Carried::control, Requirement{-4.0f, 4.0f, 0.0f}};
+        // the wish, in hertz: the compiler turns it into steps a pass
+        stated[lfo_1_rate] = {Carried::control, Requirement{0.1f, 20.0f, 0.0f}};
         stated[lfo_1_depth] = {Carried::control,
                                Requirement{-1.0f, 1.0f, 0.0f}};
-        stated[lfo_2_rate]  = {Carried::control,
-                               Requirement{0.0f, 0.002f, 0.0f}};
+        stated[lfo_2_rate] = {Carried::control, Requirement{0.1f, 20.0f, 0.0f}};
         stated[lfo_2_depth] = {Carried::control,
                                Requirement{-1.0f, 1.0f, 0.0f}};
     }

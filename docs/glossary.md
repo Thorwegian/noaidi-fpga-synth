@@ -178,7 +178,9 @@ The diagram a control program is written as, `app/main/csp/csp_graph.hpp`:
 components joined by what their pins hold. What it means is fixed here and
 nowhere else; how the CSP computes it is the compiler's (#664).
 
-- **node** — one thing in the graph, a component or a module. It has pins,
+- **node** — one thing in the graph, a component or a module. What the
+  author states, and what the graph refuses, is in
+  [csp_graph.md](csp_graph.md). It has pins,
   and a **size**: above one it is an array.
 - **pin** — where a value enters or leaves a node. A type's pins are one
   enumeration, sinks and sources together, ending in `count`.
