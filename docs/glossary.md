@@ -189,8 +189,8 @@ nowhere else; how the CSP computes it is the compiler's (#664).
   from its LFOs and envelopes. It is wiring: each of its pins holds a source,
   and the walk passes through.
 - **the two ends** — `Parameters`, the values the firmware sets, and `Sinks`,
-  a partial's parameters. Each of their pins states its unit and its range,
-  and no other pin states anything.
+  a partial's parameters. Each of their pins states what it carries; no other
+  pin states anything.
 - **raw form** — how the graph is written in C++: a type is a struct with its
   enumeration of pins, its instances as members, and its connections as
   assignments, this pin holds that node's pin.
@@ -207,10 +207,18 @@ nowhere else; how the CSP computes it is the compiler's (#664).
   seconds or a linear gain. Naming the quantity is the author's, not the
   graph's. A **select** is neither: it is dynamic routing, which element or
   which wave or which branch, and it measures nothing.
-- **range** — the least and the greatest value a signal may take. The author
-  states it at the two ends; every other range follows from the components.
-  Saturation happens only at a partial's sink and at a state that is kept
-  (`Inference`).
+- **requirement** — the range a value at the firmware's end **must be able to
+  take**: a floor on the design, with the smallest step the author asks for.
+  A format that cannot hold it is refused, naming it. 1.5 cents of pitch is a
+  requirement; a table of 1024 steps an octave (1.17 cents) is one way to meet
+  it, and the way is the compiler's.
+- **limit** — the range a value at a partial's end **must stay inside**: a
+  ceiling enforced by the hardware. A value past it saturates there, which is
+  a fault the ideal evaluation reports and the compiler avoids by giving the
+  signal a scale with headroom. The two are violated in opposite directions.
+- **range** — the least and the greatest value a signal may take. It is
+  stated as a requirement at one end and as a limit at the other; every other
+  range follows from the components (`Inference`).
 - **the walk** — back from a partial's sink to every source it depends on,
   with its own table of what it is in the middle of and what it has finished
   (`Walk`). A z⁻¹ is cut in two, so a feedback loop through one is no loop to

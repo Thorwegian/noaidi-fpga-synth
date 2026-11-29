@@ -267,11 +267,18 @@ void Inference::of(const Sinks &sinks) {
         } else if (dynamic_cast<const Accumulator *>(node) != nullptr) {
             say(node, Accumulator::step, Carried::control);
             say(node, Accumulator::value, Carried::time);
-        } else if (const auto *end = dynamic_cast<const End *>(node)) {
-            for (int pin = 0; pin < static_cast<int>(end->stated.size());
+        } else if (const auto *parameters =
+                           dynamic_cast<const Parameters *>(node)) {
+            for (int pin = 0; pin < static_cast<int>(parameters->stated.size());
                  ++pin) {
                 say(node, pin,
-                    end->stated[static_cast<std::size_t>(pin)].carried);
+                    parameters->stated[static_cast<std::size_t>(pin)].carried);
+            }
+        } else if (const auto *sinks = dynamic_cast<const Sinks *>(node)) {
+            for (int pin = 0; pin < static_cast<int>(sinks->stated.size());
+                 ++pin) {
+                say(node, pin,
+                    sinks->stated[static_cast<std::size_t>(pin)].carried);
             }
         }
     }
@@ -291,11 +298,24 @@ void Inference::of(const Sinks &sinks) {
             // the chip's state is cleared when a program is loaded
             ranges[{node, Delay::output}] = Range{0.0f, 0.0f};
         }
-        if (const auto *end = dynamic_cast<const End *>(node)) {
-            for (int pin = 0; pin < static_cast<int>(end->stated.size());
+        if (const auto *parameters = dynamic_cast<const Parameters *>(node)) {
+            for (int pin = 0; pin < static_cast<int>(parameters->stated.size());
                  ++pin) {
-                ranges[{node, pin}] =
-                        end->stated[static_cast<std::size_t>(pin)].range;
+                if (const auto &required =
+                            parameters->stated[static_cast<std::size_t>(pin)]
+                                    .required) {
+                    ranges[{node, pin}] = {required->least, required->greatest};
+                }
+            }
+        }
+        if (const auto *sinks = dynamic_cast<const Sinks *>(node)) {
+            for (int pin = 0; pin < static_cast<int>(sinks->stated.size());
+                 ++pin) {
+                if (const auto &limited =
+                            sinks->stated[static_cast<std::size_t>(pin)]
+                                    .limited) {
+                    ranges[{node, pin}] = {limited->least, limited->greatest};
+                }
             }
         }
     }

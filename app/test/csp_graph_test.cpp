@@ -116,11 +116,15 @@ struct ChannelKnobs : Parameters {
         // octaves: a bend range of 48 semitones either way
         // (preset_units.hpp:90), and a pitch LFO's top of one octave
         // (param_conventions.md, LFO to cutoff and pitch)
-        stated[bend]        = {Carried::control, {-4.0f, 4.0f}};
-        stated[lfo_1_rate]  = {Carried::control, {0.0f, 0.002f}};
-        stated[lfo_1_depth] = {Carried::control, {-1.0f, 1.0f}};
-        stated[lfo_2_rate]  = {Carried::control, {0.0f, 0.002f}};
-        stated[lfo_2_depth] = {Carried::control, {-1.0f, 1.0f}};
+        stated[bend]       = {Carried::control, Requirement{-4.0f, 4.0f, 0.0f}};
+        stated[lfo_1_rate] = {Carried::control,
+                              Requirement{0.0f, 0.002f, 0.0f}};
+        stated[lfo_1_depth] = {Carried::control,
+                               Requirement{-1.0f, 1.0f, 0.0f}};
+        stated[lfo_2_rate]  = {Carried::control,
+                               Requirement{0.0f, 0.002f, 0.0f}};
+        stated[lfo_2_depth] = {Carried::control,
+                               Requirement{-1.0f, 1.0f, 0.0f}};
     }
 };
 
@@ -129,9 +133,11 @@ struct VoiceKnobs : Parameters {
 
     VoiceKnobs() : Parameters(count) {
         // a MIDI note, in octaves from middle C (sound_engine.cpp note_word)
-        stated[channel] = {Carried::select, {0.0f, 15.0f}};
-        stated[note]    = {Carried::control,
-                           {(0.0f - 60.0f) / 12.0f, (127.0f - 60.0f) / 12.0f}};
+        stated[channel] = {Carried::select, std::nullopt};
+        // the note's range, and the finest pitch a person hears, 1.5 cents
+        stated[note] = {Carried::control,
+                        Requirement{(0.0f - 60.0f) / 12.0f,
+                                    (127.0f - 60.0f) / 12.0f, 1.5f / 1200.0f}};
     }
 };
 
@@ -140,7 +146,7 @@ struct Partials : Sinks {
 
     Partials() : Sinks(count) {
         // a sink is a word, Q4.14: eight octaves either way
-        stated[pitch] = {Carried::control, {-8.0f, 8.0f}};
+        stated[pitch] = {Carried::control, Limit{-8.0f, 8.0f}};
     }
 };
 

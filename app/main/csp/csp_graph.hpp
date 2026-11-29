@@ -108,27 +108,51 @@ struct Module : Node {
     using Node::Node;
 };
 
-// The two ends of a graph, where the author states what each pin carries.
-// Every other unit and every other range is worked out from these.
-struct End : Node {
-    struct Stated {
-        Carried carried;
-        Range range;
-    };
-    std::vector<Stated> stated;
+// The range a value at the firmware's end must be able to take: a floor on
+// the design, not a ceiling. The format has to hold every value in it, down
+// to `step`; a format that cannot is refused, naming the requirement.
+//
+// `step` is the smallest difference the author asks for, in the range's own
+// units, and it is the wish and not the implementation: 1.5 cents of pitch is
+// a requirement, and a table of 1024 steps an octave (1.17 cents) is one way
+// to meet it.
+struct Requirement {
+    float least    = 0.0f;
+    float greatest = 0.0f;
+    float step     = 0.0f; // zero: any
+};
 
-    explicit End(int pin_count)
-        : Node(pin_count), stated(static_cast<std::size_t>(pin_count)) {}
+// The range a value at a partial's end must stay inside: a ceiling, enforced
+// by the hardware. A value that leaves it saturates there, which is a fault
+// the ideal evaluation reports and the compiler avoids by giving the signal
+// a scale with headroom.
+struct Limit {
+    float least    = 0.0f;
+    float greatest = 0.0f;
 };
 
 // Values the firmware sets: every pin is a source, and holds nothing.
-struct Parameters : End {
-    using End::End;
+struct Parameters : Node {
+    struct Stated {
+        Carried carried;
+        std::optional<Requirement> required; // none: a phase, which wraps
+    };
+    std::vector<Stated> stated;
+
+    explicit Parameters(int pin_count)
+        : Node(pin_count), stated(static_cast<std::size_t>(pin_count)) {}
 };
 
 // A partial's parameters: every pin is a sink.
-struct Sinks : End {
-    using End::End;
+struct Sinks : Node {
+    struct Stated {
+        Carried carried;
+        std::optional<Limit> limited; // none: a select, which routes
+    };
+    std::vector<Stated> stated;
+
+    explicit Sinks(int pin_count)
+        : Node(pin_count), stated(static_cast<std::size_t>(pin_count)) {}
 };
 
 // ---- components -----------------------------------------------------------
