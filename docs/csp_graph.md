@@ -36,7 +36,10 @@ operation on the two data types is two operations:
   limit;
 - a **product of phases** does not exist;
 - a **select index** is an integer, so a mux's select is an integer operand
-  and a comparison's result is an integer of two values.
+  and a comparison's result is an integer of two values;
+- **any integer may select, a phase included.** Switching on a phase is an
+  effect, not an error: the graph checks the data type and says nothing about
+  what the integer means.
 
 So nothing has to say that a wrap is wanted: the operand's type says it,
 and the author never chooses. The one operation that moves between the

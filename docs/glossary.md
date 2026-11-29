@@ -209,7 +209,8 @@ nowhere else; how the CSP computes it is the compiler's (#664).
   of phases does not exist. What a value is *for* is a role, read from where
   it sits: a **phase** is an integer position in a cycle, a **select index**
   is an integer element number, which is dynamic routing and measures
-  nothing, and a comparison's result is an integer of two values.
+  nothing, and a comparison's result is an integer of two values. Any integer
+  may select, a phase included: switching on a phase is an effect.
 - **cast** — the one operation that moves a value from one data type to the
   other: an integer position in a cycle as a control value, one cycle being
   −1 … +1.
