@@ -86,9 +86,9 @@ struct Envelope {
     State level; // a state, and nothing states its bound
     State stage; // a state the engine also writes
 
-    Constant one{1.0f, {1.0f, 1.0f, false}};
-    Constant minus_one{-1.0f, {1.0f, 1.0f, true}};
-    Constant next_stage{DataType::integer, 1.0f, {1.0f, 1.0f, false}};
+    Constant one{1.0f};        // recognised: a comparison's scale
+    Constant minus_one{-1.0f}; // recognised: a negation
+    Constant next_stage{DataType::integer, 1.0f}; // recognised: the decay stage
 
     Selector target{3};
     Selector rate{3};
@@ -244,6 +244,38 @@ void test_a_signed_operand_makes_the_sum_signed() {
           "a signed operand makes the sum signed");
 }
 
+void test_the_recognised_constants() {
+    // a product by zero is zero even of a value whose bound is unknown, and a
+    // product by minus one is a negation, not a product
+    TwoKnobs knobs{8.0f, false, 1.0f, false};
+    State level;
+    Constant zero{0.0f};
+    Constant minus_one{-1.0f};
+
+    Product annihilated{2};
+    annihilated.pins[Operation::input]     = {&level, State::output};
+    annihilated.pins[Operation::input + 1] = {&zero, Constant::output};
+
+    Product negated{2};
+    negated.pins[Operation::input]     = {&knobs, TwoKnobs::a};
+    negated.pins[Operation::input + 1] = {&minus_one, Constant::output};
+
+    Sum both{2};
+    both.pins[Operation::input]     = {&annihilated, Operation::output};
+    both.pins[Operation::input + 1] = {&negated, Operation::output};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&both, Operation::output};
+
+    Inference inference;
+    inference.of(sink);
+    const std::optional<Bound> none =
+            inference.bound(annihilated, Operation::output);
+    check(none && none->magnitude == 0.0f && !none->is_signed,
+          "a product by zero is zero, whatever the other factor's bound");
+    check(is(inference.bound(negated, Operation::output), 8.0f, step, true),
+          "a product by minus one is a negation: the same magnitude, now signed");
+}
+
 void test_an_integer_where_a_real_belongs() {
     Envelope envelope;
     envelope.advance.pins[Selector::select] = {&envelope.distance,
@@ -322,6 +354,7 @@ int main() {
     test_a_sum_adds_magnitudes();
     test_the_minimum_of_unsigned_is_smaller();
     test_a_signed_operand_makes_the_sum_signed();
+    test_the_recognised_constants();
     test_an_integer_where_a_real_belongs();
     test_the_walk();
     test_the_walks_refusals();

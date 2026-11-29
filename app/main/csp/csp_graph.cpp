@@ -334,12 +334,16 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
         if (pin < static_cast<int>(parameter->stated.size())) {
             result = parameter->stated[static_cast<std::size_t>(pin)].bound;
         }
-    } else if (const auto *constant = dynamic_cast<const Constant *>(&node)) {
-        result = constant->bound;
+    } else if (dynamic_cast<const Constant *>(&node) != nullptr) {
+        // 0, 1 and -1 are forms the compiler recognises: they need no bound of
+        // their own
+        result = std::nullopt;
     } else if (dynamic_cast<const Operation *>(&node) != nullptr) {
         if (pin == Operation::output) {
             const int operands = static_cast<int>(node.pins.size()) - 1;
             std::vector<Bound> known;
+            std::vector<float> constants; // the value of an operand that is one
+            std::vector<bool> is_constant;
             int unknown = 0;
             const bool is_selector =
                     dynamic_cast<const Selector *>(&node) != nullptr;
@@ -354,9 +358,16 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                 if (held && held->node != nullptr) {
                     bound = of_pin(*held->node, held->pin, states_known);
                 }
+                const auto *constant =
+                        held && held->node != nullptr
+                                ? dynamic_cast<const Constant *>(held->node)
+                                : nullptr;
+                is_constant.push_back(constant != nullptr);
+                constants.push_back(constant != nullptr ? constant->value
+                                                        : 0.0f);
                 if (bound) {
                     known.push_back(*bound);
-                } else {
+                } else if (constant == nullptr) {
                     ++unknown;
                 }
             }
@@ -367,13 +378,12 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                     || dynamic_cast<const Maximum *>(&node) != nullptr
                     || dynamic_cast<const Selector *>(&node) != nullptr;
             if (dynamic_cast<const Comparator *>(&node) != nullptr) {
-                if (unknown == 0) {
-                    Bound one;
-                    one.magnitude = 1.0f;
-                    one.step      = 1.0f;
-                    one.is_signed = false;
-                    result        = one;
-                }
+                // whatever it compares, it gives one bit
+                Bound one;
+                one.magnitude = 1.0f;
+                one.step      = 1.0f;
+                one.is_signed = false;
+                result        = one;
             } else if (sum_like) {
                 // an unknown operand is dropped: the bound is what the known
                 // ones give
@@ -437,12 +447,42 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                     result          = bound;
                 }
             } else {
-                // a product: without a factor's bound there is no bound at all
-                if (unknown == 0 && !known.empty()) {
+                // a product of a value and 0, 1 or -1 is not a product at
+                // all: it is an annihilation, an identity or a negation, and
+                // the compiler recognises each. Any other constant has no
+                // bound yet, so a product with one stays unknown.
+                bool annihilation = false;
+                bool negation     = false;
+                bool unrecognised = false;
+                for (std::size_t at_operand = 0; at_operand < constants.size();
+                     ++at_operand) {
+                    if (!is_constant[at_operand]) {
+                        continue;
+                    }
+                    const float value = constants[at_operand];
+                    if (value == 0.0f) {
+                        annihilation = true;
+                    } else if (value == -1.0f) {
+                        negation = true;
+                    } else if (value != 1.0f) {
+                        unrecognised = true;
+                    }
+                }
+                if (annihilation) {
+                    Bound bound;
+                    bound.magnitude = 0.0f;
+                    bound.step      = 1.0f;
+                    bound.is_signed = negation;
+                    for (const Bound &operand : known) {
+                        bound.step *= operand.step;
+                        bound.is_signed = bound.is_signed || operand.is_signed;
+                    }
+                    result = bound;
+                } else if (unknown == 0 && !unrecognised && !known.empty()) {
                     Bound bound;
                     float magnitude = 1.0f;
                     float step      = 1.0f;
-                    bool any_signed = false;
+                    bool any_signed = negation;
                     for (const Bound &operand : known) {
                         magnitude *= operand.magnitude;
                         step *= operand.step;

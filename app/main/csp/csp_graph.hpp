@@ -119,19 +119,19 @@ struct Selector : Operation {
     explicit Selector(int sources) : Operation(1 + sources) {}
 };
 
-// A value that holds nothing and states its own bound.
+// A value that holds nothing. Its value is all it says: 0, 1 and -1 are forms
+// the compiler recognises rather than products it computes, so a constant needs
+// no bound for them.
 struct Constant : Node {
     enum Pin { output, count };
 
-    Constant(float value, Bound bound)
-        : Node(count), value(value), bound(bound) {}
+    explicit Constant(float value) : Node(count), value(value) {}
 
-    Constant(DataType type, float value, Bound bound)
-        : Node(count), type(type), value(value), bound(bound) {}
+    Constant(DataType type, float value)
+        : Node(count), type(type), value(value) {}
 
     DataType type = DataType::real;
     float value   = 0.0f;
-    Bound bound;
 };
 
 // ---- walking it -----------------------------------------------------------
