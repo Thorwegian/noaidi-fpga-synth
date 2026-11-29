@@ -200,9 +200,13 @@ nowhere else; how the CSP computes it is the compiler's (#664).
   element, channel 3 to voice 3.
 - **select** — a pin that takes one element of an array, the one another
   source picks; a voice reads the channel its own parameter names so.
-- **unit** — what a signal carries: a **control value** (a number as the
-  author means it), a **phase** (a fraction of a cycle, which wraps), or a
-  **select** (one of an enumeration).
+- **carried**, **axis** — what a pin carries. A value runs along an axis:
+  **time**, which a **phase** is a position on (a fraction of a cycle, and it
+  wraps because time does), or the other axis, which has no name of its own,
+  where a **control value** is a number as the author means it, octaves or
+  seconds or a linear gain. Naming the quantity is the author's, not the
+  graph's. A **select** is neither: it is dynamic routing, which element or
+  which wave or which branch, and it measures nothing.
 - **range** — the least and the greatest value a signal may take. The author
   states it at the two ends; every other range follows from the components.
   Saturation happens only at a partial's sink and at a state that is kept

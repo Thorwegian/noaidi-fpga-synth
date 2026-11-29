@@ -204,7 +204,7 @@ void Inference::of(const Sinks &sinks) {
         }
     }
 
-    // ---- units: the pins that carry one value share a group
+    // ---- what is carried: the pins that carry one value share a group
     Groups groups;
     std::map<Place, int> ids;
     for (const Node *node : nodes) {
@@ -215,8 +215,8 @@ void Inference::of(const Sinks &sinks) {
     const auto group = [&](const Node *node, int pin) {
         return groups.find(ids.at({node, pin}));
     };
-    // A pin that holds a source carries that source's value: one unit, one
-    // range.
+    // A pin that holds a source carries that source's value: one thing
+    // carried, one range.
     for (const Node *node : nodes) {
         for (int pin = 0; pin < static_cast<int>(node->pins.size()); ++pin) {
             const Source &source = node->pins[static_cast<std::size_t>(pin)];
@@ -226,7 +226,7 @@ void Inference::of(const Sinks &sinks) {
             }
         }
     }
-    // The components whose pins are one unit among themselves.
+    // The components whose pins carry one value among themselves.
     for (const Node *node : nodes) {
         if (const auto *sum = dynamic_cast<const Sum *>(node)) {
             for (int pin = Operation::operand;
@@ -240,37 +240,38 @@ void Inference::of(const Sinks &sinks) {
         }
     }
 
-    // ---- units: what the components and the ends say
-    std::vector<std::optional<Unit>> fixed(groups.parent.size());
-    const auto say = [&](const Node *node, int pin, Unit unit) {
+    // ---- what is carried: what the components and the ends say
+    std::vector<std::optional<Carried>> fixed(groups.parent.size());
+    const auto say = [&](const Node *node, int pin, Carried carried) {
         const int root = group(node, pin);
         if (fixed[static_cast<std::size_t>(root)].has_value()) {
-            if (*fixed[static_cast<std::size_t>(root)] != unit) {
-                refusals_.push_back({Refusal::Kind::unit, node, pin});
+            if (*fixed[static_cast<std::size_t>(root)] != carried) {
+                refusals_.push_back({Refusal::Kind::carries, node, pin});
             }
             return;
         }
-        fixed[static_cast<std::size_t>(root)] = unit;
+        fixed[static_cast<std::size_t>(root)] = carried;
     };
     for (const Node *node : nodes) {
         if (dynamic_cast<const Constant *>(node) != nullptr) {
-            say(node, Constant::output, Unit::control);
+            say(node, Constant::output, Carried::control);
         } else if (dynamic_cast<const Product *>(node) != nullptr
                    || dynamic_cast<const AbsoluteValue *>(node) != nullptr) {
             for (int pin = 0; pin < static_cast<int>(node->pins.size());
                  ++pin) {
-                say(node, pin, Unit::control);
+                say(node, pin, Carried::control);
             }
         } else if (dynamic_cast<const PhaseToControl *>(node) != nullptr) {
-            say(node, PhaseToControl::input, Unit::phase);
-            say(node, PhaseToControl::output, Unit::control);
+            say(node, PhaseToControl::input, Carried::time);
+            say(node, PhaseToControl::output, Carried::control);
         } else if (dynamic_cast<const Accumulator *>(node) != nullptr) {
-            say(node, Accumulator::step, Unit::control);
-            say(node, Accumulator::value, Unit::phase);
+            say(node, Accumulator::step, Carried::control);
+            say(node, Accumulator::value, Carried::time);
         } else if (const auto *end = dynamic_cast<const End *>(node)) {
             for (int pin = 0; pin < static_cast<int>(end->stated.size());
                  ++pin) {
-                say(node, pin, end->stated[static_cast<std::size_t>(pin)].unit);
+                say(node, pin,
+                    end->stated[static_cast<std::size_t>(pin)].carried);
             }
         }
     }
@@ -278,7 +279,7 @@ void Inference::of(const Sinks &sinks) {
         for (int pin = 0; pin < static_cast<int>(node->pins.size()); ++pin) {
             const auto said = fixed[static_cast<std::size_t>(group(node, pin))];
             if (said.has_value()) {
-                units_[{node, pin}] = *said;
+                carried_[{node, pin}] = *said;
             }
         }
     }
@@ -382,9 +383,9 @@ void Inference::of(const Sinks &sinks) {
     }
 }
 
-std::optional<Unit> Inference::unit(const Node &node, int pin) const {
-    const auto found = units_.find({&node, pin});
-    if (found == units_.end()) {
+std::optional<Carried> Inference::carried(const Node &node, int pin) const {
+    const auto found = carried_.find({&node, pin});
+    if (found == carried_.end()) {
         return std::nullopt;
     }
     return found->second;

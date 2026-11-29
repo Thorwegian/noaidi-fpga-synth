@@ -61,11 +61,17 @@ struct Node;
 // A pin of a node: where a value lives in the graph.
 using Place = std::pair<const Node *, int>;
 
-// What a signal carries.
-enum class Unit {
-    control, // a number as the author means it: 1.0 is 1.0
-    phase,   // a fraction of a cycle: it wraps
-    select,  // one of an enumeration
+// What a pin carries: a value along an axis, or a select, which routes and
+// measures nothing.
+//
+// Time is the axis a phase runs along, a fraction of a cycle, which wraps
+// because time does. The other axis has no name of its own: it carries
+// whichever quantity the author means, octaves or seconds or a linear gain,
+// and naming that is the author's business, not the graph's.
+enum class Carried {
+    time,    // a phase, along the axis of time
+    control, // a number along the other axis, as the author means it
+    select,  // routing: which element, which wave, which branch
 };
 
 // The least and the greatest value a signal may take.
@@ -106,7 +112,7 @@ struct Module : Node {
 // Every other unit and every other range is worked out from these.
 struct End : Node {
     struct Stated {
-        Unit unit;
+        Carried carried;
         Range range;
     };
     std::vector<Stated> stated;
@@ -201,7 +207,7 @@ struct Refusal {
         width,          // a fat wire onto an array of another size
         self_dependent, // a value that depends on itself with no z⁻¹ between
         not_a_source,   // a source that names a node of sinks
-        unit,           // two units joined
+        carries,        // two things a pin cannot carry at once
         range_never_settles, // a feedback loop whose range keeps growing
     };
     Kind kind;
@@ -249,10 +255,10 @@ private:
     std::vector<Refusal> refusals_;
 };
 
-// What the graph means: the unit at every pin of the program, and the range
+// What the graph means: what each pin of the program carries, and the range
 // of the value there.
 //
-// A unit is not written on a connection. It follows from the two ends, where
+// An axis is not written on a connection. It follows from the two ends, where
 // the author states it, and from the components' own rules, so that one fact
 // is stated once. A pin that holds a source carries that source's value, so
 // the two are one unit and one range: that is the whole of what a connection
@@ -272,11 +278,11 @@ public:
         return refusals_;
     }
     // Nothing where no path says: a pin outside the program.
-    std::optional<Unit> unit(const Node &node, int pin) const;
+    std::optional<Carried> carried(const Node &node, int pin) const;
     std::optional<Range> range(const Node &node, int pin) const;
 
 private:
-    std::map<Place, Unit> units_;
+    std::map<Place, Carried> carried_;
     std::map<Place, Range> ranges_;
     std::vector<Refusal> refusals_;
 };

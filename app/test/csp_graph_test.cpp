@@ -116,11 +116,11 @@ struct ChannelKnobs : Parameters {
         // octaves: a bend range of 48 semitones either way
         // (preset_units.hpp:90), and a pitch LFO's top of one octave
         // (param_conventions.md, LFO to cutoff and pitch)
-        stated[bend]        = {Unit::control, {-4.0f, 4.0f}};
-        stated[lfo_1_rate]  = {Unit::control, {0.0f, 0.002f}};
-        stated[lfo_1_depth] = {Unit::control, {-1.0f, 1.0f}};
-        stated[lfo_2_rate]  = {Unit::control, {0.0f, 0.002f}};
-        stated[lfo_2_depth] = {Unit::control, {-1.0f, 1.0f}};
+        stated[bend]        = {Carried::control, {-4.0f, 4.0f}};
+        stated[lfo_1_rate]  = {Carried::control, {0.0f, 0.002f}};
+        stated[lfo_1_depth] = {Carried::control, {-1.0f, 1.0f}};
+        stated[lfo_2_rate]  = {Carried::control, {0.0f, 0.002f}};
+        stated[lfo_2_depth] = {Carried::control, {-1.0f, 1.0f}};
     }
 };
 
@@ -129,8 +129,8 @@ struct VoiceKnobs : Parameters {
 
     VoiceKnobs() : Parameters(count) {
         // a MIDI note, in octaves from middle C (sound_engine.cpp note_word)
-        stated[channel] = {Unit::select, {0.0f, 15.0f}};
-        stated[note]    = {Unit::control,
+        stated[channel] = {Carried::select, {0.0f, 15.0f}};
+        stated[note]    = {Carried::control,
                            {(0.0f - 60.0f) / 12.0f, (127.0f - 60.0f) / 12.0f}};
     }
 };
@@ -140,7 +140,7 @@ struct Partials : Sinks {
 
     Partials() : Sinks(count) {
         // a sink is a word, Q4.14: eight octaves either way
-        stated[pitch] = {Unit::control, {-8.0f, 8.0f}};
+        stated[pitch] = {Carried::control, {-8.0f, 8.0f}};
     }
 };
 
@@ -352,23 +352,23 @@ void test_units_and_ranges() {
     Inference inference;
     inference.of(synth.partials);
     check(inference.refusals().empty(),
-          "a synth whose ends are stated has no unit or range refused");
+          "a synth whose ends are stated is refused nothing");
 
     // the accumulator's step is a control value and its source a phase
-    check(inference.unit(synth.channels.lfo_1.phase, Accumulator::step)
-                  == Unit::control,
-          "an accumulator's step is a control value");
-    check(inference.unit(synth.channels.lfo_1.phase, Accumulator::value)
-                  == Unit::phase,
-          "an accumulator's source is a phase");
-    check(inference.unit(synth.channels.lfo_1.triangle.bipolar,
-                         PhaseToControl::input)
-                  == Unit::phase,
-          "a phase reaches the component that turns it into a control value");
-    check(inference.unit(synth.channels.lfo_1.triangle.bipolar,
-                         PhaseToControl::output)
-                  == Unit::control,
-          "and comes out a control value");
+    check(inference.carried(synth.channels.lfo_1.phase, Accumulator::step)
+                  == Carried::control,
+          "an accumulator's step runs along the control axis");
+    check(inference.carried(synth.channels.lfo_1.phase, Accumulator::value)
+                  == Carried::time,
+          "an accumulator's source is along time");
+    check(inference.carried(synth.channels.lfo_1.triangle.bipolar,
+                            PhaseToControl::input)
+                  == Carried::time,
+          "time reaches the component that crosses to the control axis");
+    check(inference.carried(synth.channels.lfo_1.triangle.bipolar,
+                            PhaseToControl::output)
+                  == Carried::control,
+          "and comes out on the control axis");
 
     // a channel's pitch, in octaves: the bend and two LFOs of ±1
     check(same(inference.range(synth.channels, Channel::pitch), -6.0f, 6.0f),
@@ -387,7 +387,7 @@ void test_a_phase_where_a_control_value_belongs() {
 
     Inference inference;
     inference.of(partials);
-    check(first_refusal(inference, Refusal::Kind::unit) != nullptr,
+    check(first_refusal(inference, Refusal::Kind::carries) != nullptr,
           "a phase joined to an absolute value is refused");
 }
 
