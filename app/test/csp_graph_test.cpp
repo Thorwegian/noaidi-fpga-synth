@@ -362,18 +362,18 @@ void test_units_and_ranges() {
     // the accumulator's step is a control value and its source a phase
     check(inference.carried(synth.channels.lfo_1.phase, Accumulator::step)
                   == Carried::control,
-          "an accumulator's step runs along the control axis");
+          "an accumulator's step is a control value");
     check(inference.carried(synth.channels.lfo_1.phase, Accumulator::value)
-                  == Carried::time,
-          "an accumulator's source is along time");
+                  == Carried::phase,
+          "an accumulator's source is a phase");
     check(inference.carried(synth.channels.lfo_1.triangle.bipolar,
                             PhaseToControl::input)
-                  == Carried::time,
-          "time reaches the component that crosses to the control axis");
+                  == Carried::phase,
+          "a phase reaches the cast");
     check(inference.carried(synth.channels.lfo_1.triangle.bipolar,
                             PhaseToControl::output)
                   == Carried::control,
-          "and comes out on the control axis");
+          "and comes out a control value");
 
     // a channel's pitch, in octaves: the bend and two LFOs of ±1
     check(same(inference.range(synth.channels, Channel::pitch), -6.0f, 6.0f),

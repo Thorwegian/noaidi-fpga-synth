@@ -12,15 +12,31 @@ it compiles to.
 
 ## What a pin carries
 
-- **A phase** is a position in a cycle.
-- **A control value** is a number as the author means it: an octave, a
-  cent, a level, a step.
+- **A phase** is an integer position in a cycle. It is one of the two data
+  types.
+- **A control value** is a fixed-point number as the author means it: an
+  octave, a cent, a level, a step. The other data type.
 - **A select** is routing: which element, which wave, which segment. It
-  measures nothing and no arithmetic is done on it.
+  measures nothing, no arithmetic is done on it, and it has no data type.
 
 A pin carries one of the three. Two pins may be joined only when they
 carry the same one, so a phase can never be multiplied or added to a
 control value, and a select can never be an operand.
+
+## Operators are typed
+
+An operator cares about the data type of its operands, and the same
+operation on the two data types is two operations:
+
+- a **sum of phases** is an integer addition, and it wraps because that is
+  what integers do;
+- a **sum of control values** is fixed point, and it saturates at its
+  limit;
+- a **product of phases** does not exist.
+
+So nothing has to say that a wrap is wanted: the operand's type says it,
+and the author never chooses. The one operation that moves between the
+types is a **cast**, which reads a phase and gives a control value.
 
 ## The phase is a data type of its own
 

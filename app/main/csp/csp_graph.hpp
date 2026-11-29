@@ -61,16 +61,18 @@ struct Node;
 // A pin of a node: where a value lives in the graph.
 using Place = std::pair<const Node *, int>;
 
-// What a pin carries: a value along an axis, or a select, which routes and
-// measures nothing.
+// What a pin carries: a value of one of the two data types, or a select,
+// which is routing and has no data type.
 //
-// Time is the axis a phase runs along, a fraction of a cycle, which wraps
-// because time does. The other axis has no name of its own: it carries
-// whichever quantity the author means, octaves or seconds or a linear gain,
-// and naming that is the author's business, not the graph's.
+// An operator cares about the data type, and the same operation on the two
+// is two operations: a sum of phases is an integer addition, which wraps
+// because that is what integers do, and a sum of control values is fixed
+// point, which saturates at its limit. A phase is only ever added, never
+// multiplied. A control value is a number as the author means it, octaves or
+// cents or a level, and naming the quantity is the author's business.
 enum class Carried {
-    time,    // a phase, along the axis of time
-    control, // a number along the other axis, as the author means it
+    phase,   // an integer position in a cycle, which wraps
+    control, // a fixed-point number the author means
     select,  // routing: which element, which wave, which branch
 };
 
@@ -194,7 +196,7 @@ struct Product : Operation {
 // |x|
 struct AbsoluteValue : Unary {};
 
-// A phase as a control value: one cycle is −1 … +1.
+// A cast: a phase as a control value, one cycle being −1 … +1.
 struct PhaseToControl : Unary {};
 
 // y[n] = y[n−1] + x[n]
@@ -282,7 +284,7 @@ private:
 // What the graph means: what each pin of the program carries, and the range
 // of the value there.
 //
-// An axis is not written on a connection. It follows from the two ends, where
+// A data type is not written on a connection. It follows from the two ends, where
 // the author states it, and from the components' own rules, so that one fact
 // is stated once. A pin that holds a source carries that source's value, so
 // the two are one unit and one range: that is the whole of what a connection

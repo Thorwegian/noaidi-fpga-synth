@@ -262,11 +262,11 @@ void Inference::of(const Sinks &sinks) {
                 say(node, pin, Carried::control);
             }
         } else if (dynamic_cast<const PhaseToControl *>(node) != nullptr) {
-            say(node, PhaseToControl::input, Carried::time);
+            say(node, PhaseToControl::input, Carried::phase);
             say(node, PhaseToControl::output, Carried::control);
         } else if (dynamic_cast<const Accumulator *>(node) != nullptr) {
             say(node, Accumulator::step, Carried::control);
-            say(node, Accumulator::value, Carried::time);
+            say(node, Accumulator::value, Carried::phase);
         } else if (const auto *parameters =
                            dynamic_cast<const Parameters *>(node)) {
             for (int pin = 0; pin < static_cast<int>(parameters->stated.size());
