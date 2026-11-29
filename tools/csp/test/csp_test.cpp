@@ -888,6 +888,34 @@ end:
     }
     check(reach && unclosed,
           "the builder reports reach, and a loop never closed");
+
+    // Every element runs the body's one layout, so a count over a round is of
+    // whole rounds (#489): twenty elements would give the last four the
+    // short round's spacing, which the layout cannot give them.
+    csp::ProgramBuilder whole;
+    whole.idx(IndexRegister::i, Source::imm(0x200),
+              Source::reg(Operand::direct(0)));
+    const size_t many = whole.open_loop(IndexRegister::i, 20, 8, true);
+    whole.add3(level, ASource::result, Source::reg(rate), Source::reg(target));
+    whole.close_loop(many);
+    bool whole_rounds = false;
+    for (const csp::BuildIssue &found : whole.build().issues) {
+        whole_rounds =
+                whole_rounds
+                || found.message.find("of whole rounds") != std::string::npos;
+    }
+    check(whole_rounds,
+          "twenty elements in a vector loop is refused: whole rounds");
+
+    csp::ProgramBuilder rounds;
+    rounds.idx(IndexRegister::i, Source::imm(0x200),
+               Source::reg(Operand::direct(0)));
+    const size_t two = rounds.open_loop(IndexRegister::i, 32, 8, true);
+    rounds.add3(level, ASource::result, Source::reg(rate), Source::reg(target));
+    rounds.close_loop(two);
+    const csp::ProgramBuilder::Built built_rounds = rounds.build();
+    check(built_rounds.ok && built_rounds.issues.empty(),
+          "thirty-two elements in a vector loop is two whole rounds");
 }
 
 // An IDX that says which addresses its index may hold: a pointer. Each
