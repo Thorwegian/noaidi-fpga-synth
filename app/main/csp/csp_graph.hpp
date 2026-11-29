@@ -1,0 +1,225 @@
+// csp_graph.hpp — the CSP graph in its raw form: nodes, pins and sources
+//
+// Copyright © 2026 Thor H. Linløkken <thj@thj.no>
+// License: CERN-OHL-S v2
+//
+// A control program is described as a block diagram: nodes with pins, and
+// what each pin holds. Nothing here says how the CSP computes it.
+//
+// A pin holds a source, and a source is a node and one of its pins. That is
+// the whole of a connection: this pin holds that node's pin. A node knows
+// nothing of where it sits.
+//
+// A type of node is a struct derived from Node with an enumeration of its
+// pins, sinks and sources together. A component is a type that is given: an
+// Operation, whose pin 0 is its result and whose other pins are its operands.
+// A module is a type defined from other nodes: its instances are its members
+// and its connections are assignments in its constructor. A module is only
+// wiring, so each of its pins holds a source too: a sink pin the one that is
+// connected to it from outside, a source pin the one inside that gives it.
+//
+//   struct Lfo : Module {
+//       enum Pin { rate, depth, wave, count };
+//
+//       Accumulator phase;
+//       Triangle triangle;
+//       Product scaled{2};
+//
+//       Lfo() : Module(count) {
+//           phase.pins[Accumulator::step] = {this, rate};
+//           triangle.pins[Triangle::phase] = {&phase, Accumulator::value};
+//           scaled.pins[Product::operand] = {this, depth};
+//           scaled.pins[Product::operand + 1] = {&triangle, Triangle::wave};
+//           pins[wave] = {&scaled, Product::output};
+//       }
+//   };
+//
+// A node with a size above one is an array: the channels, the voices. It is
+// one object, and it is wired as a whole, a statement for each pin. A pin of
+// an array that holds a source of a single node holds still: every element
+// reads the same. One that holds a source of an array of the same size is a
+// fat wire, element for element. One that holds a source with a select holds,
+// for each element, the element of the other array that its select picks.
+//
+// The two ends are Parameters, the values the firmware sets, and Sinks, a
+// partial's parameters. Walk (below) goes back from a sink to everything it
+// depends on.
+
+#pragma once
+
+#include <deque>
+#include <map>
+#include <set>
+#include <utility>
+#include <vector>
+
+namespace csp::graph {
+
+struct Node;
+
+// A node and one of its pins. Into an array, a select may pick the element.
+struct Source {
+    const Node *node = nullptr;
+    int pin          = 0;
+    // the source that picks the element, a select
+    const Node *select_node = nullptr;
+    int select_pin          = 0;
+};
+
+// The base type: what the graph holds and a walk follows.
+struct Node {
+    std::vector<Source> pins; // the source each pin holds
+    int size = 1;             // how many there are of it: above one, an array
+
+    explicit Node(int pin_count)
+            : pins(static_cast<std::size_t>(pin_count)) {
+    }
+    // A node is pointed at, so it stays where it is.
+    Node(const Node &)            = delete;
+    Node &operator=(const Node &) = delete;
+    virtual ~Node()               = default;
+};
+
+// A type defined from other nodes.
+struct Module : Node {
+    using Node::Node;
+};
+
+// Values the firmware sets: every pin is a source, and holds nothing.
+struct Parameters : Node {
+    using Node::Node;
+};
+
+// A partial's parameters: every pin is a sink.
+struct Sinks : Node {
+    using Node::Node;
+};
+
+// ---- components -----------------------------------------------------------
+
+// One result of any number of operands.
+struct Operation : Node {
+    enum Pin { output, operand }; // the operands are operand, operand + 1, …
+
+    explicit Operation(int operand_count) : Node(operand + operand_count) {
+    }
+};
+
+struct Unary : Operation {
+    enum Pin { output, input, count };
+
+    Unary() : Operation(1) {
+    }
+};
+
+struct Binary : Operation {
+    enum Pin { output, left, right, count };
+
+    Binary() : Operation(2) {
+    }
+};
+
+// A value written in its unit.
+struct Constant : Operation {
+    float value;
+
+    explicit Constant(float value) : Operation(0), value(value) {
+    }
+};
+
+struct Sum : Operation {
+    using Operation::Operation;
+};
+
+struct Product : Operation {
+    using Operation::Operation;
+};
+
+// |x|
+struct AbsoluteValue : Unary {};
+
+// A phase as a control value: one cycle is −1 … +1.
+struct PhaseToControl : Unary {};
+
+// y[n] = y[n−1] + x[n]
+struct Accumulator : Unary {
+    enum Pin { value, step, count };
+};
+
+// z⁻¹: last pass's value of its input.
+struct Delay : Unary {};
+
+// ---- the walk --------------------------------------------------------------
+
+// One thing a pass must have, in an order that computes each after what it
+// depends on.
+struct Step {
+    enum class Kind {
+        parameter,   // a pin of the firmware's
+        constant,    //
+        operation,   // a component
+        select,      // an element of an array, picked
+        delay_read,  // a z⁻¹'s source: last pass's value
+        delay_write, // a z⁻¹'s sink: this pass's
+    };
+    Kind kind;
+    const Node *node; // for a select, the array picked from
+    int pin;
+    int count; // how many of it there are in a pass
+};
+
+// What the graph refuses.
+struct Refusal {
+    enum class Kind {
+        open_pin,       // a pin that holds no source
+        width,          // a fat wire onto an array of another size
+        self_dependent, // a value that depends on itself with no z⁻¹ between
+        not_a_source,   // a source that names a node of sinks
+    };
+    Kind kind;
+    const Node *node;
+    int pin;
+};
+
+// Back from a sink to every source it depends on. It passes through a
+// module's pins, so it finds components and the firmware's pins and nothing
+// else. What it is in the middle of and what it has finished is its own
+// table: the graph holds no mark.
+//
+// A z⁻¹ is cut in two, as a register cuts a loop: its source exists when the
+// pass starts, and the walk stops there; its sink is written before the pass
+// ends, and the walk goes on from there afterwards. A feedback loop through a
+// z⁻¹ is therefore no loop to the walk, and one without is refused.
+class Walk {
+public:
+    void from(const Sinks &sinks, int pin);
+
+    const std::vector<Step> &steps() const {
+        return steps_;
+    }
+    const std::vector<Refusal> &refusals() const {
+        return refusals_;
+    }
+
+private:
+    enum class Mark { in_progress, done };
+    using Place = std::pair<const Node *, int>;
+    struct Pending {
+        const Delay *delay;
+        std::vector<const Node *> inside;
+    };
+
+    void follow(const Node &holder, int pin);
+    void visit(const Source &source);
+    int count() const;
+
+    std::vector<const Node *> inside_; // the modules the walk is inside
+    std::map<const Node *, Mark> table_;
+    std::set<Place> parameters_;
+    std::set<Place> selects_;
+    std::deque<Pending> delays_; // each z⁻¹ met, its sink still to follow
+    std::vector<Step> steps_;
+    std::vector<Refusal> refusals_;
+};
+
+} // namespace csp::graph
