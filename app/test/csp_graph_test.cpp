@@ -133,7 +133,8 @@ struct Partials : Sinks {
     enum Pin { pitch, count };
 
     Partials() : Sinks(count) {
-        stated[pitch] = {Unit::control, {-12.0f, 12.0f}};
+        // a sink is a word, Q4.14: eight octaves either way
+        stated[pitch] = {Unit::control, {-8.0f, 8.0f}};
     }
 };
 
