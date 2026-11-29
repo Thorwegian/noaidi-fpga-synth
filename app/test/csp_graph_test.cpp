@@ -47,6 +47,7 @@ bool is(const std::optional<Bound> &bound, float magnitude, float increment,
 // envelope.
 struct EnvelopeKnobs : Parameter {
     enum Pin {
+        gate,
         target_attack,
         target_decay,
         target_release,
@@ -57,6 +58,8 @@ struct EnvelopeKnobs : Parameter {
     };
 
     EnvelopeKnobs() : Parameter(count) {
+        // the key: down is 1 and up is 0, a value of two
+        stated[gate] = {DataType::integer, {1.0f, 1.0f, false}};
         // an attack aims past full scale: that is what makes the comparator
         // see the level reach it
         stated[target_attack]  = {DataType::real, {1.3f, step, false}};
@@ -85,11 +88,13 @@ struct Envelope {
     GainSink sink;
 
     State level; // a state, and nothing states its bound
-    State stage; // a state the engine also writes
+    State stage; // a state of its own: the diagram drives the machine
 
     Constant one{1.0f};        // recognised: a comparison's scale
     Constant minus_one{-1.0f}; // recognised: a negation
-    Constant next_stage{DataType::integer, 1.0f}; // recognised: the decay stage
+    Constant attack_stage{DataType::integer, 0.0f, Bound{0.0f, 1.0f, false}};
+    Constant decay_stage{DataType::integer, 1.0f, Bound{1.0f, 1.0f, false}};
+    Constant release_stage{DataType::integer, 2.0f, Bound{2.0f, 1.0f, false}};
 
     Selector target{3};
     Selector rate{3};
@@ -98,12 +103,13 @@ struct Envelope {
     Product step_product{2};
     Sum raised{2};
     Comparator reached;
-    Selector advance{2};
+    Selector attack_down{2}; // pressed: at full scale is decay, else attack
+    Selector attack_next{2}; // and the gate decides whether it is pressed
+    Selector decay_next{2};
+    Selector release_next{2};
+    Selector next_stage{3};
 
     Envelope() {
-        // the engine writes one of three stages: 0, 1 or 2
-        stage.written_by_the_engine = Bound{2.0f, 1.0f, false};
-
         target.pins[Selector::select] = {&stage, State::output};
         target.pins[Selector::source] = {&knobs, EnvelopeKnobs::target_attack};
         target.pins[Selector::source + 1] = {&knobs,
@@ -133,10 +139,37 @@ struct Envelope {
         reached.pins[Operation::input]     = {&level, State::output};
         reached.pins[Operation::input + 1] = {&one, Constant::output};
 
-        advance.pins[Selector::select]     = {&reached, Operation::output};
-        advance.pins[Selector::source]     = {&stage, State::output};
-        advance.pins[Selector::source + 1] = {&next_stage, Constant::output};
-        stage.pins[State::input]           = {&advance, Operation::output};
+        // attack: the gate up is release, and pressed it is decay once the
+        // level is full scale and attack until then
+        attack_down.pins[Selector::select] = {&reached, Operation::output};
+        attack_down.pins[Selector::source] = {&attack_stage, Constant::output};
+        attack_down.pins[Selector::source + 1] = {&decay_stage,
+                                                  Constant::output};
+        attack_next.pins[Selector::select]     = {&knobs, EnvelopeKnobs::gate};
+        attack_next.pins[Selector::source] = {&release_stage, Constant::output};
+        attack_next.pins[Selector::source + 1] = {&attack_down,
+                                                  Operation::output};
+
+        // decay: the gate up is release, and pressed it stays
+        decay_next.pins[Selector::select] = {&knobs, EnvelopeKnobs::gate};
+        decay_next.pins[Selector::source] = {&release_stage, Constant::output};
+        decay_next.pins[Selector::source + 1] = {&decay_stage,
+                                                 Constant::output};
+
+        // release: the gate up is release, and pressed again it is attack
+        release_next.pins[Selector::select]     = {&knobs, EnvelopeKnobs::gate};
+        release_next.pins[Selector::source]     = {&release_stage,
+                                                   Constant::output};
+        release_next.pins[Selector::source + 1] = {&attack_stage,
+                                                   Constant::output};
+
+        next_stage.pins[Selector::select] = {&stage, State::output};
+        next_stage.pins[Selector::source] = {&attack_next, Operation::output};
+        next_stage.pins[Selector::source + 1] = {&decay_next,
+                                                 Operation::output};
+        next_stage.pins[Selector::source + 2] = {&release_next,
+                                                 Operation::output};
+        stage.pins[State::input] = {&next_stage, Operation::output};
 
         sink.pins[GainSink::gain] = {&level, State::output};
     }
@@ -166,12 +199,38 @@ void test_the_stage_is_the_set_it_selects() {
     inference.of(envelope.sink);
 
     check(is(inference.bound(envelope.stage, State::output), 2.0f, 1.0f, false),
-          "the stage's bound is the set the engine writes, three stages");
+          "the stage's bound is the three values its table gives");
     check(inference.type(envelope.stage, State::output) == DataType::integer,
           "and a stage is an integer");
     check(is(inference.bound(envelope.reached, Operation::output), 1.0f, 1.0f,
              false),
           "a comparator gives one bit");
+}
+
+void test_the_gate_drives_the_stage() {
+    Envelope envelope;
+    Inference inference;
+    inference.of(envelope.sink);
+
+    const std::optional<Bound> key =
+            inference.bound(envelope.knobs, EnvelopeKnobs::gate);
+    check(key && bits(*key) == 1 && !key->is_signed,
+          "the gate is a firmware parameter of one bit, unsigned");
+    check(inference.type(envelope.knobs, EnvelopeKnobs::gate)
+                  == DataType::integer,
+          "and an integer, since it selects");
+
+    // an attack ends in decay at full scale, and a released stage goes back to
+    // attack when the key is pressed again
+    check(is(inference.bound(envelope.attack_next, Operation::output), 2.0f,
+             1.0f, false),
+          "an attack's next stage is attack, decay or release");
+    check(is(inference.bound(envelope.decay_next, Operation::output), 2.0f,
+             1.0f, false),
+          "a decay's is decay or release");
+    check(is(inference.bound(envelope.release_next, Operation::output), 2.0f,
+             1.0f, false),
+          "a release's is release or attack");
 }
 
 void test_the_words_bits() {
@@ -283,8 +342,8 @@ void test_the_recognised_constants() {
 
 void test_an_integer_where_a_real_belongs() {
     Envelope envelope;
-    envelope.advance.pins[Selector::select] = {&envelope.distance,
-                                               Operation::output};
+    envelope.attack_next.pins[Selector::select] = {&envelope.distance,
+                                                   Operation::output};
 
     Inference inference;
     inference.of(envelope.sink);
@@ -322,6 +381,7 @@ void show_the_listing() {
             "\nthe bounds the walk gives, an exclusive top and the sign:\n\n");
     std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
                 "bits");
+    show("gate, the key", inference, envelope.knobs, EnvelopeKnobs::gate);
     show("target attack", inference, envelope.knobs,
          EnvelopeKnobs::target_attack);
     show("target decay", inference, envelope.knobs,
@@ -338,6 +398,8 @@ void show_the_listing() {
     show("the change each pass", inference, envelope.step_product,
          Operation::output);
     show("the level, a state", inference, envelope.level, State::output);
+    show("the stage's next value", inference, envelope.next_stage,
+         Operation::output);
     show("the stage, a state", inference, envelope.stage, State::output);
     show("at or above full scale", inference, envelope.reached,
          Operation::output);
@@ -404,6 +466,7 @@ int main() {
     show_the_listing();
     test_the_level_closes_on_its_source();
     test_the_stage_is_the_set_it_selects();
+    test_the_gate_drives_the_stage();
     test_the_words_bits();
     test_a_sum_adds_magnitudes();
     test_the_minimum_of_unsigned_is_smaller();

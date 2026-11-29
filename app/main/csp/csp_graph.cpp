@@ -337,10 +337,10 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
         if (pin < static_cast<int>(parameter->stated.size())) {
             result = parameter->stated[static_cast<std::size_t>(pin)].bound;
         }
-    } else if (dynamic_cast<const Constant *>(&node) != nullptr) {
-        // 0, 1 and -1 are forms the compiler recognises: they need no bound of
-        // their own
-        result = std::nullopt;
+    } else if (const auto *constant = dynamic_cast<const Constant *>(&node)) {
+        // 0, 1 and -1 are forms the compiler recognises and need no bound; any
+        // other constant states its own
+        result = constant->stated;
     } else if (dynamic_cast<const Operation *>(&node) != nullptr) {
         if (pin == Operation::output) {
             const int operands = static_cast<int>(node.pins.size()) - 1;

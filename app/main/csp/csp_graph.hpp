@@ -130,8 +130,17 @@ struct Constant : Node {
     Constant(DataType type, float value)
         : Node(count), type(type), value(value) {}
 
+    // 0, 1 and -1 need no bound of their own; a constant that is none of them
+    // states one, the first time something needs to know it
+    Constant(float value, Bound stated)
+        : Node(count), value(value), stated(stated) {}
+
+    Constant(DataType type, float value, Bound stated)
+        : Node(count), type(type), value(value), stated(stated) {}
+
     DataType type = DataType::real;
     float value   = 0.0f;
+    std::optional<Bound> stated;
 };
 
 // ---- walking it -----------------------------------------------------------
