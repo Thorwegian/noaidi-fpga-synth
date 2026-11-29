@@ -378,12 +378,13 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                     || dynamic_cast<const Maximum *>(&node) != nullptr
                     || dynamic_cast<const Selector *>(&node) != nullptr;
             if (dynamic_cast<const Comparator *>(&node) != nullptr) {
-                // whatever it compares, it gives one bit
-                Bound one;
-                one.magnitude = 1.0f;
-                one.step      = 1.0f;
-                one.is_signed = false;
-                result        = one;
+                // whatever it compares, it gives one bit: two values, so the
+                // top the bound gives is 2
+                Bound bit;
+                bit.magnitude = 2.0f;
+                bit.step      = 1.0f;
+                bit.is_signed = false;
+                result        = bit;
             } else if (sum_like) {
                 // an unknown operand is dropped: the bound is what the known
                 // ones give

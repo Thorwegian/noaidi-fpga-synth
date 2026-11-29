@@ -100,7 +100,9 @@ struct Envelope {
     Selector advance{2};
 
     Envelope() {
-        stage.written_by_the_engine = Bound{2.0f, 1.0f, false};
+        // the engine writes one of three stages: 0, 1 or 2, so the top the
+        // bound gives is 3, exclusive
+        stage.written_by_the_engine = Bound{3.0f, 1.0f, false};
 
         target.pins[Selector::select] = {&stage, State::output};
         target.pins[Selector::source] = {&knobs, EnvelopeKnobs::target_attack};
@@ -163,13 +165,13 @@ void test_the_stage_is_the_set_it_selects() {
     Inference inference;
     inference.of(envelope.sink);
 
-    check(is(inference.bound(envelope.stage, State::output), 2.0f, 1.0f, false),
+    check(is(inference.bound(envelope.stage, State::output), 3.0f, 1.0f, false),
           "the stage's bound is the set the engine writes, three stages");
     check(inference.type(envelope.stage, State::output) == DataType::integer,
           "and a stage is an integer");
-    check(is(inference.bound(envelope.reached, Operation::output), 1.0f, 1.0f,
+    check(is(inference.bound(envelope.reached, Operation::output), 2.0f, 1.0f,
              false),
-          "a comparator gives one bit");
+          "a comparator gives one bit: two values");
 }
 
 void test_the_words_bits() {
@@ -292,6 +294,54 @@ void test_an_integer_where_a_real_belongs() {
     check(noted, "a real where a selector's index belongs is noted");
 }
 
+// ---- what the walk gives, for a person to read ---------------------------
+
+void show(const char *what, const Inference &inference, const Node &node,
+          int pin) {
+    const std::optional<Bound> bound = inference.bound(node, pin);
+    if (!bound) {
+        std::printf("%-26s %10s\n", what, "no bound");
+        return;
+    }
+    std::printf("%-26s %10.4g %12.4g  %-9s %3d bit%s\n", what,
+                static_cast<double>(bound->magnitude),
+                static_cast<double>(bound->step),
+                bound->is_signed ? "signed" : "unsigned", bits(*bound),
+                bits(*bound) == 1 ? "" : "s");
+}
+
+void show_the_listing() {
+    Envelope envelope;
+    Inference inference;
+    inference.of(envelope.sink);
+
+    std::printf(
+            "\nthe bounds the walk gives, an exclusive top and the sign:\n\n");
+    std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
+                "bits");
+    show("target attack", inference, envelope.knobs,
+         EnvelopeKnobs::target_attack);
+    show("target decay", inference, envelope.knobs,
+         EnvelopeKnobs::target_decay);
+    show("target release", inference, envelope.knobs,
+         EnvelopeKnobs::target_release);
+    show("rate attack", inference, envelope.knobs, EnvelopeKnobs::rate_attack);
+    show("the target the stage picks", inference, envelope.target,
+         Operation::output);
+    show("the rate the stage picks", inference, envelope.rate,
+         Operation::output);
+    show("the distance to the target", inference, envelope.distance,
+         Operation::output);
+    show("the change each pass", inference, envelope.step_product,
+         Operation::output);
+    show("the level, a state", inference, envelope.level, State::output);
+    show("the stage, a state", inference, envelope.stage, State::output);
+    show("at or above full scale", inference, envelope.reached,
+         Operation::output);
+    show("the gain, a parameter", inference, envelope.sink, GainSink::gain);
+    std::printf("\n");
+}
+
 // ---- the walk -------------------------------------------------------------
 
 int count_of(const Walk &walk, Step::Kind kind, const Node *node) {
@@ -348,6 +398,7 @@ void test_the_walks_refusals() {
 } // namespace
 
 int main() {
+    show_the_listing();
     test_the_level_closes_on_its_source();
     test_the_stage_is_the_set_it_selects();
     test_the_words_bits();
