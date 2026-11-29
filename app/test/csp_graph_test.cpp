@@ -1,20 +1,17 @@
-// csp_graph_test.cpp — the graph's places, data types and bounds, and its
-// walk, on the host
+// csp_graph_test.cpp — the CSP graph on the host: a diagram is walked both
+// ways, and the walk anchors the bounds
 //
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-// A small synth in the raw form: a channel array whose two LFOs move its
-// pitch, a voice array where each voice reads the channel its own parameter
-// picks, and a partial array at the end. The walk goes back from the partials'
-// pitch and is held to what it must find; the inference is held to the data
-// type and the bound of each pin.
+// The example is an ADSR: a level that saturates and a stage that is an
+// integer of three values. Neither states a bound. The level's comes from the
+// gain sink it must fit, and the stage's from the mux it selects into.
 
 #include <cmath>
 #include <cstdio>
 #include <optional>
 #include <string>
-#include <vector>
 
 #include "csp/csp_graph.hpp"
 
@@ -31,168 +28,186 @@ void check(bool ok, const std::string &what) {
     }
 }
 
-// ---- a small synth --------------------------------------------------------
+bool same(const std::optional<Range> &range, float least, float greatest) {
+    return range && std::abs(range->least - least) < 1e-3f
+           && std::abs(range->greatest - greatest) < 1e-3f;
+}
 
-// 2·|2φ − 1| − 1, a triangle from a phase in cycles
-struct Triangle : Module {
-    enum Pin { phase, wave, count };
+// ---- the example: an ADSR -------------------------------------------------
 
-    Constant two{2.0f};
+// The level is a place, and so is the stage. The stage is an integer of three
+// values, and it advances by a table: the next stage of attack is decay, of
+// decay is release, and of release is release.
+struct Envelope : Module {
+    enum Pin { attack, decay, sustain, release, level_out, count };
+
+    State level{State::Kind::saturate};
+    State stage;
+    Constant one{1.0f};
+    Constant zero{0.0f};
     Constant minus_one{-1.0f};
-    Product doubled{2};
-    Sum shifted{2};
-    AbsoluteValue magnitude;
-    Product doubled_again{2};
-    Sum lifted{2};
+    Constant decay_index{DataType::integer, 1.0f};
+    Constant release_index{DataType::integer, 2.0f};
+    Comparison arrived{Comparison::At::least};
+    Mux next_stage{3}; // whose select is the stage
+    Mux advanced{2};   // whose select is whether the target is reached
+    Mux target{3};     // whose select is the stage
+    Mux rate{3};       // whose select is the stage
+    Product negated{2};
+    Sum difference{2};
+    Product step{2};
+    Sum raised{2};
 
-    Triangle() : Module(count) {
-        doubled.pins[Product::operand]       = {this, phase};
-        doubled.pins[Product::operand + 1]   = {&two, Constant::output};
-        shifted.pins[Sum::operand]           = {&doubled, Operation::output};
-        shifted.pins[Sum::operand + 1]       = {&minus_one, Constant::output};
-        magnitude.pins[AbsoluteValue::input] = {&shifted, Operation::output};
-        doubled_again.pins[Product::operand] = {&magnitude,
-                                                AbsoluteValue::output};
-        doubled_again.pins[Product::operand + 1] = {&two, Constant::output};
-        lifted.pins[Sum::operand]     = {&doubled_again, Operation::output};
-        lifted.pins[Sum::operand + 1] = {&minus_one, Constant::output};
-        pins[wave]                    = {&lifted, Operation::output};
+    Envelope() : Module(count) {
+        target.pins[Mux::select]   = {&stage, State::output};
+        target.pins[Mux::sink]     = {&one, Constant::output};
+        target.pins[Mux::sink + 1] = {this, sustain};
+        target.pins[Mux::sink + 2] = {&zero, Constant::output};
+
+        rate.pins[Mux::select]   = {&stage, State::output};
+        rate.pins[Mux::sink]     = {this, attack};
+        rate.pins[Mux::sink + 1] = {this, decay};
+        rate.pins[Mux::sink + 2] = {this, release};
+
+        arrived.pins[Operation::input]     = {&level, State::output};
+        arrived.pins[Operation::input + 1] = {&target, Operation::output};
+
+        next_stage.pins[Mux::select]   = {&stage, State::output};
+        next_stage.pins[Mux::sink]     = {&decay_index, Constant::output};
+        next_stage.pins[Mux::sink + 1] = {&release_index, Constant::output};
+        next_stage.pins[Mux::sink + 2] = {&release_index, Constant::output};
+
+        advanced.pins[Mux::select]   = {&arrived, Operation::output};
+        advanced.pins[Mux::sink]     = {&stage, State::output};
+        advanced.pins[Mux::sink + 1] = {&next_stage, Operation::output};
+        stage.pins[State::input]     = {&advanced, Operation::output};
+
+        negated.pins[Operation::input]        = {&level, State::output};
+        negated.pins[Operation::input + 1]    = {&minus_one, Constant::output};
+        difference.pins[Operation::input]     = {&target, Operation::output};
+        difference.pins[Operation::input + 1] = {&negated, Operation::output};
+        step.pins[Operation::input]           = {&rate, Operation::output};
+        step.pins[Operation::input + 1]   = {&difference, Operation::output};
+        raised.pins[Operation::input]     = {&level, State::output};
+        raised.pins[Operation::input + 1] = {&step, Operation::output};
+        level.pins[State::input]          = {&raised, Operation::output};
+
+        pins[level_out] = {&level, State::output};
     }
 };
 
-// A phase is a state and a sum: the state is the place, the sum advances it.
-struct Lfo : Module {
-    enum Pin { rate, depth, wave, count };
+struct EnvelopeKnobs : Parameters {
+    enum Pin { attack, decay, sustain, release, count };
 
-    State phase; // one turn
-    Sum advanced{2};
-    Triangle triangle;
-    Product scaled{2};
-
-    Lfo() : Module(count) {
-        phase.span                        = 1.0f;
-        advanced.pins[Sum::operand]       = {&phase, State::output};
-        advanced.pins[Sum::operand + 1]   = {this, rate};
-        phase.pins[State::input]          = {&advanced, Operation::output};
-        triangle.pins[Triangle::phase]    = {&phase, State::output};
-        scaled.pins[Product::operand]     = {this, depth};
-        scaled.pins[Product::operand + 1] = {&triangle, Triangle::wave};
-        pins[wave]                        = {&scaled, Operation::output};
+    EnvelopeKnobs() : Parameters(count) {
+        // a rate is a step per pass, and a level is a level
+        stated[attack]  = {DataType::real, {{0.0f, 1.0f}, 1.0f / 1024.0f}};
+        stated[decay]   = {DataType::real, {{0.0f, 1.0f}, 1.0f / 1024.0f}};
+        stated[sustain] = {DataType::real, {{0.0f, 1.0f}, 1.0f / 1024.0f}};
+        stated[release] = {DataType::real, {{0.0f, 1.0f}, 1.0f / 1024.0f}};
     }
 };
 
-struct Channel : Module {
-    enum Pin {
-        bend,
-        lfo_1_rate,
-        lfo_1_depth,
-        lfo_2_rate,
-        lfo_2_depth,
-        pitch,
-        count
-    };
+struct PartialsForTest : csp::graph::Partials {
+    enum Pin { gain, count };
 
-    Lfo lfo_1;
-    Lfo lfo_2;
-    Sum moved{3};
-
-    Channel() : Module(count) {
-        lfo_1.pins[Lfo::rate]        = {this, lfo_1_rate};
-        lfo_1.pins[Lfo::depth]       = {this, lfo_1_depth};
-        lfo_2.pins[Lfo::rate]        = {this, lfo_2_rate};
-        lfo_2.pins[Lfo::depth]       = {this, lfo_2_depth};
-        moved.pins[Sum::operand]     = {this, bend};
-        moved.pins[Sum::operand + 1] = {&lfo_1, Lfo::wave};
-        moved.pins[Sum::operand + 2] = {&lfo_2, Lfo::wave};
-        pins[pitch]                  = {&moved, Operation::output};
+    PartialsForTest() : csp::graph::Partials(count) {
+        // a sink is a word, and a gain is 0 to 1 of it
+        stated[gain] = {DataType::real, Format{18, 14}, {0.0f, 1.0f}};
     }
 };
 
-struct Voice : Module {
-    enum Pin { note, channel_pitch, pitch, count };
+// The synth's envelope, wired to the gain its partial takes.
+struct Voice {
+    EnvelopeKnobs knobs;
+    Envelope envelope;
+    PartialsForTest partials;
 
+    Voice() {
+        envelope.pins[Envelope::attack]      = {&knobs, EnvelopeKnobs::attack};
+        envelope.pins[Envelope::decay]       = {&knobs, EnvelopeKnobs::decay};
+        envelope.pins[Envelope::sustain]     = {&knobs, EnvelopeKnobs::sustain};
+        envelope.pins[Envelope::release]     = {&knobs, EnvelopeKnobs::release};
+        partials.pins[PartialsForTest::gain] = {&envelope, Envelope::level_out};
+    }
+};
+
+// ---- the bounds the walk anchors -----------------------------------------
+
+void test_the_level_is_anchored_above() {
+    const Voice voice;
+    Inference inference;
+    inference.of(voice.partials);
+
+    check(inference.refusals().empty(),
+          "an ADSR wired to a gain is not refused");
+    check(inference.type(voice.envelope.level, State::output) == DataType::real,
+          "a level is a real");
+    check(same(inference.range(voice.envelope.level, State::output), 0.0f,
+               1.0f),
+          "the level's bound is the gain sink it must fit");
+    check(same(inference.range(voice.envelope.level, State::input), 0.0f, 1.0f),
+          "and one place has one bound");
+}
+
+void test_the_stage_is_a_set() {
+    const Voice voice;
+    Inference inference;
+    inference.of(voice.partials);
+
+    check(inference.type(voice.envelope.stage, State::output)
+                  == DataType::integer,
+          "a stage is an integer");
+    check(same(inference.range(voice.envelope.stage, State::output), 0.0f,
+               2.0f),
+          "the stage's set is the three stages its mux holds");
+    check(same(inference.range(voice.envelope.next_stage, Operation::output),
+               1.0f, 2.0f),
+          "the table gives decay and release, and never attack");
+}
+
+void test_an_integer_is_not_arithmetic() {
+    Voice voice;
     Sum sum{2};
+    sum.pins[Operation::input]     = {&voice.envelope.stage, State::output};
+    sum.pins[Operation::input + 1] = {&voice.envelope.one, Constant::output};
+    voice.partials.pins[PartialsForTest::gain] = {&sum, Operation::output};
 
-    Voice() : Module(count) {
-        sum.pins[Sum::operand]     = {this, note};
-        sum.pins[Sum::operand + 1] = {this, channel_pitch};
-        pins[pitch]                = {&sum, Operation::output};
+    Inference inference;
+    inference.of(voice.partials);
+    bool refused = false;
+    for (const Refusal &refusal : inference.refusals()) {
+        if (refusal.kind == Refusal::Kind::joined_types) {
+            refused = true;
+        }
     }
-};
+    check(refused, "a sum of an integer and a real is refused");
+}
 
-struct ChannelKnobs : Parameters {
-    enum Pin { bend, lfo_1_rate, lfo_1_depth, lfo_2_rate, lfo_2_depth, count };
+void test_a_real_does_not_select() {
+    Voice voice;
+    Mux mux{2};
+    mux.pins[Mux::select]   = {&voice.envelope.level, State::output};
+    mux.pins[Mux::sink]     = {&voice.envelope.one, Constant::output};
+    mux.pins[Mux::sink + 1] = {&voice.envelope.zero, Constant::output};
+    voice.partials.pins[PartialsForTest::gain] = {&mux, Operation::output};
 
-    ChannelKnobs() : Parameters(count) {
-        // in octaves: a bend range of 48 semitones either way, and a pitch
-        // LFO's top of one octave; and in hertz, a rate of 0.1 to 20
-        stated[bend]        = {DataType::real, {-4.0f, 4.0f, 0.0f}};
-        stated[lfo_1_rate]  = {DataType::real, {0.1f, 20.0f, 0.0f}};
-        stated[lfo_1_depth] = {DataType::real, {-1.0f, 1.0f, 0.0f}};
-        stated[lfo_2_rate]  = {DataType::real, {0.1f, 20.0f, 0.0f}};
-        stated[lfo_2_depth] = {DataType::real, {-1.0f, 1.0f, 0.0f}};
+    Inference inference;
+    inference.of(voice.partials);
+    bool refused = false;
+    for (const Refusal &refusal : inference.refusals()) {
+        if (refusal.kind == Refusal::Kind::joined_types) {
+            refused = true;
+        }
     }
-};
-
-struct VoiceKnobs : Parameters {
-    enum Pin { channel, note, count };
-
-    VoiceKnobs() : Parameters(count) {
-        // an element's number is an integer: the channel array has sixteen
-        stated[channel] = {DataType::integer, {0.0f, 15.0f, 0.0f}};
-        // a MIDI note in octaves from middle C, to 1.5 cents
-        stated[note] = {DataType::real,
-                        {(0.0f - 60.0f) / 12.0f, (127.0f - 60.0f) / 12.0f,
-                         1.5f / 1200.0f}};
-    }
-};
-
-struct PartialSinks : Partials {
-    enum Pin { pitch, count };
-
-    PartialSinks() : Partials(count) {
-        // a sink is a word: Q4.14, eight octaves either way
-        stated[pitch] = {DataType::real, Format{18, 14}};
-    }
-};
-
-// The synth, wired as a whole.
-struct Synth {
-    ChannelKnobs channel_knobs;
-    Channel channels;
-    VoiceKnobs voice_knobs;
-    Voice voices;
-    PartialSinks partials;
-
-    Synth() {
-        channel_knobs.size = 16;
-        channels.size      = 16;
-        voice_knobs.size   = 32;
-        voices.size        = 32;
-        partials.size      = 32;
-
-        channels.pins[Channel::bend] = {&channel_knobs, ChannelKnobs::bend};
-        channels.pins[Channel::lfo_1_rate]  = {&channel_knobs,
-                                               ChannelKnobs::lfo_1_rate};
-        channels.pins[Channel::lfo_1_depth] = {&channel_knobs,
-                                               ChannelKnobs::lfo_1_depth};
-        channels.pins[Channel::lfo_2_rate]  = {&channel_knobs,
-                                               ChannelKnobs::lfo_2_rate};
-        channels.pins[Channel::lfo_2_depth] = {&channel_knobs,
-                                               ChannelKnobs::lfo_2_depth};
-        voices.pins[Voice::note]            = {&voice_knobs, VoiceKnobs::note};
-        // each voice reads the channel its own select picks
-        voices.pins[Voice::channel_pitch]  = {&channels, Channel::pitch,
-                                              &voice_knobs, VoiceKnobs::channel};
-        partials.pins[PartialSinks::pitch] = {&voices, Voice::pitch};
-    }
-};
+    check(refused,
+          "a level does not select: a real where an integer belongs is refused");
+}
 
 // ---- the walk -------------------------------------------------------------
 
-int count_of(const std::vector<Step> &steps, Step::Kind kind, int pin,
-             const Node *node) {
-    for (const Step &step : steps) {
+int count_of(const Walk &walk, Step::Kind kind, int pin, const Node *node) {
+    for (const Step &step : walk.steps()) {
         if (step.kind == kind && step.pin == pin && step.node == node) {
             return step.count;
         }
@@ -200,197 +215,71 @@ int count_of(const std::vector<Step> &steps, Step::Kind kind, int pin,
     return 0;
 }
 
+bool any_of(const Walk &walk, Step::Kind kind, const Node *node) {
+    for (const Step &step : walk.steps()) {
+        if (step.kind == kind && step.node == node) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void test_the_walk() {
-    const Synth synth;
+    const Voice voice;
     Walk walk;
-    walk.from(synth.partials, PartialSinks::pitch);
-    check(walk.refusals().empty(), "a synth built as described is not refused");
+    walk.from(voice.partials, PartialsForTest::gain);
 
-    const std::vector<Step> &steps = walk.steps();
-    check(!steps.empty(), "the walk finds what the partials' pitch needs");
-    check(count_of(steps, Step::Kind::operation, Operation::output,
-                   &synth.voices.sum)
-                  == 32,
-          "the voice's sum is computed for thirty-two voices");
-    int reads = 0;
-    for (const Step &step : steps) {
-        if (step.kind == Step::Kind::delay_read) {
-            ++reads;
-        }
-    }
-    check(reads == 2, "each of a channel's two LFOs reads its own phase");
-    check(count_of(steps, Step::Kind::parameter, VoiceKnobs::note,
-                   &synth.voice_knobs)
-                  == 32,
-          "the note is thirty-two values");
-}
+    check(walk.refusals().empty(), "the walk is not refused");
+    check(any_of(walk, Step::Kind::state_read, &voice.envelope.level),
+          "the walk reads the level");
+    check(any_of(walk, Step::Kind::state_read, &voice.envelope.stage),
+          "the walk reads the stage");
+    check(count_of(walk, Step::Kind::parameter, EnvelopeKnobs::attack,
+                   &voice.knobs)
+                  == 1,
+          "the attack rate is read");
+    const Step &last = walk.steps().back();
+    check(last.kind == Step::Kind::partial && last.count == 1,
+          "and the last thing the walk does is write the gain");
 
-void test_met_twice() {
-    const Synth synth;
-    Walk walk;
-    walk.from(synth.partials, PartialSinks::pitch);
     const std::size_t before = walk.steps().size();
-    walk.from(synth.partials, PartialSinks::pitch);
-    check(walk.steps().size() == before, "a source already computed is not");
-}
-
-// ---- the places, the data types and the bounds ----------------------------
-
-const Refusal *first_refusal(const Inference &inference, Refusal::Kind kind) {
-    for (const Refusal &refusal : inference.refusals()) {
-        if (refusal.kind == kind) {
-            return &refusal;
-        }
-    }
-    return nullptr;
-}
-
-bool same(const std::optional<Range> &range, float least, float greatest) {
-    return range && std::abs(range->least - least) < 1e-4f
-           && std::abs(range->greatest - greatest) < 1e-4f;
-}
-
-void test_types_and_bounds() {
-    const Synth synth;
-    Inference inference;
-    inference.of(synth.partials);
-    check(inference.refusals().empty(),
-          "a synth whose ends are stated is not refused");
-
-    check(inference.type(synth.channels.lfo_1.phase, State::output)
-                  == DataType::real,
-          "a phase is a real");
-    check(inference.type(synth.channels.lfo_1.triangle, Triangle::phase)
-                  == DataType::real,
-          "and it reaches the triangle as one");
-    check(inference.type(synth.voice_knobs, VoiceKnobs::channel)
-                  == DataType::integer,
-          "a select's index is an integer");
-    check(inference.type(synth.partials, PartialSinks::pitch) == DataType::real,
-          "a partial's parameter is a real");
-
-    // a channel's pitch: the bend's ±4 octaves and two waves of ±1
-    check(same(inference.range(synth.channels, Channel::pitch), -6.0f, 6.0f),
-          "a channel's pitch is ±6 octaves");
-    // a voice adds its note, and a word takes eight octaves either way
-    check(same(inference.range(synth.partials, PartialSinks::pitch), -11.0f,
-               11.583333f),
-          "a voice adds its note: -11 … +11.58 octaves");
-    const Range takes = {-8.0f, 8.0f};
-    const std::optional<Range> reaches =
-            inference.range(synth.partials, PartialSinks::pitch);
-    check(reaches
-                  && (reaches->least < takes.least
-                      || reaches->greatest > takes.greatest),
-          "and what reaches it does not fit the word: headroom is the compiler's");
-}
-
-void test_an_integer_where_a_real_belongs() {
-    // a select's index summed with a real: the two types meet at one pin
-    VoiceKnobs knobs;
-    Sum sum{2};
-    sum.pins[Sum::operand]     = {&knobs, VoiceKnobs::channel};
-    sum.pins[Sum::operand + 1] = {&knobs, VoiceKnobs::note};
-    PartialSinks partials;
-    partials.pins[PartialSinks::pitch] = {&sum, Operation::output};
-
-    Inference inference;
-    inference.of(partials);
-    check(first_refusal(inference, Refusal::Kind::joined_types) != nullptr,
-          "an integer joined to a real is refused");
-}
-
-void test_a_loop_that_settles() {
-    // level = 0.5 · last + 1, which settles at 2
-    State last;
-    Constant half{0.5f};
-    Constant one{1.0f};
-    Product halved{2};
-    Sum level{2};
-    halved.pins[Product::operand]     = {&last, State::output};
-    halved.pins[Product::operand + 1] = {&half, Constant::output};
-    level.pins[Sum::operand]          = {&halved, Operation::output};
-    level.pins[Sum::operand + 1]      = {&one, Constant::output};
-    last.pins[State::input]           = {&level, Operation::output};
-
-    PartialSinks partials;
-    partials.pins[PartialSinks::pitch] = {&level, Operation::output};
-
-    Inference inference;
-    inference.of(partials);
-    check(inference.refusals().empty(), "a loop that settles is legal");
-    const std::optional<Range> settled = inference.range(last, State::output);
-    check(settled && settled->greatest <= 2.0f && settled->greatest > 1.9f,
-          "a loop's bound is the one it settles at");
-}
-
-void test_a_loop_that_never_settles() {
-    // level = last + 1: the bound grows without end
-    State last;
-    Constant one{1.0f};
-    Sum level{2};
-    level.pins[Sum::operand]     = {&last, State::output};
-    level.pins[Sum::operand + 1] = {&one, Constant::output};
-    last.pins[State::input]      = {&level, Operation::output};
-
-    PartialSinks partials;
-    partials.pins[PartialSinks::pitch] = {&level, Operation::output};
-
-    Inference inference;
-    inference.of(partials);
-    check(first_refusal(inference, Refusal::Kind::bound_never_settles)
-                  != nullptr,
-          "a loop whose bound keeps growing is refused");
+    walk.from(voice.partials, PartialsForTest::gain);
+    check(walk.steps().size() == before,
+          "a value already computed is not again");
 }
 
 void test_the_walks_refusals() {
     {
-        // a value that depends on itself with no state between
-        Sum stuck{1};
-        stuck.pins[Sum::operand] = {&stuck, Operation::output};
-        PartialSinks partials;
-        partials.pins[PartialSinks::pitch] = {&stuck, Operation::output};
+        PartialsForTest partials;
         Walk walk;
-        walk.from(partials, PartialSinks::pitch);
-        check(walk.refusals().size() == 1
-                      && walk.refusals().front().kind
-                                 == Refusal::Kind::self_dependent,
-              "a value that depends on itself with no state is refused");
-    }
-    {
-        // a fat wire onto an array of another size
-        Channel channels;
-        channels.size = 16;
-        PartialSinks partials;
-        partials.size                      = 32;
-        partials.pins[PartialSinks::pitch] = {&channels, Channel::pitch};
-        Walk walk;
-        walk.from(partials, PartialSinks::pitch);
-        check(walk.refusals().size() == 1
-                      && walk.refusals().front().kind == Refusal::Kind::width,
-              "thirty-two sinks onto sixteen channels is refused");
-    }
-    {
-        // a pin left without a source
-        PartialSinks partials;
-        Walk walk;
-        walk.from(partials, PartialSinks::pitch);
+        walk.from(partials, PartialsForTest::gain);
         check(walk.refusals().size() == 1
                       && walk.refusals().front().kind
                                  == Refusal::Kind::open_pin,
               "a pin that holds no source is refused");
+    }
+    {
+        Sum stuck{1};
+        stuck.pins[Operation::input] = {&stuck, Operation::output};
+        PartialsForTest partials;
+        partials.pins[PartialsForTest::gain] = {&stuck, Operation::output};
+        Walk walk;
+        walk.from(partials, PartialsForTest::gain);
+        check(walk.refusals().size() == 1
+                      && walk.refusals().front().kind
+                                 == Refusal::Kind::self_dependent,
+              "a value that depends on itself with no state is refused");
     }
 }
 
 } // namespace
 
 int main() {
+    test_the_level_is_anchored_above();
+    test_the_stage_is_a_set();
+    test_an_integer_is_not_arithmetic();
+    test_a_real_does_not_select();
     test_the_walk();
-    test_met_twice();
-    test_types_and_bounds();
-    test_an_integer_where_a_real_belongs();
-    test_a_loop_that_settles();
-    test_a_loop_that_never_settles();
     test_the_walks_refusals();
     if (g_failures == 0) {
         std::printf("csp_graph: ALL PASS\n");
