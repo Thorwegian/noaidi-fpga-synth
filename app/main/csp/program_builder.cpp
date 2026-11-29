@@ -16,6 +16,11 @@
 // A vector loop issues each body instruction for a round of elements
 // before the next, so an element's dependent instructions are a round
 // apart; only a round of fewer elements than the latency needs NOPs.
+// The body is laid once and every element runs that one layout, so a
+// last round of fewer elements than the round would have to read at the
+// short round's spacing, which no layout can give it while the full
+// rounds read at sixteen. A count over a round is therefore of whole
+// rounds: the builder refuses the rest (#489).
 
 #include "program_builder.hpp"
 
@@ -376,6 +381,16 @@ void ProgramBuilder::build(Built &built) const {
                 built.issues.push_back(
                         {at, true, "LOOP past the program's end"});
             }
+            // Every element runs the body's one layout, so a last round of
+            // fewer elements reads at the short round's spacing, which the
+            // layout cannot give it (#489).
+            if (entry.op == Op::vloop && entry.count > vector_round
+                && entry.count % vector_round != 0) {
+                built.issues.push_back(
+                        {at, true,
+                         "a vector loop over a round is of whole rounds: "
+                                 + std::to_string(entry.count)});
+            }
             loop_end[at] = entry.end;
         }
     }
@@ -663,10 +678,11 @@ void ProgramBuilder::build(Built &built) const {
                 if (out) {
                     out->push_back({at});
                 }
-                issue_cycle[at]    = cycle;
-                const int count    = std::max(entry.count, 1);
-                const int rounds   = (count + vector_round - 1) / vector_round;
-                const int elements = std::min(count, vector_round);
+                issue_cycle[at]  = cycle;
+                const int count  = std::max(entry.count, 1);
+                const int rounds = (count + vector_round - 1) / vector_round;
+                // a count over a round is whole rounds (checked in build)
+                const int elements       = std::min(count, vector_round);
                 IndexState body_index[2] = {at_index[0], at_index[1]};
                 body_index[entry.which == IndexRegister::j ? 1 : 0] =
                         IndexState{};

@@ -177,7 +177,13 @@ a body for free and the count is known when the program is built.
 **Vector loops** (`LOOP.vi`, `LOOP.vj`) run their body across the loop's
 elements, instruction by instruction, every element in turn — the first
 revision's way of hiding the pipeline's latency — but in **rounds of
-sixteen**: a loop of 32 voices is two rounds, back to back. An element
+sixteen**: a loop of 32 voices is two rounds, back to back. The last
+round holds what is left of the count, and **a count over a round is
+whole rounds**: the body's rows are laid once and every element runs
+that one layout, so a short last round would read its predecessors'
+results at four elements' spacing while the full rounds read at
+sixteen, and no single layout gives both. The builder refuses the
+count, and the caller loops whole rounds or not at all. An element
 has a private copy of the other index (set by an `IDX` in the body) and
 of the flags, sixteen of each, and nothing else. The order of rounds is
 invisible to a correct program, because no element may read a register

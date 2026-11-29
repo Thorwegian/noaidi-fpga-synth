@@ -1044,9 +1044,9 @@ struct DspGraph::Lowering {
             Loop loop;
             loop.shape = static_cast<int32_t>(index);
             loop.count = static_cast<int>(graph.shapes_[index].copies.size());
-            // The rounds are of sixteen and the last of what is left. The
-            // builder spaces a body for the first round (#489), so a loop
-            // here is of one round or of whole rounds.
+            // The rounds are of sixteen. A loop's body is laid once for
+            // every element, so a count that is not whole rounds is refused
+            // by the builder (#489) and its copies go straight-line.
             if (kept_straight[index] || loop.count < fewest_looped
                 || loop.count > loop_count_max
                 || (loop.count > vector_round && loop.count % vector_round != 0)
