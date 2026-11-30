@@ -121,9 +121,18 @@ hold nothing, they wrap nothing and they saturate nothing.
   higher,
 - **selector**: one of its sources, chosen by an integer.
 
-No computation changes a data type: a comparison gives an integer, a selector
-reads one, everything else computes on reals. A product with a constant does a
-scale.
+A computation carries one data type, with one exception and one distinction:
+
+- a **comparison** takes two values of one type, integer or real, and gives an
+  integer of two values. It is the one computation whose result is not of its
+  operands' type;
+- a **selector** takes its index as an integer and its values as what its
+  sources are, and gives those unchanged: it routes a value rather than
+  changing it;
+- **sum**, **product**, **absolute value**, **minimum** and **maximum** are
+  reals, since an integer is not arithmetic.
+
+A product with a constant does a scale.
 
 ## How a bound is carried
 
