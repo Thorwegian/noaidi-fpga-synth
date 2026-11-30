@@ -14,7 +14,7 @@ it compiles to.
 it may not say how the machine computes it, stores it or tests it.** That rule is
 the reason for the rest of this file: it is why no node states a width, why none
 states an order, a scale or an address, and why there is no sign bit to read and
-no comparison fused to a multiplexer. Each of those is a machine's way of doing
+no comparator fused to a multiplexer. Each of those is a machine's way of doing
 something the diagram describes in terms of the value itself, and a machine
 without them pays no price for a diagram that never asked.
 
@@ -159,16 +159,16 @@ store nothing, they wrap nothing and they saturate nothing.
 - **absolute value**,
 - **minimum**,
 - **maximum**,
-- **comparison**: two inputs of one data type, and one bit out, which of them is
+- **comparator**: two inputs of one data type, and one bit out, which of them is
   higher,
 - **multiplexer**: one of its sources, chosen by an integer, which is
   the select input.
 
 A computation has one data type, with one exception and one distinction:
 
-- a **comparison** takes two values of one type, integer or real, and gives an
-  integer of two values. It is the one computation whose result is not of its
-  operands' type;
+- a **comparator** takes two values of one type, integer or real, and gives a
+  bit: which of them is higher. It is the one computation whose result is not of
+  its operands' type;
 - a **multiplexer** takes its index as an integer and its values as what its
   sources are, and gives those unchanged: it routes a value rather than
   changing it;
@@ -188,13 +188,12 @@ A computation has one data type, with one exception and one distinction:
   except that a minimum of two unsigned values keeps the smaller, since it can
   only be less than either of them;
 - an **absolute value** is unsigned, and its magnitude is the operand's;
-- a **comparator** gives two values, and since every integer's step is one,
-  nothing further is said about its bound.
+- a **comparator** gives a bit, whose bound is a set of two, max 1 and unsigned.
 - a **state** takes the bound of its source with the state's own output treated
   as unknown, and keeps it. That is what closes a loop instead of widening it.
 
 An integer's bound is its max, and its rules carry it: a comparator's is 1, since
-a bit's two values are 0 and 1; a constant states the set it lies in, not the one
+a bit is nought or one; a constant states the set it lies in, not the one
 value it holds, so a constant for one of a machine's states states 2; a state's is
 its source's.
 

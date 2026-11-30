@@ -106,7 +106,7 @@ struct Envelope {
     State level; // a state, and nothing states its bound
     State stage; // a state of its own: the diagram drives the machine
 
-    Constant one{1.0f};        // recognised: a comparison's scale
+    Constant one{1.0f};        // recognised: a comparator's scale
     Constant minus_one{-1.0f}; // recognised: a negation
     Constant attack_stage{DataType::integer, 0.0f, integer_max(2)};
     Constant decay_stage{DataType::integer, 1.0f, integer_max(2)};
