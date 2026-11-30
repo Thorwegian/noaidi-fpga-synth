@@ -97,6 +97,35 @@ The bits are arithmetic on two numbers already in hand, and it is done in
 integers, so it is exact at every power of two. How a value is laid out in a
 word is the compiler's, as a C compiler settles what an `int` is.
 
+## What is known about a value
+
+Three facts are known about a value, and none of them implies another:
+
+- **the value**, exactly, when it is a constant or one of the recognised forms.
+  Nothing else knows a value, and nothing in the graph computes one;
+- **the sign**, which is three-valued: the value cannot be negative, it cannot be
+  positive, or it may be either. A parameter states it, a form knows it of itself,
+  and an operation derives it from its operands' signs. It is not a bit, since
+  "may be either" and "cannot be positive" are different claims and a single bit
+  cannot carry both;
+- **the magnitude and the step**, which are the format and nothing else. They are
+  what the bits are counted from, and a form has none: it takes the format of the
+  operand it acts on rather than inventing one.
+
+Each fact settles what it settles, and the others are silent.
+
+The **sign** alone settles a comparison whose operand it decides, so that
+comparator folds to a bit: an unsigned value against zero is always above it. It
+settles a maximum with zero, which is the value itself, a minimum with zero, which
+is zero, and an absolute value, which is the value. And it settles a difference
+whose subtracted operand cannot be positive, which adds no magnitude.
+
+The **value** alone settles the recognised forms, whose rules are their own section
+below, and it folds two constants into one.
+
+The **magnitude and the step** settle the width of the value and whether it fits
+the sink it reaches.
+
 ## The walk
 
 A diagram is understood by walking it, and the walk goes both ways.
