@@ -4,9 +4,9 @@ Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 License: CERN-OHL-S v2
 
 The diagram a control program is written as, in `csp_graph.hpp` beside this
-file, and the model it stands for. The graph's author is the sound engine
-(`../sound_engine.cpp`), which decides what graph is constructed: a person
-writes no graph by hand. How the CSP computes what the diagram means is the
+file, and the model it stands for. The diagram's author is the sound engine
+(`../sound_engine.cpp`), which decides which diagram is constructed: a person
+writes none by hand. How the CSP computes what the diagram means is the
 compiler's, and [csp2_isa.md](../../../docs/csp2_isa.md) is the instruction set
 it compiles to.
 
@@ -14,27 +14,27 @@ The instrument's requirements are written down here, as they are meant.
 
 ## A program written as a graph
 
-The graph is a program written as a graph rather than as steps. Every value has
+A diagram is a program written as a graph rather than as steps. Every value has
 one definition, the leaves are the firmware's parameters, the roots are the
 partials' parameters, and what stands between them is exact. A compiler sees an
 expression DAG in single assignment form, whose backward walk is the listing it
-generates machine code from; the instrument sees its control law, each
-partial's parameter as a function of the last pass and of what the firmware
-holds.
+generates machine code from; the instrument sees each partial's parameter as a
+function of the last pass and of what the firmware provides.
 
-## Places
+## Locations
 
-A diagram is made of **places**, which hold a value, and **computations**, which
-hold nothing. A place is one of two things:
+A diagram is made of **locations**, which hold a value, and **computations**,
+which compute one and store nothing. A location is one of two things:
 
-- a **parameter**, a value at the graph's boundary. The firmware provides
-  parameters to the graph through their sources, and the graph provides
+- a **parameter**, a value at the diagram's boundary. The firmware provides
+  parameters to the diagram through their sources, and the diagram provides
   parameters to the partials through their sinks. An event the firmware reports
   is a parameter too: the gate is one, and so is the velocity a note was struck
   with.
-- a **state**, a value the graph keeps between passes: what z⁻¹ is. The pass
-  writes it and the next pass reads it, and nothing else writes it. The firmware
-  reaches the graph through its parameters and nowhere else, so no part of the
+- a **state**, which is z⁻¹: the pass writes it and the next pass reads it, so
+  what it gives is last pass's value. Nothing else writes it, and its value is
+  **live** into the next pass, which is what makes it a state. The firmware
+  reaches the diagram through its parameters and nowhere else, so no part of the
   program's state is written behind the program's back.
 
 ## What a parameter states
@@ -51,25 +51,25 @@ magnitude of 1, and 1 is a value a bound of 1 admits. A Q4.14 word, whose
 largest value is 8 less one step, therefore has a magnitude of `8 - 2^-14` and
 not 8.
 
-The step is not the graph's to work out. It comes from above, from the synth
+The step is not the diagram's to work out. It comes from above, from the synth
 engine and the rest of the firmware, which may do non-linear mappings and
-therefore has to calculate it. The graph is told.
+therefore has to calculate it. The diagram is told.
 
 A sink parameter is the hardware's: its magnitude and its step are the sink
-word's format, which the platform describes (#679). The graph carries no
+word's format, which the platform describes (#679). The diagram states no
 musical range of its own at a sink.
 
 ## The bound, and the bits it takes
 
-A value takes as many codes as there are steps up to its magnitude and back
-down to zero, which is one more than the steps:
+A bound admits as many distinct values as there are steps from zero up to its
+magnitude and back down, which is one more than the steps:
 
     bits = (signed ? 1 : 0) + clog2(floor(magnitude / step) + 1)
 
-- the gain, `8 - 2^-14` at a step of 2^-14: 131072 codes, 17 bits, and the sign
-  makes 18, which is Q4.14;
-- a gate, 1 at a step of 1: 2 codes, one bit;
-- a stage of three values, 2 at a step of 1: 3 codes, two bits;
+- the gain, `8 - 2^-14` at a step of 2^-14: 131072 distinct values, 17 bits, and
+  the sign makes 18, which is Q4.14;
+- a gate, 1 at a step of 1: 2 distinct values, one bit;
+- a stage of three values, 2 at a step of 1: 3 distinct values, two bits;
 - the envelope's level, 1.3 at 2^-28: 29 bits, unsigned.
 
 The bits are arithmetic on two numbers already in hand, and the count is done in
@@ -78,20 +78,20 @@ word is the compiler's, as a C compiler settles what an `int` is.
 
 ## The walk
 
-The graph is understood by walking it, and the walk goes both ways.
+A diagram is understood by walking it, and the walk goes both ways.
 
 **Forward**, from a parameter and from a state's value, gathering what each
 value **can be**: a parameter's bound is what the firmware states, and a state's
 is closed on its own source. The forward walk gives the bound.
 
 **Backward**, from a partial's sink, and this is the direction the program comes
-from. Mirror the graph, so that the partials sit on the left: the list of
+from. Mirror the diagram, so that the partials sit on the left: the list of
 partial parameters is then the program listing, and the wires that end in them
 are the assignments. Each parameter's assignment is one expression, built from
 the wires that feed it.
 
-A part of the graph that two parameters both need is computed once and the
-listing holds it once, which is what the walk's memory gives. The walk gives the
+A part of the diagram that two parameters both need is computed once and the
+listing contains it once, which is what the walk's memory gives. The walk gives the
 listing its order, since a value is computed after everything it depends on.
 
 A state is cut in two by the walk, as a register cuts a loop: its output exists
@@ -104,13 +104,13 @@ compiler reports it: the hardware at the partials is the physical limit of the
 instrument, and the bound is checked there, not cut down to size.
 
 **The walk establishes bounds, never values.** The model has no evaluator:
-nothing in it computes what a node holds at a pass. What it computes is a bound,
-a width and an order.
+nothing in it computes a node's value at a pass. What it computes is a bound, a
+width and an order.
 
 ## The computations
 
-Everything between places is a computation, and computations are exact: they
-hold nothing, they wrap nothing and they saturate nothing.
+Everything between locations is a computation, and computations are exact: they
+store nothing, they wrap nothing and they saturate nothing.
 
 - **sum** of any number of operands,
 - **product** of any number of operands,
@@ -121,7 +121,7 @@ hold nothing, they wrap nothing and they saturate nothing.
   higher,
 - **selector**: one of its sources, chosen by an integer.
 
-A computation carries one data type, with one exception and one distinction:
+A computation has one data type, with one exception and one distinction:
 
 - a **comparison** takes two values of one type, integer or real, and gives an
   integer of two values. It is the one computation whose result is not of its
@@ -165,7 +165,7 @@ an annihilation, an identity and a negation. A constant needs no bound for
 them, and a product of a value and one of them is not a product at all:
 
 - a product by 0 is zero even where the other factor has no bound, which is the
-  only place an unknown factor is no obstacle;
+  one case where an unknown factor is no obstacle;
 - a product by 1 is the other factor, bound and all;
 - a product by -1 is the other factor with its sign flipped, at the same
   magnitude and step;
@@ -175,7 +175,8 @@ A constant that is none of the three states its own bound.
 
 ## Data types
 
-An **integer** is a finite set of values, known when the graph is built: a bool,
+An **integer** is a finite set of values, known when the diagram is built: a
+bool,
 an enumeration or an index. 32 voices, 16 channels, three stages of an envelope.
 The set is what the integer selects, so an integer's bound is never stated.
 
@@ -210,65 +211,65 @@ the gate that drives it is a firmware parameter of one bit.
 
 ## How it is written
 
-The raw form comes first, and every graph can be written in it.
+The raw form comes first, and every diagram can be written in it.
 
 - A type is a struct with one enumeration of its pins, its instances as members,
   and its connections as assignments: this pin holds that node's pin.
-- A sink holds a source, and a source is a node and one of its pins. A node
-  holds nothing about where it sits: no parent, no children. A constant is a
-  node with no operands.
+- A sink is wired to a source, and a source is a node and one of its pins. A
+  node records nothing about where it sits: no parent, no children. A constant
+  is a node with no operands.
 - Every node is a C++ type derived from the base type, as the nodes of a DOM
-  are. The graph and its compiler ask a node what it is with RTTI, as Java code
-  would with `instanceof`.
+  are. The diagram and its compiler ask a node what it is with RTTI, as Java
+  code would with `instanceof`.
 - A type's pins are one enumeration, sinks and sources together, ending in
   `count`.
-- A module is wiring. Each of its pins holds a source: a sink pin the one
+- A module is wiring. Each of its pins is wired to a source: a sink pin the one
   connected to it from outside, a source pin the one inside that gives it.
 - Nothing is hidden, and nothing needs a label. A label is optional, for what a
   person will want to find by name.
 
 ## Arrays
 
-- The graph has arrays of nodes, for the big sets: the channels, the voices, the
+- The diagram has arrays of nodes, for the big sets: the channels, the voices, the
   partials. An array is one node with a size. A small set is individual nodes: a
   channel's LFO 1 and LFO 2.
-- An array is wired as a whole, with one statement for each pin. A sink may hold
-  still, every element holding the same source. Or it may move, each element
-  holding its own, and between two arrays that is a fat wire, element for
-  element.
+- An array is wired as a whole, with one statement for each pin. A sink may be
+  the same for every element, each wired to the same source. Or it may differ,
+  each element wired to its own, and between two arrays that is a fat wire,
+  element for element.
 - A pin that takes a fat wire either takes it element for element, or selects:
-  it holds one element, the one an integer picks.
+  it is wired to one element, the one an integer picks.
 - An array is the candidate for a vector loop, the chip's loop over elements.
   Whether it becomes one is the compiler's.
 
 ## The ideal evaluation
 
 - The diagram is evaluated on the host, where double precision costs nothing
-  because the chip never sees it, and it is exact everywhere except at places.
-- It reports each place's peak over a performance beside its bound. A peak
+  because the chip never sees it, and it is exact everywhere except at locations.
+- It reports each location's peak over a performance beside its bound. A peak
   outside the bound is a fault; a bound far wider than the peak is resolution
   given away.
 - It is what settles a claim: the sums and products of the walk assert a bound
   without ever holding a value, and only running the diagram shows whether the
-  bound holds.
+  bound is met.
 
-## What the graph refuses
+## What the diagram refuses
 
-- two pins joined that do not carry the same data type,
-- a value that depends on itself with no place in between,
+- two pins joined that do not have the same data type,
+- a value that depends on itself with no state in between,
 - a fat wire onto an array of another size,
 - a pin left without a source.
 
-## What is not the graph's
+## What is not the diagram's
 
-Formats, the width of a place, the pass rate, rows,
+Formats, the width of a location, the pass rate, rows,
 cycles, the order of the program, which instances run as a vector loop, and the
 rearranging.
 
 A phase's increment is the case that shows why none of it needs stating. How a
 rate in hertz becomes a step, and how the step wraps, is known to the compiler
 three ways: from the requirement at the engine's end, from the bound of the
-place the step goes into, and from the platform it is described. So the diagram
+location the step goes into, and from the platform it is described. So the diagram
 adds a rate to a phase and says nothing more.
 
 ## The instrument's requirements
