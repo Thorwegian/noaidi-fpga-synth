@@ -32,7 +32,7 @@ constexpr float step = 1.0f / 16384.0f; // Q4.14's smallest increment
 constexpr float rate_step =
         1.0f / 1048576.0f; // 2^-20: an attack of ten seconds
 constexpr float target_step =
-        1.0f / 1024.0f; // 2^-10: quiet enough to reach -60 dB
+        1.0f / 2048.0f; // 2^-11: -66 dB, and an aim above full scale
 
 Bound real_bound(float magnitude, float increment, bool is_signed) {
     Bound bound;
@@ -81,9 +81,9 @@ struct EnvelopeKnobs : Parameter {
                   {DataType::integer, integer_max(1)},
                   // a target is a level the envelope heads for, so the three
                   // share one range, that of the level
-                  {DataType::real, real_bound(1.3f, target_step, false)},
-                  {DataType::real, real_bound(1.3f, target_step, false)},
-                  {DataType::real, real_bound(1.3f, target_step, false)},
+                  {DataType::real, real_bound(2.0f, target_step, false)},
+                  {DataType::real, real_bound(2.0f, target_step, false)},
+                  {DataType::real, real_bound(2.0f, target_step, false)},
                   // a rate is the share of the distance a pass covers, and its
                   // step is what makes a ten second attack reachable
                   {DataType::real, real_bound(1.0f, rate_step, false)},
@@ -215,10 +215,10 @@ void test_the_level_closes_on_its_source() {
     if (bound) {
         std::printf("level %s\n", to_text(*bound, DataType::real).c_str());
     }
-    check(is(bound, 1.3f, rate_step * target_step, false),
+    check(is(bound, 2.0f, rate_step * target_step, false),
           "the level's bound is the aim, and its step is the rates' multiplied");
-    check(bits(*bound, DataType::real) == 1 + 30,
-          "and that takes 31 bits: one magnitude and 30 of fraction");
+    check(bits(*bound, DataType::real) == 1 + 32,
+          "and that takes 33 bits: two of magnitude and 31 of fraction");
 }
 
 void test_the_stage_is_the_set_it_selects() {
