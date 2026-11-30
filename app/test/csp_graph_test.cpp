@@ -32,7 +32,7 @@ constexpr float step = 1.0f / 16384.0f; // Q4.14's smallest increment
 constexpr float rate_step =
         1.0f / 1048576.0f; // 2^-20: an attack of ten seconds
 constexpr float target_step =
-        1.0f / 2048.0f; // 2^-11: -66 dB, and an aim above full scale
+        1.0f / 1024.0f; // 2^-10: -60 dB at six decibels a bit
 
 Bound real_bound(float magnitude, float increment, bool is_signed) {
     Bound bound;
@@ -217,8 +217,8 @@ void test_the_level_closes_on_its_source() {
     }
     check(is(bound, 2.0f, rate_step * target_step, false),
           "the level's bound is the aim, and its step is the rates' multiplied");
-    check(bits(*bound, DataType::real) == 1 + 32,
-          "and that takes 33 bits: two of magnitude and 31 of fraction");
+    check(bits(*bound, DataType::real) == 2 + 30,
+          "and that takes 32 bits: two of magnitude and 30 of fraction");
 }
 
 void test_the_stage_is_the_set_it_selects() {
