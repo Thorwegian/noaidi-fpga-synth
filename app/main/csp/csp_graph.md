@@ -78,12 +78,6 @@ magnitude of 1, and 1 is a value a bound of 1 admits. A Q4.14 word, whose
 largest value is 8 less one step, therefore has a magnitude of `8 - 2^-14` and
 not 8.
 
-
-
-A sink parameter is the hardware's: its magnitude and its step are the sink
-word's format, which the platform describes (#679). The diagram states no
-musical range of its own at a sink.
-
 ## The bound, and the bits it takes
 
 A bound admits as many distinct values as there are steps from zero up to its
@@ -98,7 +92,7 @@ formula at a step of one and unsigned:
 - a gate, magnitude 1 at a step of 1, unsigned: one bit;
 - an index over 32 voices, magnitude 31 at a step of 1: five bits.
 
-The bits are arithmetic on two numbers already in hand, and the count is done in
+The bits are arithmetic on two numbers already in hand, and it is done in
 integers, so it is exact at every power of two. How a value is laid out in a
 word is the compiler's, as a C compiler settles what an `int` is.
 
@@ -183,8 +177,7 @@ A computation has one data type, with one exception and one distinction:
 - a **multiplexer** takes the largest magnitude and the smallest step of what it
   chooses between, and is unsigned only if every source is;
 - a **multiplier** takes the magnitudes multiplied and the steps multiplied,
-  which is what makes a product of two values at 2^-14 need 28 fraction bits,
-  and why an envelope's level is a dword;
+  which is what makes a product of two values at 2^-14 need 28 fraction bits;
 - a **sum** takes the magnitudes added and the finer step. A mixing bus of
   sixteen channels of magnitude 8 claiming 128 is correct: a console is built to
   take it;
@@ -198,16 +191,14 @@ A computation has one data type, with one exception and one distinction:
   as unknown, and keeps it. That is what closes a loop instead of widening it.
 
 An integer's bound is its max, and its rules carry it: a comparator's is 1, since
-a bit's two values are 0 and 1; a constant states the set it is a member of, not
-the one value it holds, so a stage constant states 2; a state's is its source's.
+a bit's two values are 0 and 1; a constant states the set it lies in, not the one
+value it holds, so a stage constant states 2; a state's is its source's.
 
 A multiplexer's values are members of **one set**, so their max is the same for
 all of them and the multiplexer's max is theirs. Values that disagree, or a mix of
 reals and integers among them, are a violation rather than something to count
 around: a multiplexer that chooses between different kinds of thing is not
 choosing one of anything.
-
-
 
 Signedness propagates with the bound: a sum or a product is signed if any
 operand is; a multiplexer is unsigned only if all its sources are; minimum and
@@ -230,15 +221,16 @@ them, and a product of a value and one of them is not a product at all:
   magnitude and step;
 - a sum with 0 is the other operand.
 
-A constant that is none of the three states its own bound.
+A constant that is none of the three states the set it lies in.
 
 ## Data types
 
 An **integer** is a finite set of values, known when the diagram is built: a
 bool, an enumeration or an index. 32 voices, 16 channels, three stages of an
-envelope. The set is the parameter's to state, where outside the graph provides the
-value, and otherwise it is counted from what the value selects and from what
-selects it.
+envelope. A bound defines a set of values whichever the data type: a real's by a
+magnitude, a step and a sign, an integer's by its max. A parameter states the set
+it may take and a constant the set it lies in; an operation's follows from its
+operands'.
 
 Integers are for state machines and counters, not for arithmetic. An integer is
 compared, chosen between and stored. A state machine advances by a table: the
@@ -246,8 +238,7 @@ next stage is a multiplexer whose index is the stage and whose sources are what
 follows each one.
 
 A **real** is a number with a fractional part, as the instrument means it:
-hertz, octaves, cents, a level, a phase. A phase is a real that wraps, and it
-does not select: an integer selects.
+hertz, octaves, cents, a level. A real does not select: an integer selects.
 
 ## A state's bound, and the one assumption
 
@@ -314,8 +305,6 @@ Formats, the width of a location, the pass rate, rows,
 cycles, the order of the program, which instances run as a vector loop, and the
 rearranging.
 
-A phase's increment is the case that shows why none of it needs stating. How a
-rate in hertz becomes a step, and how the step wraps, is known to the compiler
-three ways: from the requirement at the engine's end, from the bound of the
-location the step goes into, and from the platform it is described. So the diagram
-adds a rate to a phase and says nothing more.
+How a value is turned into codes is the compiler's, from the bound the diagram
+states and from the requirement at the sink. The diagram says what a value is and
+what it does at the edge of its range; it says nothing about how either is done.
