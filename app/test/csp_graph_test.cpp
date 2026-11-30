@@ -443,6 +443,9 @@ void show_the_listing() {
     show("target release", inference, envelope.knobs,
          EnvelopeKnobs::target_release);
     show("rate attack", inference, envelope.knobs, EnvelopeKnobs::rate_attack);
+    show("rate decay", inference, envelope.knobs, EnvelopeKnobs::rate_decay);
+    show("rate release", inference, envelope.knobs,
+         EnvelopeKnobs::rate_release);
     show("the target the stage picks", inference, envelope.target,
          Operation::output);
     show("the rate the stage picks", inference, envelope.rate,
