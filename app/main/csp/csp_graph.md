@@ -208,7 +208,13 @@ Any number of operands.
   is signed, since one signed factor lets the product change sign. It is the one
   computation that refines a step rather than inheriting one;
 - **settling**: an operand whose bound is not yet known leaves the product
-  unknown, unless the other factor is one of the recognised forms.
+  unknown, unless the other factor is one of the recognised forms;
+- **stored width**: the step above is the exact set of products, and it is not the
+  width the product is kept at. What a product is carried at is the step of the
+  place it is written into, so an increment written into a state takes that
+  state's step, and the bits between its own step and the state's are never
+  computed. This is the one place where a value's width settles before its
+  exactness, since the destination is known and the product is not.
 
 ### Absolute value
 
