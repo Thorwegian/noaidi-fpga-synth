@@ -508,15 +508,63 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                     const bool is_max =
                             dynamic_cast<const Maximum *>(&node) != nullptr;
                     if (is_sum) {
-                        float magnitude = 0.0f;
-                        bool any_signed = false;
-                        float step      = known.front().step;
+                        float largest          = 0.0f;
+                        float added            = 0.0f;
+                        bool any_signed        = false;
+                        bool any_negative_side = false;
+                        float step             = known.front().step;
                         for (const Bound &operand : known) {
-                            magnitude += operand.magnitude;
+                            added += operand.magnitude;
+                            largest    = std::max(largest, operand.magnitude);
                             step       = finer(step, operand.step);
                             any_signed = any_signed || operand.is_signed;
                         }
-                        bound.magnitude = magnitude;
+                        // an operand that is a negation of an unsigned value cannot
+                        // be positive, so nothing is added on that side of zero
+                        for (int at_operand = 0; at_operand < count;
+                             ++at_operand) {
+                            const std::optional<Source> &held =
+                                    node.pins[static_cast<std::size_t>(
+                                            first + at_operand)];
+                            const auto *negation =
+                                    held && held->node != nullptr
+                                            ? dynamic_cast<const Product *>(
+                                                      held->node)
+                                            : nullptr;
+                            if (negation == nullptr) {
+                                continue;
+                            }
+                            bool has_minus_one  = false;
+                            bool other_unsigned = false;
+                            for (int pin = 0;
+                                 pin < static_cast<int>(negation->pins.size());
+                                 ++pin) {
+                                const std::optional<Source> &inner =
+                                        negation->pins[static_cast<std::size_t>(
+                                                pin)];
+                                const auto *factor =
+                                        inner && inner->node != nullptr
+                                                ? dynamic_cast<
+                                                          const Constant *>(
+                                                          inner->node)
+                                                : nullptr;
+                                if (factor != nullptr
+                                    && factor->value == -1.0f) {
+                                    has_minus_one = true;
+                                    continue;
+                                }
+                                if (inner && inner->node != nullptr) {
+                                    const auto bound =
+                                            of_pin(*inner->node, inner->pin,
+                                                   states_known);
+                                    other_unsigned = bound && !bound->is_signed;
+                                }
+                            }
+                            any_negative_side =
+                                    any_negative_side
+                                    || (has_minus_one && other_unsigned);
+                        }
+                        bound.magnitude = any_negative_side ? largest : added;
                         bound.step      = step;
                         bound.is_signed = any_signed;
                     } else if (is_min || is_max) {
