@@ -18,15 +18,13 @@ Each of those is a machine's way of doing something the diagram describes in
 terms of the value itself, and a machine without them pays no price for a
 diagram that never asked.
 
-The instrument's requirements are written down here, as they are meant.
-
 ## A program written as a graph
 
 A diagram is a program written as a graph rather than as steps. Every value has
 one definition, the leaves are the graph's sources, the roots are its sinks, and
 what stands between them is exact. A compiler sees an expression DAG in single
 assignment form, whose backward walk is the listing it generates machine code
-from; the instrument sees each sink as a function of the last pass and of what
+from; whoever runs it sees each sink as a function of the last pass and of what
 comes from outside the graph.
 
 ## Locations
@@ -143,7 +141,7 @@ value and its sink that holds nothing may be narrowed.
 
 Where a bound arrives at a sink and does not fit the requirement,
 the compiler reports it rather than cutting it down to size: the sinks are the
-limit of what the instrument can output.
+limit of what the graph can output.
 
 **The walk establishes bounds, never values.** The model has no evaluator:
 nothing in it computes a node's value at a pass. What it computes is a bound, a
@@ -152,66 +150,82 @@ width and an order.
 ## The computations
 
 Everything between locations is a computation, and computations are exact: they
-store nothing, they wrap nothing and they saturate nothing.
+store nothing, they wrap nothing and they saturate nothing. Each computation has
+its own section, and the section says all there is to know about it: what it
+takes, what it gives, the bound that follows, and what makes it a violation.
 
-- **sum** of any number of operands,
-- **product** of any number of operands,
-- **absolute value**,
-- **minimum**,
-- **maximum**,
-- **comparator**: two inputs of one data type, and one bit out, which of them is
-  higher,
-- **multiplexer**: one of its sources, chosen by an integer, which is
-  the select input.
+### Sum
 
-A computation has one data type, with one exception and one distinction:
+Any number of operands.
 
-- a **comparator** takes two values of one type, integer or real, and gives a
-  bit: which of them is higher. It is the one computation whose result is not of
-  its operands' type;
-- a **multiplexer** takes its index as an integer and its values as what its
-  sources are, and gives those unchanged: it routes a value rather than
-  changing it;
-- **sum**, **product**, **absolute value**, **minimum** and **maximum** are
-  reals, since an integer is not arithmetic.
+- **type**: a real, since an integer is not arithmetic;
+- **bound**: the magnitudes added and the finer of the steps, signed if any
+  operand is signed. A mixing bus of sixteen channels of magnitude 8 claiming 128
+  is correct: a console is built to take it;
+- **drop**: an operand with no bound is dropped, since a sum is what the known
+  operands give;
+- **zero**: a sum with zero is the other operand.
 
-## How a bound is carried
+### Product
 
-- a **multiplexer** takes the largest magnitude and the smallest step of what it
-  chooses between, and is unsigned only if every source is;
-- a **multiplier** takes the magnitudes multiplied and the steps multiplied,
-  which is what makes a product of two values at 2^-14 need 28 fraction bits,
-  and it is signed if any of its operands is signed, since one signed factor
-  lets the product change sign;
-- a **sum** takes the magnitudes added and the finer step. A mixing bus of
-  sixteen channels of magnitude 8 claiming 128 is correct: a console is built to
-  take it;
-- a **minimum or a maximum** takes the finer step and the larger magnitude,
-  except that a minimum of two unsigned values keeps the smaller, since it can
-  only be less than either of them;
-- an **absolute value** is unsigned, and its magnitude is the operand's;
-- a **comparator** gives a bit, whose bound is a set of two, max 1 and unsigned.
-- a **state** takes the bound of its source with the state's own output treated
-  as unknown, and keeps it. That is what closes a loop instead of widening it.
+Any number of operands.
 
-An integer's bound is its max, and its rules carry it: a comparator's is 1, since
-a bit is nought or one; a constant states the set it lies in, not the one
-value it holds, so a constant for one of a machine's states states 2; a state's is
-its source's.
+- **type**: a real;
+- **bound**: the magnitudes multiplied and the steps multiplied, which is what
+  makes a product of two values at 2^-14 deliver 2^-28, and signed if any operand
+  is signed, since one signed factor lets the product change sign. It is the one
+  computation that refines a step rather than inheriting one;
+- **no drop**: a product missing one of its factors has no bound at all, so an
+  operand without a bound leaves the whole product without one.
 
-A multiplexer's values are members of **one set**, so their max is the same for
-all of them and the multiplexer's max is theirs. Values that disagree, or a mix of
-reals and integers among them, are a violation rather than something to count
-around: a multiplexer that chooses between different kinds of thing is not
-choosing one of anything.
+### Absolute value
 
-Signedness propagates with the bound: a sum or a product is signed if any
-operand is; a multiplexer is unsigned only if all its sources are; minimum and
-maximum are unsigned only when both are.
+One operand.
 
-An unknown operand is dropped where dropping is sound: at a sum, a multiplexer, a
-minimum or a maximum, the bound is what the known operands give. At a product it
-is not, since a product without one of its factors has no bound at all.
+- **type**: a real;
+- **bound**: unsigned, and its magnitude is the operand's.
+
+### Minimum and maximum
+
+Two operands.
+
+- **type**: a real;
+- **bound**: the finer of the steps and the larger of the magnitudes, signed only
+  when both operands are, except that a minimum of two unsigned values keeps the
+  smaller magnitude, since it can only be less than either of them;
+- **drop**: an operand with no bound is dropped, since the other one still bounds
+  the result.
+
+### Comparator
+
+Two operands, of one data type, integer or real.
+
+- **gives**: a bit, which of the two is higher. It is the one computation whose
+  result is not of its operands' type;
+- **bound**: a set of two, max 1 and unsigned.
+
+### Multiplexer
+
+Its values are its sources, and its index is an integer.
+
+- **gives**: one of its values, unchanged. It routes a value and changes nothing
+  about it;
+- **one set**: its values are all of one data type and their max is equal for all
+  of them, which is to say they are members of one set. A mix of reals and
+  integers, or a disagreement in max, is a violation: a multiplexer that chooses
+  between different kinds of thing is not choosing one of anything;
+- **bound**: the largest magnitude and the smallest step of its values, unsigned
+  only if every one of them is;
+- **drop**: a value with no bound is dropped, since the others still bound the
+  result.
+
+## What a location's bound is
+
+- a **state** takes the bound of its source with the state's own output treated as
+  unknown, and keeps it. That is what closes a loop instead of widening it;
+- a **constant** states the set it lies in rather than the one value it holds, so
+  a constant standing for one of a machine's states states 2;
+- a **parameter** states its own, as the boundary section says.
 
 ## The recognised constants
 
@@ -226,26 +240,21 @@ them, and a product of a value and one of them is not a product at all:
   magnitude and step;
 - a sum with 0 is the other operand.
 
-A constant that is none of the three states the set it lies in.
-
 ## Data types
 
-An **integer** is a finite set of values, known when the diagram is built: a
-bool, an enumeration or an index: a count of channels, a machine's three states,
-the last position in a table. A bound defines a set of values whichever the data type: a real's by a
-magnitude, a step and a sign, an integer's by its max. A parameter states the set
-it may take and a constant the set it lies in; an operation's follows from its
-operands'.
+An **integer** is a finite set of values, known when the diagram is built: a bool,
+an enumeration or an index. A count of channels, a machine's three states, the
+last position in a table. It is a set of named values, which is why a multiplexer
+of them must take all its values from one set.
 
 Integers are for state machines and counters, not for arithmetic. An integer is
 compared, chosen between and stored. A state machine advances by a table: the
 next state is a multiplexer whose index is the state and whose sources are what
 follows each one.
 
-A **real** is a number with a fractional part, as the instrument means it:
-hertz, octaves, cents, a ratio. A real does not select: an integer selects.
+A **real** is a number with a fractional part: hertz, octaves, cents, a ratio. A real does not select: an integer selects.
 
-## A state's bound, and the one assumption
+## The one assumption
 
 The rule that closes a loop is an assumption about how diagrams are written:
 **no loop runs away.** A state that is fed a scaled version of itself converges
