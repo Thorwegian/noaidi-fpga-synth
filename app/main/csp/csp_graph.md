@@ -162,7 +162,12 @@ Any number of operands.
 - **bound**: the magnitudes added and the finer of the steps, signed if any
   operand is signed. A mixing bus of sixteen channels of magnitude 8 claiming 128
   is correct: a console is built to take it;
-- **zero**: a sum with zero is the other operand.
+- **zero**: a sum with zero is the other operand;
+- **difference**: a sum where one operand is the negation of an unsigned value
+  adds no magnitude on that side, since that operand cannot be positive and the
+  result cannot reach past zero on it. The magnitude is the larger of the two, not
+  the sum. Where either operand can be negative the magnitudes add, because then
+  nothing bounds the far side.
 
 ### Product
 
