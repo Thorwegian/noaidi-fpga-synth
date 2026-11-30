@@ -75,12 +75,12 @@ struct EnvelopeKnobs : Parameter {
         // the key: down is 1 and up is 0, a value of two
         // an integer's bound is how many values its set holds: down and up
         stated[gate] = {DataType::integer, integer_max(1)};
-        // an attack aims past full scale: that is what makes the comparator
-        // see the level reach it
+        // a target is a level the envelope heads for, so the three of them share
+        // one range, that of the level, whatever value each one aims at
         stated[target_attack] = {DataType::real, real_bound(1.3f, step, false)};
-        stated[target_decay]  = {DataType::real, real_bound(1.0f, step, false)};
+        stated[target_decay]  = {DataType::real, real_bound(1.3f, step, false)};
         stated[target_release] = {DataType::real,
-                                  real_bound(0.0f, step, false)};
+                                  real_bound(1.3f, step, false)};
         // a rate is the share of the distance a pass covers
         stated[rate_attack]  = {DataType::real, real_bound(1.0f, step, false)};
         stated[rate_decay]   = {DataType::real, real_bound(1.0f, step, false)};
