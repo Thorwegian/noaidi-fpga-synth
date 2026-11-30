@@ -303,6 +303,22 @@ void Inference::of(const Node &root) {
             carry(*node, pin, true);
         }
     }
+
+    // ---- the walk is done: every value it saw has a bound, or the diagram is
+    // refused. A recognised form is the exception, since the form settles what
+    // it takes part in and the constant itself needs no bound.
+    for (std::size_t at = 0; at < keys_.size(); ++at) {
+        if (bounds_[at]) {
+            continue;
+        }
+        const Node &node     = *keys_[at].node;
+        const auto *constant = dynamic_cast<const Constant *>(&node);
+        if (constant != nullptr && !constant->stated) {
+            continue;
+        }
+        note("the walk never settles a bound for a value the diagram uses");
+        break;
+    }
 }
 
 void Inference::derive_state_bounds() {

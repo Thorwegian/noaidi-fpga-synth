@@ -563,6 +563,14 @@ void test_a_multiplexer_of_two_sets() {
         said = said || note.find("one set") != std::string::npos;
     }
     check(said, "a multiplexer whose values are not one set is reported");
+
+    // and its result has no bound, so the walk never settles what follows it
+    bool unsettled = false;
+    for (const std::string &note : inference.notes()) {
+        unsettled =
+                unsettled || note.find("never settles") != std::string::npos;
+    }
+    check(unsettled, "the walk refuses a value it never settles");
 }
 
 int main() {
