@@ -10,6 +10,14 @@ writes none by hand. How the CSP computes what the diagram means is the
 compiler's, and [csp2_isa.md](../../../docs/csp2_isa.md) is the instruction set
 it compiles to.
 
+**The diagram may say what a value is and what happens when it leaves its range;
+it may not say how the machine computes it, stores it or tests it.** That rule is
+the reason for the rest of this file: it is why no node states a width, why none
+states an order, a scale or an address, and why there is no sign bit to read and
+no comparison fused to a multiplexer. Each of those is a machine's way of doing
+something the diagram describes in terms of the value itself, and a machine
+without them pays no price for a diagram that never asked.
+
 The instrument's requirements are written down here, as they are meant.
 
 ## A program written as a graph
