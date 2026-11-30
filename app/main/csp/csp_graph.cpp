@@ -341,8 +341,14 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
         } else if (const auto *parameter =
                            dynamic_cast<const Parameter *>(&node)) {
             if (pin < static_cast<int>(parameter->stated.size())) {
-                counted =
+                const Bound &said =
                         parameter->stated[static_cast<std::size_t>(pin)].bound;
+                if (said.max < 1) {
+                    note("a stated bound admits one value, and a parameter "
+                         "states a range");
+                } else {
+                    counted = said;
+                }
             }
         } else if (const auto *constant = dynamic_cast<const Constant *>(&node);
                    constant != nullptr) {
@@ -406,7 +412,18 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
         }
     } else if (const auto *parameter = dynamic_cast<const Parameter *>(&node)) {
         if (pin < static_cast<int>(parameter->stated.size())) {
-            result = parameter->stated[static_cast<std::size_t>(pin)].bound;
+            const Bound &said =
+                    parameter->stated[static_cast<std::size_t>(pin)].bound;
+            if (said.step <= 0.0f
+                || static_cast<unsigned long>(
+                           static_cast<double>(said.magnitude)
+                           / static_cast<double>(said.step))
+                           < 1UL) {
+                note("a stated bound admits one value, and a parameter states "
+                     "a range");
+            } else {
+                result = said;
+            }
         }
     } else if (const auto *constant = dynamic_cast<const Constant *>(&node)) {
         // 0, 1 and -1 are forms the compiler recognises and need no bound; any

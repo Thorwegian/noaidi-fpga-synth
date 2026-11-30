@@ -513,6 +513,32 @@ void test_the_walks_refusals() {
 
 } // namespace
 
+
+void test_a_stated_bound_that_admits_one_value() {
+    struct OneValue : Parameter {
+        enum Pin { a, count };
+
+        OneValue() : Parameter(count) {
+            stated[a] = {DataType::real, real_bound(0.0f, step, false)};
+        }
+    };
+
+    OneValue knobs;
+    Constant one{1.0f};
+    Sum sum{2};
+    sum.pins[Operation::input]     = {&knobs, OneValue::a};
+    sum.pins[Operation::input + 1] = {&one, Constant::output};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&sum, Operation::output};
+
+    Inference inference;
+    inference.of(sink);
+    const std::vector<std::string> &notes = inference.notes();
+    check(!notes.empty()
+                  && notes.front().find("one value") != std::string::npos,
+          "a parameter stating one value is reported, since it is no range");
+}
+
 int main() {
     show_the_listing();
     test_the_level_closes_on_its_source();
@@ -526,6 +552,7 @@ int main() {
     test_an_integer_where_a_real_belongs();
     test_the_walk();
     test_the_walks_refusals();
+    test_a_stated_bound_that_admits_one_value();
     if (g_failures == 0) {
         std::printf("csp_graph: ALL PASS\n");
         return 0;
