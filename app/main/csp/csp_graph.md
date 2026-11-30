@@ -196,7 +196,10 @@ Any number of operands.
   adds no magnitude on that side, since that operand cannot be positive and the
   result cannot reach past zero on it. The magnitude is the larger of the two, not
   the sum. Where either operand can be negative the magnitudes add, because then
-  nothing bounds the far side.
+  nothing bounds the far side;
+- **the state being closed**: a sum that writes a state leaves that state's own
+  term out of it, since the term is the one value a change does not read
+  (*A state's step*). Nothing else is left out.
 
 ### Product
 
@@ -253,18 +256,48 @@ Its values are its sources, and its index is an integer.
 
 ## What a location's bound is
 
-- a **state** takes the bound of its source with the state's own output treated as
-  unknown, and keeps it. That is what closes a loop instead of widening it;
+- a **state** takes the bound of its source with its own term left out, and keeps
+  it. That is what closes a loop instead of widening it, and its step is the
+  step of the smallest change, below;
 - a **constant** states the set it lies in rather than the one value it holds, so
   a constant standing for one of a machine's states states 2;
 - a **parameter** states its own, as the boundary section says.
 
+## A state's step
+
+A state's step is the step of the **smallest change** its source can write. The
+change is the source with the state's own term left out: the state is what a
+change is added to, and it is the one value a change does not read. A step that
+counted the state would be a fraction of itself, the loop's rate times its own
+step, and no step but zero is a fraction of itself. Leaving it out is what makes
+the step a fact about the change rather than about the answer.
+
+So a change's step is the step of what it reads, never the step of the bound
+written into the state. In the envelope the change is the rate times the
+distance, and the distance is the target less the level: with the level left
+out, the distance's step is the target's, 2^-10, and the change's step is
+2^-20 × 2^-10, which is the level's step. The state's magnitude is still what
+the loop closes on; only its step is the change's.
+
+**The only value left out is the state's own**, and only from the sums it appears
+in, negated or not. Every other operand must have a bound: a computation whose
+bound is not settled is not settled, and the walk does not approximate it by the
+operands it happens to know.
+
+A change may read another state, whose step is settled before the state that
+reads it is. **A cycle of states has no first one**, since each waits on the
+other's step before it can have its own, and the walk refuses it. A state nothing
+reads is in no sink's expression, so the walk never reaches it and gives it no
+bound.
+
 ## When a bound is not yet known
 
-A bound is not dropped and no operand is left out of a computation. A bound that
-is not yet known leaves the result's bound unknown for now, and the walk comes
-back to it: a state's own output is the ordinary case, settled by closing the loop
-on its source.
+A bound is not dropped and no operand is left out of a computation, with one
+exception: the term a state's own step is being computed from, which the closing
+walk leaves out (*A state's step*). A bound that is not yet known leaves the
+result's bound unknown for now, and the walk comes back to it: a change that
+reads another state takes that state's bound first, and a state's own output is
+the ordinary case, settled by closing the loop on its source.
 
 When the walk is done, **every operand and every result has a bound, or the
 diagram is refused.** A computation cannot be left unanalysed and cannot be
@@ -308,6 +341,10 @@ The rule that closes a loop is an assumption about how diagrams are written:
 on a bound, and the walk closes it there. A state that enters through a product
 with another value closes into nothing, and that is a shape to avoid rather than
 one to calculate.
+
+The assumption settles the state's **magnitude**. Its step is not an assumption:
+it is the step of the smallest change, which is the step of what the change reads
+(*A state's step*).
 
 ## How it is written
 
