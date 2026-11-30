@@ -36,7 +36,10 @@
 #                   the model, and its program, wired for every path and
 #                   for fewer, holds every sink to the interpreter of the
 #                   graph (tools/csp/test/graph_evaluator.cpp), pass for
-#                   pass; prints the rows and cycles of each program
+#                   pass; prints the rows and cycles of each program. Also
+#                   the graph model (app/main/csp/csp_graph.cpp), a host
+#                   model of a diagram and its bounds that no firmware
+#                   includes yet: it prints the envelope's bounds
 #   make format     reformat our C and C++ sources (.clang-format: the
 #                   Java Code Conventions); app/lib is left alone
 #   make format-check  fail on any source that is not formatted; fw,
@@ -93,7 +96,12 @@ PARSER_TEST = $(HOST_DIR)/midi_parser_test
 PARSER_TEST_CXX = app/test/midi_parser_test.cpp
 CC_MAP_TEST = $(HOST_DIR)/cc_map_test
 CC_MAP_TEST_CXX = app/test/cc_map_test.cpp app/main/cc_map.cpp app/main/preset.cpp app/main/preset_units.cpp app/main/preset_file.cpp app/main/safe_file.cpp
-CSP_GRAPH_TEST_CXX = app/test/csp_graph_test.cpp app/main/csp/csp_graph.cpp
+# The graph model's own test: a host model of the diagram and its bounds,
+# separate from the firmware, so it runs with the CSP tests and not with the
+# firmware's.
+GRAPH_MODEL      = app/test/csp_graph_test.cpp app/main/csp/csp_graph.cpp
+GRAPH_MODEL_HDR  = app/main/csp/csp_graph.hpp
+GRAPH_MODEL_TEST = $(HOST_DIR)/csp_graph_test
 HOST_FLAGS  = -O2 -Wall -Wextra -Iapp/main -Iapp/lib/tomlc17/src
 CSP_DIR     = tools/csp
 CSP_SHARED  = app/main/csp/csp.cpp app/main/csp/program_builder.cpp app/main/csp/envelope.cpp
@@ -178,9 +186,6 @@ fw-test: format-check $(FW_TEST_C) $(FW_TEST_CXX)
 	cd $(HOST_DIR) && $(HOST_CC) $(HOST_FLAGS:-I%=-I$(CURDIR)/%) -c $(CURDIR)/app/main/midi_parser.c
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(PARSER_TEST) $(PARSER_TEST_CXX) $(HOST_DIR)/midi_parser.o
 	$(PARSER_TEST)
-	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(HOST_DIR)/csp_graph_test \
-	    $(CSP_GRAPH_TEST_CXX)
-	$(HOST_DIR)/csp_graph_test
 
 # The format check: one script, which the ESP-IDF build runs too
 # (app/main/CMakeLists.txt), so a build outside make cannot skip it (#613).
@@ -203,12 +208,14 @@ $(CSP_TOOL): $(CSP_SRC) $(CSP_HDR) $(CSP_GRAPH) $(CSP_GRAPH_HDR) $(CSP_DIR)/perf
 
 csp: $(CSP_TOOL)
 
-csp-test: format-check $(CSP_SRC) $(CSP_HDR) $(CSP_GRAPH) $(CSP_GRAPH_HDR) $(CSP_EVALUATOR) $(CSP_EVALUATOR_HDR) $(CSP_DIR)/performance.hpp $(CSP_DIR)/test/csp_test.cpp $(CSP_DIR)/test/dsp_graph_test.cpp $(CSP_TOOL)
+csp-test: format-check $(CSP_SRC) $(CSP_HDR) $(CSP_GRAPH) $(CSP_GRAPH_HDR) $(CSP_EVALUATOR) $(CSP_EVALUATOR_HDR) $(CSP_DIR)/performance.hpp $(CSP_DIR)/test/csp_test.cpp $(CSP_DIR)/test/dsp_graph_test.cpp $(CSP_TOOL) $(GRAPH_MODEL) $(GRAPH_MODEL_HDR)
 	mkdir -p $(HOST_DIR)
 	$(HOST_CXX) -std=c++20 -O2 -Wall -Wextra -Iapp/main -o $(CSP_TEST) $(CSP_SRC) $(CSP_DIR)/test/csp_test.cpp
 	$(CSP_TEST)
 	$(HOST_CXX) -std=c++20 -O2 -Wall -Wextra -Iapp/main -o $(CSP_GRAPH_TEST) $(CSP_SRC) $(CSP_GRAPH) $(CSP_EVALUATOR) $(CSP_DIR)/test/dsp_graph_test.cpp
 	$(CSP_GRAPH_TEST)
+	$(HOST_CXX) -std=c++20 -O2 -Wall -Wextra -Iapp/main -o $(GRAPH_MODEL_TEST) $(GRAPH_MODEL)
+	$(GRAPH_MODEL_TEST)
 
 fw-storage-flash:
 	$(MAKE) fw-storage-write DIR=app/storage

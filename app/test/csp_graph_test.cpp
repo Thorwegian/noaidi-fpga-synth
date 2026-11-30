@@ -104,6 +104,14 @@ struct GainSink : Parameter {
           }) {}
 };
 
+// A sink that carries a count, where an integer's bound is its max.
+struct CountSink : Parameter {
+    enum Pin { number, count };
+
+    explicit CountSink(int top)
+        : Parameter({{DataType::integer, integer_max(top)}}) {}
+};
+
 struct Envelope {
     EnvelopeKnobs knobs;
     GainSink sink;
@@ -519,6 +527,114 @@ void test_the_walks_refusals() {
     }
 }
 
+// ---- a state's step -------------------------------------------------------
+
+void test_a_state_of_one_parameter() {
+    TwoKnobs knobs{8.0f, false, 2.0f, true};
+    State held;
+    held.pins[State::input] = {&knobs, TwoKnobs::a};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&held, State::output};
+
+    Inference inference;
+    inference.of(sink);
+    check(is(inference.bound(held, State::output), 8.0f, step, false),
+          "a state written by one parameter takes that parameter's bound");
+}
+
+void test_a_state_of_a_chain() {
+    TwoKnobs knobs{8.0f, false, 8.0f, false};
+    Sum change{2};
+    change.pins[Operation::input]     = {&knobs, TwoKnobs::a};
+    change.pins[Operation::input + 1] = {&knobs, TwoKnobs::b};
+    State accrued;
+    accrued.pins[State::input] = {&change, Operation::output};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&accrued, State::output};
+
+    Inference inference;
+    inference.of(sink);
+    check(is(inference.bound(accrued, State::output), 16.0f, step, false),
+          "a state written by a chain takes the chain's bound, steps and all");
+}
+
+void test_a_change_reads_another_state_first() {
+    TwoKnobs knobs{8.0f, false, 1.0f, false};
+    State first;
+    first.pins[State::input] = {&knobs, TwoKnobs::a};
+    State second;
+    second.pins[State::input] = {&first, State::output};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&second, State::output};
+
+    Inference inference;
+    inference.of(sink);
+    check(is(inference.bound(second, State::output), 8.0f, step, false),
+          "a change that reads another state takes that state's bound first");
+}
+
+void test_a_cycle_of_states() {
+    State left;
+    State right;
+    left.pins[State::input]  = {&right, State::output};
+    right.pins[State::input] = {&left, State::output};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&left, State::output};
+
+    Inference inference;
+    inference.of(sink);
+    bool cycle     = false;
+    bool unsettled = false;
+    for (const std::string &note : inference.notes()) {
+        cycle = cycle || note.find("cycle of states") != std::string::npos;
+        unsettled =
+                unsettled || note.find("never settles") != std::string::npos;
+    }
+    check(cycle, "a cycle of states has no first one, and is refused");
+    check(unsettled, "and nothing that waits on it settles");
+}
+
+void test_a_state_nothing_reads() {
+    TwoKnobs knobs{8.0f, false, 1.0f, false};
+    State dead;
+    dead.pins[State::input] = {&knobs, TwoKnobs::a};
+    State live;
+    live.pins[State::input] = {&knobs, TwoKnobs::b};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&live, State::output};
+
+    Inference inference;
+    inference.of(sink);
+    check(!inference.bound(dead, State::output),
+          "a state nothing reads is in no sink's expression, and has no bound");
+    check(inference.notes().empty(), "and that is not a fault");
+}
+
+void test_the_state_is_the_only_term_left_out() {
+    struct OneValue : Parameter {
+        enum Pin { a, count };
+
+        OneValue()
+            : Parameter({{DataType::real, real_bound(0.0f, step, false)}}) {}
+    };
+
+    OneValue broken;
+    Sum change{2};
+    State accrued;
+    // the state's own term is left out of its change; the other operand has no
+    // bound, and the change is not approximated by the operand it knows
+    change.pins[Operation::input]     = {&accrued, State::output};
+    change.pins[Operation::input + 1] = {&broken, OneValue::a};
+    accrued.pins[State::input]        = {&change, Operation::output};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&accrued, State::output};
+
+    Inference inference;
+    inference.of(sink);
+    check(!inference.bound(accrued, State::output),
+          "a change is not approximated by the operands it happens to know");
+}
+
 } // namespace
 
 
@@ -557,12 +673,8 @@ void test_a_multiplexer_of_two_sets() {
     choice.pins[Multiplexer::source]     = {&on, Constant::output};
     choice.pins[Multiplexer::source + 1] = {&running, Constant::output};
 
-    Constant one{1.0f};
-    Sum sum{2};
-    sum.pins[Operation::input]     = {&choice, Operation::output};
-    sum.pins[Operation::input + 1] = {&one, Constant::output};
-    GainSink sink;
-    sink.pins[GainSink::gain] = {&sum, Operation::output};
+    CountSink sink{3};
+    sink.pins[CountSink::number] = {&choice, Operation::output};
 
     Inference inference;
     inference.of(sink);
@@ -594,6 +706,12 @@ int main() {
     test_an_integer_where_a_real_belongs();
     test_the_walk();
     test_the_walks_refusals();
+    test_a_state_of_one_parameter();
+    test_a_state_of_a_chain();
+    test_a_change_reads_another_state_first();
+    test_a_cycle_of_states();
+    test_a_state_nothing_reads();
+    test_the_state_is_the_only_term_left_out();
     test_a_stated_bound_that_admits_one_value();
     test_a_multiplexer_of_two_sets();
     if (g_failures == 0) {
