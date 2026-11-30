@@ -132,8 +132,6 @@ A computation carries one data type, with one exception and one distinction:
 - **sum**, **product**, **absolute value**, **minimum** and **maximum** are
   reals, since an integer is not arithmetic.
 
-A product with a constant does a scale.
-
 ## How a bound is carried
 
 - a **selector** takes the largest magnitude and the smallest step of what it
@@ -263,7 +261,7 @@ The raw form comes first, and every graph can be written in it.
 
 ## What is not the graph's
 
-Formats, the scale of a value, the width of a place, the pass rate, rows,
+Formats, the width of a place, the pass rate, rows,
 cycles, the order of the program, which instances run as a vector loop, and the
 rearranging.
 
