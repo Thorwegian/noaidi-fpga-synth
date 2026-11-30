@@ -112,31 +112,34 @@ struct Envelope {
     Constant decay_stage{DataType::integer, 1.0f};
     Constant release_stage{DataType::integer, 2.0f};
 
-    Selector target{3};
-    Selector rate{3};
+    Multiplexer target{3};
+    Multiplexer rate{3};
     Sum distance{2};
     Product negated{2};
     Product step_product{2};
     Sum raised{2};
     Comparator reached;
-    Selector attack_down{2}; // pressed: at full scale is decay, else attack
-    Selector attack_next{2}; // and the gate decides whether it is pressed
-    Selector decay_next{2};
-    Selector release_next{2};
-    Selector next_stage{3};
+    Multiplexer attack_down{2}; // pressed: at full scale is decay, else attack
+    Multiplexer attack_next{2}; // and the gate decides whether it is pressed
+    Multiplexer decay_next{2};
+    Multiplexer release_next{2};
+    Multiplexer next_stage{3};
 
     Envelope() {
-        target.pins[Selector::select] = {&stage, State::output};
-        target.pins[Selector::source] = {&knobs, EnvelopeKnobs::target_attack};
-        target.pins[Selector::source + 1] = {&knobs,
-                                             EnvelopeKnobs::target_decay};
-        target.pins[Selector::source + 2] = {&knobs,
-                                             EnvelopeKnobs::target_release};
+        target.pins[Multiplexer::select]     = {&stage, State::output};
+        target.pins[Multiplexer::source]     = {&knobs,
+                                                EnvelopeKnobs::target_attack};
+        target.pins[Multiplexer::source + 1] = {&knobs,
+                                                EnvelopeKnobs::target_decay};
+        target.pins[Multiplexer::source + 2] = {&knobs,
+                                                EnvelopeKnobs::target_release};
 
-        rate.pins[Selector::select]     = {&stage, State::output};
-        rate.pins[Selector::source]     = {&knobs, EnvelopeKnobs::rate_attack};
-        rate.pins[Selector::source + 1] = {&knobs, EnvelopeKnobs::rate_decay};
-        rate.pins[Selector::source + 2] = {&knobs, EnvelopeKnobs::rate_release};
+        rate.pins[Multiplexer::select] = {&stage, State::output};
+        rate.pins[Multiplexer::source] = {&knobs, EnvelopeKnobs::rate_attack};
+        rate.pins[Multiplexer::source + 1] = {&knobs,
+                                              EnvelopeKnobs::rate_decay};
+        rate.pins[Multiplexer::source + 2] = {&knobs,
+                                              EnvelopeKnobs::rate_release};
 
         negated.pins[Operation::input]     = {&level, State::output};
         negated.pins[Operation::input + 1] = {&minus_one, Constant::output};
@@ -157,34 +160,38 @@ struct Envelope {
 
         // attack: the gate up is release, and pressed it is decay once the
         // level is full scale and attack until then
-        attack_down.pins[Selector::select] = {&reached, Operation::output};
-        attack_down.pins[Selector::source] = {&attack_stage, Constant::output};
-        attack_down.pins[Selector::source + 1] = {&decay_stage,
-                                                  Constant::output};
-        attack_next.pins[Selector::select]     = {&knobs, EnvelopeKnobs::gate};
-        attack_next.pins[Selector::source] = {&release_stage, Constant::output};
-        attack_next.pins[Selector::source + 1] = {&attack_down,
-                                                  Operation::output};
+        attack_down.pins[Multiplexer::select] = {&reached, Operation::output};
+        attack_down.pins[Multiplexer::source] = {&attack_stage,
+                                                 Constant::output};
+        attack_down.pins[Multiplexer::source + 1] = {&decay_stage,
+                                                     Constant::output};
+        attack_next.pins[Multiplexer::select] = {&knobs, EnvelopeKnobs::gate};
+        attack_next.pins[Multiplexer::source] = {&release_stage,
+                                                 Constant::output};
+        attack_next.pins[Multiplexer::source + 1] = {&attack_down,
+                                                     Operation::output};
 
         // decay: the gate up is release, and pressed it stays
-        decay_next.pins[Selector::select] = {&knobs, EnvelopeKnobs::gate};
-        decay_next.pins[Selector::source] = {&release_stage, Constant::output};
-        decay_next.pins[Selector::source + 1] = {&decay_stage,
-                                                 Constant::output};
+        decay_next.pins[Multiplexer::select] = {&knobs, EnvelopeKnobs::gate};
+        decay_next.pins[Multiplexer::source] = {&release_stage,
+                                                Constant::output};
+        decay_next.pins[Multiplexer::source + 1] = {&decay_stage,
+                                                    Constant::output};
 
         // release: the gate up is release, and pressed again it is attack
-        release_next.pins[Selector::select]     = {&knobs, EnvelopeKnobs::gate};
-        release_next.pins[Selector::source]     = {&release_stage,
-                                                   Constant::output};
-        release_next.pins[Selector::source + 1] = {&attack_stage,
-                                                   Constant::output};
+        release_next.pins[Multiplexer::select] = {&knobs, EnvelopeKnobs::gate};
+        release_next.pins[Multiplexer::source] = {&release_stage,
+                                                  Constant::output};
+        release_next.pins[Multiplexer::source + 1] = {&attack_stage,
+                                                      Constant::output};
 
-        next_stage.pins[Selector::select] = {&stage, State::output};
-        next_stage.pins[Selector::source] = {&attack_next, Operation::output};
-        next_stage.pins[Selector::source + 1] = {&decay_next,
-                                                 Operation::output};
-        next_stage.pins[Selector::source + 2] = {&release_next,
-                                                 Operation::output};
+        next_stage.pins[Multiplexer::select]     = {&stage, State::output};
+        next_stage.pins[Multiplexer::source]     = {&attack_next,
+                                                    Operation::output};
+        next_stage.pins[Multiplexer::source + 1] = {&decay_next,
+                                                    Operation::output};
+        next_stage.pins[Multiplexer::source + 2] = {&release_next,
+                                                    Operation::output};
         stage.pins[State::input] = {&next_stage, Operation::output};
 
         sink.pins[GainSink::gain] = {&level, State::output};
@@ -379,8 +386,8 @@ void test_the_recognised_constants() {
 
 void test_an_integer_where_a_real_belongs() {
     Envelope envelope;
-    envelope.attack_next.pins[Selector::select] = {&envelope.distance,
-                                                   Operation::output};
+    envelope.attack_next.pins[Multiplexer::select] = {&envelope.distance,
+                                                      Operation::output};
 
     Inference inference;
     inference.of(envelope.sink);
@@ -390,7 +397,7 @@ void test_an_integer_where_a_real_belongs() {
             noted = true;
         }
     }
-    check(noted, "a real where a selector's index belongs is noted");
+    check(noted, "a real where a multiplexer's index belongs is noted");
 }
 
 // ---- what the walk gives, for a person to read ---------------------------

@@ -229,7 +229,7 @@ void Inference::of(const Node &root) {
         }
     }
 
-    // ---- the data types: a selector takes its index as an integer, a
+    // ---- the data types: a multiplexer takes its index as an integer, a
     // comparator takes two of one type, and a connection carries one type
     for (const Node *node : nodes_) {
         if (const auto *parameter = dynamic_cast<const Parameter *>(node)) {
@@ -247,12 +247,12 @@ void Inference::of(const Node &root) {
         } else if (dynamic_cast<const Comparator *>(node) != nullptr) {
             join_types(*node, Operation::input, *node, Operation::input + 1);
             force_type(*node, Operation::output, DataType::integer);
-        } else if (dynamic_cast<const Selector *>(node) != nullptr) {
-            force_type(*node, Selector::select, DataType::integer);
+        } else if (dynamic_cast<const Multiplexer *>(node) != nullptr) {
+            force_type(*node, Multiplexer::select, DataType::integer);
             const int sources = static_cast<int>(node->pins.size()) - 2;
             for (int at = 0; at < sources; ++at) {
                 join_types(*node, Operation::output, *node,
-                           Selector::source + at);
+                           Multiplexer::source + at);
             }
         } else if (dynamic_cast<const Operation *>(node) != nullptr) {
             for (int pin = 0; pin < static_cast<int>(node->pins.size());
@@ -333,15 +333,16 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
             counted         = Bound{};
             counted->count  = 2; // a bit: 0 or 1
             counted->listed = {0, 1};
-        } else if (dynamic_cast<const Selector *>(&node) != nullptr) {
-            // a selector picks one of its sources, so its values are theirs
+        } else if (dynamic_cast<const Multiplexer *>(&node) != nullptr) {
+            // a multiplexer picks one of its sources, so its values are theirs
             // together: values union exactly, counts only add up
             int values      = 0;
             bool any        = false;
             bool all_listed = true;
             std::vector<int> together;
             const int pin_count = static_cast<int>(node.pins.size());
-            for (int source = Selector::source; source < pin_count; ++source) {
+            for (int source = Multiplexer::source; source < pin_count;
+                 ++source) {
                 const std::optional<Source> &held =
                         node.pins[static_cast<std::size_t>(source)];
                 if (!held || held->node == nullptr) {
@@ -405,11 +406,12 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
             std::vector<float> constants; // the value of an operand that is one
             std::vector<bool> is_constant;
             int unknown = 0;
-            const bool is_selector =
-                    dynamic_cast<const Selector *>(&node) != nullptr;
-            const int first = is_selector ? static_cast<int>(Selector::source)
-                                          : static_cast<int>(Operation::input);
-            const int count = is_selector ? operands - 1 : operands;
+            const bool is_multiplexer =
+                    dynamic_cast<const Multiplexer *>(&node) != nullptr;
+            const int first = is_multiplexer
+                                      ? static_cast<int>(Multiplexer::source)
+                                      : static_cast<int>(Operation::input);
+            const int count = is_multiplexer ? operands - 1 : operands;
             for (int at_operand = 0; at_operand < count; ++at_operand) {
                 const int operand_pin = first + at_operand;
                 const std::optional<Source> &held =
@@ -436,7 +438,7 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                     dynamic_cast<const Sum *>(&node) != nullptr
                     || dynamic_cast<const Minimum *>(&node) != nullptr
                     || dynamic_cast<const Maximum *>(&node) != nullptr
-                    || dynamic_cast<const Selector *>(&node) != nullptr;
+                    || dynamic_cast<const Multiplexer *>(&node) != nullptr;
             if (dynamic_cast<const Comparator *>(&node) != nullptr) {
                 // whatever it compares, it gives one bit: 0 or 1
                 Bound bit;
@@ -485,7 +487,7 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                         bound.step      = step;
                         bound.is_signed = any_signed;
                     } else {
-                        // a selector: the largest magnitude and the finest step
+                        // a multiplexer: the largest magnitude and the finest step
                         float largest   = 0.0f;
                         float step      = known.front().step;
                         bool any_signed = false;

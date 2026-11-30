@@ -129,14 +129,15 @@ store nothing, they wrap nothing and they saturate nothing.
 - **maximum**,
 - **comparison**: two inputs of one data type, and one bit out, which of them is
   higher,
-- **selector**: one of its sources, chosen by an integer.
+- **multiplexer**: one of its sources, chosen by an integer, which is
+  the select input.
 
 A computation has one data type, with one exception and one distinction:
 
 - a **comparison** takes two values of one type, integer or real, and gives an
   integer of two values. It is the one computation whose result is not of its
   operands' type;
-- a **selector** takes its index as an integer and its values as what its
+- a **multiplexer** takes its index as an integer and its values as what its
   sources are, and gives those unchanged: it routes a value rather than
   changing it;
 - **sum**, **product**, **absolute value**, **minimum** and **maximum** are
@@ -144,7 +145,7 @@ A computation has one data type, with one exception and one distinction:
 
 ## How a bound is carried
 
-- a **selector** takes the largest magnitude and the smallest step of what it
+- a **multiplexer** takes the largest magnitude and the smallest step of what it
   chooses between, and is unsigned only if every source is;
 - a **multiplier** takes the magnitudes multiplied and the steps multiplied,
   which is what makes a product of two values at 2^-14 need 28 fraction bits,
@@ -160,7 +161,7 @@ A computation has one data type, with one exception and one distinction:
 - a **state** takes the bound of its source with the state's own output treated
   as unknown, and keeps it. That is what closes a loop instead of widening it.
 
-An integer's bound is a count, and its own rules carry it: a selector's values
+An integer's bound is a count, and its own rules carry it: a multiplexer's values
 are those of its sources together, so their counts add; a comparator's count is
 2; a constant's is 1; a state's is its source's.
 
@@ -170,10 +171,10 @@ the numbers themselves are three. The compiler, which can see the values, may
 tighten the count; the model may not guess.
 
 Signedness propagates with the bound: a sum or a product is signed if any
-operand is; a selector is unsigned only if all its sources are; minimum and
+operand is; a multiplexer is unsigned only if all its sources are; minimum and
 maximum are unsigned only when both are.
 
-An unknown operand is dropped where dropping is sound: at a sum, a selector, a
+An unknown operand is dropped where dropping is sound: at a sum, a multiplexer, a
 minimum or a maximum, the bound is what the known operands give. At a product it
 is not, since a product without one of its factors has no bound at all.
 
@@ -202,7 +203,7 @@ selects it.
 
 Integers are for state machines and counters, not for arithmetic. An integer is
 compared, chosen between and stored. A state machine advances by a table: the
-next stage is a selector whose index is the stage and whose sources are what
+next stage is a multiplexer whose index is the stage and whose sources are what
 follows each one.
 
 A **real** is a number with a fractional part, as the instrument means it:
@@ -219,7 +220,7 @@ into no bound, and that is a shape to avoid rather than to calculate.
 
 ## Worked: the envelope
 
-The aim at 1.3, the sustain and the zero arrive as parameters, and the selector
+The aim at 1.3, the sustain and the zero arrive as parameters, and the multiplexer
 over them takes a magnitude of 1.3. The rates are other parameters. The
 multiplier gives rate times distance, with the steps multiplied, and the sum
 takes the multiplier's bound while the level's own output is unknown, so the

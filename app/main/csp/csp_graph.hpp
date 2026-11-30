@@ -124,10 +124,10 @@ struct Comparator : Operation {
 };
 
 // One of its sources, chosen by an integer.
-struct Selector : Operation {
+struct Multiplexer : Operation {
     enum Pin { select = 1, source = 2 };
 
-    explicit Selector(int sources) : Operation(1 + sources) {}
+    explicit Multiplexer(int sources) : Operation(1 + sources) {}
 };
 
 // A value that holds nothing. Its value is all it says: 0, 1 and -1 are forms
