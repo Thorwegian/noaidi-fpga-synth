@@ -1,130 +1,103 @@
-// csp_graph.hpp — the CSP graph in its raw form: nodes, pins and sources
+// csp_graph.hpp — the CSP graph: parameters, states, computations, and the
+// bound the walk gives each value
 //
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-// A control program is described as a block diagram: nodes with pins, and
-// what each pin holds. Nothing here says how the CSP computes it.
+// A place is a parameter, at the graph's boundary, or a state, which the graph
+// keeps between passes. Everything between places is a computation and holds
+// nothing. A value's bound is how far it goes from zero, how finely it moves,
+// and whether it can be negative; the walk gives it one, and the compiler turns
+// that into bits.
 //
-// A pin holds a source, and a source is a node and one of its pins. That is
-// the whole of a connection: this pin holds that node's pin. A node knows
-// nothing of where it sits.
-//
-// A type of node is a struct derived from Node with an enumeration of its
-// pins, sinks and sources together. A component is a type that is given: an
-// Operation, whose pin 0 is its result and whose other pins are its operands.
-// A module is a type defined from other nodes: its instances are its members
-// and its connections are assignments in its constructor. A module is only
-// wiring, so each of its pins holds a source too: a sink pin the one that is
-// connected to it from outside, a source pin the one inside that gives it.
-//
-//   struct Lfo : Module {
-//       enum Pin { rate, depth, wave, count };
-//
-//       Accumulator phase;
-//       Triangle triangle;
-//       Product scaled{2};
-//
-//       Lfo() : Module(count) {
-//           phase.pins[Accumulator::step] = {this, rate};
-//           triangle.pins[Triangle::phase] = {&phase, Accumulator::value};
-//           scaled.pins[Product::operand] = {this, depth};
-//           scaled.pins[Product::operand + 1] = {&triangle, Triangle::wave};
-//           pins[wave] = {&scaled, Product::output};
-//       }
-//   };
-//
-// A node with a size above one is an array: the channels, the voices. It is
-// one object, and it is wired as a whole, a statement for each pin. A pin of
-// an array that holds a source of a single node holds still: every element
-// reads the same. One that holds a source of an array of the same size is a
-// fat wire, element for element. One that holds a source with a select holds,
-// for each element, the element of the other array that its select picks.
-//
-// The two ends are Parameters, the values the firmware sets, and Sinks, a
-// partial's parameters. Walk (below) goes back from a sink to everything it
-// depends on.
+// The graph is a program written as a graph rather than as steps. Every value
+// has one definition, the leaves are the firmware's parameters, the roots are
+// the partials' parameters, and what stands between them is exact. A compiler
+// sees an expression DAG in single assignment form, whose backward walk is the
+// listing it generates machine code from; the instrument sees its control law,
+// each partial's parameter as a function of the last pass and of what the
+// firmware holds.
 
 #pragma once
 
-#include <deque>
-#include <map>
-#include <set>
-#include <utility>
+#include <cstddef>
+#include <optional>
+#include <string>
 #include <vector>
 
 namespace csp::graph {
 
+enum class DataType { integer, real };
+
 struct Node;
 
-// A node and one of its pins. Into an array, a select may pick the element.
+// A source is a node and one of its pins. It is what a pin holds.
 struct Source {
     const Node *node = nullptr;
     int pin          = 0;
-    // the source that picks the element, a select
-    const Node *select_node = nullptr;
-    int select_pin          = 0;
 };
 
-// The base type: what the graph holds and a walk follows.
+// A real's bound: how far it goes from zero, the finest increment it moves by,
+// and whether it can be negative. An integer's bound is a count, how many
+// values its set holds, since a step is a unit and an integer has none.
+struct Bound {
+    float magnitude = 0.0f;
+    float step      = 0.0f;
+    bool is_signed  = true;
+    // an integer's bound: the highest value in its set
+    int max = 0;
+};
+
+// The bits a bound takes: a sign where it is signed, the magnitude's and the
+// fraction's for a real; the count's for an integer.
+int bits(const Bound &bound, DataType type);
+
+// A bound written for a listing.
+std::string to_text(const Bound &bound, DataType type);
+
+// A step written as the power of two it usually is: 2^-14, not 0.0000610352.
+std::string step_text(float step);
+
 struct Node {
-    std::vector<Source> pins; // the source each pin holds
-    int size = 1;             // how many there are of it: above one, an array
+    explicit Node(int pins) : pins(static_cast<std::size_t>(pins)) {}
+    virtual ~Node() = default;
 
-    explicit Node(int pin_count)
-            : pins(static_cast<std::size_t>(pin_count)) {
-    }
-    // A node is pointed at, so it stays where it is.
-    Node(const Node &)            = delete;
-    Node &operator=(const Node &) = delete;
-    virtual ~Node()               = default;
+    std::vector<std::optional<Source>> pins;
+
+    int size = 1;
 };
 
-// A type defined from other nodes.
-struct Module : Node {
-    using Node::Node;
+// ---- places ---------------------------------------------------------------
+
+// A value at the graph's boundary. The firmware provides it at a source, or the
+// graph provides it to the partials at a sink.
+struct Parameter : Node {
+    struct Stated {
+        DataType type = DataType::real;
+        Bound bound;
+    };
+
+    // a parameter states its bounds: one cannot be built without them
+    explicit Parameter(std::vector<Stated> bounds)
+        : Node(static_cast<int>(bounds.size())), stated(std::move(bounds)) {}
+
+    std::vector<Stated> stated;
 };
 
-// Values the firmware sets: every pin is a source, and holds nothing.
-struct Parameters : Node {
-    using Node::Node;
+// A value the graph keeps between passes: z^-1. The pass writes it and the next
+// pass reads it, and nothing else does.
+struct State : Node {
+    enum Pin { input, output, count };
+
+    State() : Node(count) {}
 };
 
-// A partial's parameters: every pin is a sink.
-struct Sinks : Node {
-    using Node::Node;
-};
+// ---- computations ---------------------------------------------------------
 
-// ---- components -----------------------------------------------------------
-
-// One result of any number of operands.
 struct Operation : Node {
-    enum Pin { output, operand }; // the operands are operand, operand + 1, …
-
-    explicit Operation(int operand_count) : Node(operand + operand_count) {
-    }
-};
-
-struct Unary : Operation {
     enum Pin { output, input, count };
 
-    Unary() : Operation(1) {
-    }
-};
-
-struct Binary : Operation {
-    enum Pin { output, left, right, count };
-
-    Binary() : Operation(2) {
-    }
-};
-
-// A value written in its unit.
-struct Constant : Operation {
-    float value;
-
-    explicit Constant(float value) : Operation(0), value(value) {
-    }
+    explicit Operation(int operands) : Node(1 + operands) {}
 };
 
 struct Sum : Operation {
@@ -135,64 +108,80 @@ struct Product : Operation {
     using Operation::Operation;
 };
 
-// |x|
-struct AbsoluteValue : Unary {};
-
-// A phase as a control value: one cycle is −1 … +1.
-struct PhaseToControl : Unary {};
-
-// y[n] = y[n−1] + x[n]
-struct Accumulator : Unary {
-    enum Pin { value, step, count };
+struct Minimum : Operation {
+    using Operation::Operation;
 };
 
-// z⁻¹: last pass's value of its input.
-struct Delay : Unary {};
+struct Maximum : Operation {
+    using Operation::Operation;
+};
 
-// ---- the walk --------------------------------------------------------------
+struct AbsoluteValue : Operation {
+    AbsoluteValue() : Operation(1) {}
+};
 
-// One thing a pass must have, in an order that computes each after what it
-// depends on.
+// Two inputs of one data type, one bit out: which of them is higher.
+struct Comparator : Operation {
+    Comparator() : Operation(2) {}
+};
+
+// One of its sources, chosen by an integer.
+struct Multiplexer : Operation {
+    enum Pin { select = 1, source = 2 };
+
+    explicit Multiplexer(int sources) : Operation(1 + sources) {}
+};
+
+// A value that holds nothing. Its value is all it says: 0, 1 and -1 are forms
+// the compiler recognises rather than products it computes, so a constant needs
+// no bound for them.
+struct Constant : Node {
+    enum Pin { output, count };
+
+    explicit Constant(float value) : Node(count), value(value) {}
+
+    Constant(DataType type, float value)
+        : Node(count), type(type), value(value) {}
+
+    // 0, 1 and -1 need no bound of their own; a constant that is none of them
+    // states one, the first time something needs to know it
+    Constant(float value, Bound stated)
+        : Node(count), value(value), stated(stated) {}
+
+    Constant(DataType type, float value, Bound stated)
+        : Node(count), type(type), value(value), stated(stated) {}
+
+    DataType type = DataType::real;
+    float value   = 0.0f;
+    std::optional<Bound> stated;
+};
+
+// ---- walking it -----------------------------------------------------------
+
+// One thing the program does, in the order it does it.
 struct Step {
-    enum class Kind {
-        parameter,   // a pin of the firmware's
-        constant,    //
-        operation,   // a component
-        select,      // an element of an array, picked
-        delay_read,  // a z⁻¹'s source: last pass's value
-        delay_write, // a z⁻¹'s sink: this pass's
-    };
-    Kind kind;
-    const Node *node; // for a select, the array picked from
-    int pin;
-    int count; // how many of it there are in a pass
-};
+    enum class Kind { parameter, state_read, state_write, operation };
 
-// What the graph refuses.
-struct Refusal {
-    enum class Kind {
-        open_pin,       // a pin that holds no source
-        width,          // a fat wire onto an array of another size
-        self_dependent, // a value that depends on itself with no z⁻¹ between
-        not_a_source,   // a source that names a node of sinks
-    };
     Kind kind;
     const Node *node;
     int pin;
+    int count; // how many of them, for an array
 };
 
-// Back from a sink to every source it depends on. It passes through a
-// module's pins, so it finds components and the firmware's pins and nothing
-// else. What it is in the middle of and what it has finished is its own
-// table: the graph holds no mark.
-//
-// A z⁻¹ is cut in two, as a register cuts a loop: its source exists when the
-// pass starts, and the walk stops there; its sink is written before the pass
-// ends, and the walk goes on from there afterwards. A feedback loop through a
-// z⁻¹ is therefore no loop to the walk, and one without is refused.
+struct Refusal {
+    enum class Kind { open_pin, self_dependent, width };
+
+    Kind kind;
+    const Node *node;
+    int pin;
+    std::string what;
+};
+
+// Backward, from what the program must write: the order of the program, and
+// what cannot be walked. A state is cut in two, so a loop is legal.
 class Walk {
 public:
-    void from(const Sinks &sinks, int pin);
+    void from(const Node &node, int pin);
 
     const std::vector<Step> &steps() const {
         return steps_;
@@ -202,24 +191,70 @@ public:
     }
 
 private:
-    enum class Mark { in_progress, done };
-    using Place = std::pair<const Node *, int>;
-    struct Pending {
-        const Delay *delay;
-        std::vector<const Node *> inside;
+    struct Key {
+        const Node *node;
+        int pin;
+
+        bool operator==(const Key &other) const {
+            return node == other.node && pin == other.pin;
+        }
     };
 
-    void follow(const Node &holder, int pin);
-    void visit(const Source &source);
-    int count() const;
+    void visit(const Node &node, int pin);
+    void visit_pin(const Node &node, int pin, int width);
+    void refuse(Refusal::Kind kind, const Node &node, int pin,
+                const std::string &what);
 
-    std::vector<const Node *> inside_; // the modules the walk is inside
-    std::map<const Node *, Mark> table_;
-    std::set<Place> parameters_;
-    std::set<Place> selects_;
-    std::deque<Pending> delays_; // each z⁻¹ met, its sink still to follow
     std::vector<Step> steps_;
     std::vector<Refusal> refusals_;
+    std::vector<Key> done_;
+    std::vector<Key> on_the_way_;
+};
+
+// ---- the bound each value gets --------------------------------------------
+
+// Reads the parameters' bounds, carries them through the computations, and
+// closes every loop on the bound of the state's source with the state itself
+// taken as unknown.
+class Inference {
+public:
+    void of(const Node &root);
+
+    const std::vector<std::string> &notes() const {
+        return notes_;
+    }
+
+    std::optional<Bound> bound(const Node &node, int pin) const;
+    std::optional<DataType> type(const Node &node, int pin) const;
+
+private:
+    struct Key {
+        const Node *node;
+        int pin;
+
+        bool operator==(const Key &other) const {
+            return node == other.node && pin == other.pin;
+        }
+    };
+
+    void collect(const Node &node);
+    void derive_state_bounds();
+    void carry(const Node &node, int pin, bool states_known);
+    std::optional<Bound> of_pin(const Node &node, int pin, bool states_known);
+    void join_types(const Node &a, int pin_a, const Node &b, int pin_b);
+    void force_type(const Node &node, int pin, DataType type);
+    std::optional<std::size_t> index_of(const Node &node, int pin) const;
+    std::size_t root_of(std::size_t at);
+    void note(const std::string &what);
+
+    std::vector<const Node *> nodes_;
+    std::vector<Key> keys_;
+    std::vector<int> parent_;
+    std::vector<std::optional<Bound>> bounds_;  // what the walk gives
+    std::vector<std::optional<Bound>> carried_; // ground truth: sources known
+    std::vector<std::optional<Bound>> state_bounds_;
+    std::vector<std::optional<DataType>> types_;
+    std::vector<std::string> notes_;
 };
 
 } // namespace csp::graph

@@ -1,17 +1,17 @@
-// csp_graph_test.cpp — the raw form of the CSP graph, and its walk, on the
-// host
+// csp_graph_test.cpp — the CSP graph on the host, to Revision D
 //
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-// A small synth in the raw form: a channel array whose two LFOs move its
-// pitch, a voice array where each voice reads the channel its own parameter
-// picks, and a partial array at the end. The walk goes back from the partials'
-// pitch and is held to what it must find, in order and in number.
+// The example is an envelope: an aim of 1.3, a sustain and a zero, three
+// rates, a level and a stage. The level is a state whose bound nothing states:
+// the walk closes the loop on the bound of its source, with the level itself
+// taken as unknown, and gets 1.3.
 
+#include <cmath>
 #include <cstdio>
+#include <optional>
 #include <string>
-#include <vector>
 
 #include "csp/csp_graph.hpp"
 
@@ -28,296 +28,574 @@ void check(bool ok, const std::string &what) {
     }
 }
 
-// ---- a small synth --------------------------------------------------------
+constexpr float step = 1.0f / 16384.0f; // Q4.14's smallest increment
+constexpr float rate_step =
+        1.0f / 1048576.0f; // 2^-20: an attack of ten seconds
+constexpr float target_step =
+        1.0f / 1024.0f; // 2^-10: -60 dB at six decibels a bit
 
-// 2·|phase| − 1
-struct Triangle : Module {
-    enum Pin { phase, wave, count };
+Bound real_bound(float magnitude, float increment, bool is_signed) {
+    Bound bound;
+    bound.magnitude = magnitude;
+    bound.step      = increment;
+    bound.is_signed = is_signed;
+    return bound;
+}
 
-    PhaseToControl bipolar;
-    AbsoluteValue magnitude;
-    Constant two{2.0f};
-    Product doubled{2};
-    Constant minus_one{-1.0f};
-    Sum shifted{2};
+Bound integer_max(int top) {
+    Bound bound;
+    bound.max = top;
+    return bound;
+}
 
-    Triangle() : Module(count) {
-        bipolar.pins[PhaseToControl::input] = {this, phase};
-        magnitude.pins[AbsoluteValue::input] = {&bipolar, PhaseToControl::output};
-        doubled.pins[Product::operand] = {&magnitude, AbsoluteValue::output};
-        doubled.pins[Product::operand + 1] = {&two, Operation::output};
-        shifted.pins[Sum::operand] = {&doubled, Operation::output};
-        shifted.pins[Sum::operand + 1] = {&minus_one, Operation::output};
-        pins[wave] = {&shifted, Operation::output};
+bool close(float a, float b, float tolerance) {
+    return std::abs(a - b) <= tolerance;
+}
+
+bool is(const std::optional<Bound> &bound, float magnitude, float increment,
+        bool is_signed, float tolerance = 1e-6f) {
+    return bound && close(bound->magnitude, magnitude, tolerance)
+           && close(bound->step, increment, increment * 1e-3f)
+           && bound->is_signed == is_signed;
+}
+
+// ---- the example: an envelope --------------------------------------------
+
+// What the firmware provides: the targets and the rates of one voice's
+// envelope.
+struct EnvelopeKnobs : Parameter {
+    enum Pin {
+        gate,
+        target_attack,
+        target_decay,
+        target_release,
+        rate_attack,
+        rate_decay,
+        rate_release,
+        count
+    };
+
+    EnvelopeKnobs()
+        : Parameter({
+                  // the key: down is 1 and up is 0, a set of two
+                  {DataType::integer, integer_max(1)},
+                  // a target is a level the envelope heads for, so the three
+                  // share one range, that of the level
+                  {DataType::real, real_bound(2.0f, target_step, false)},
+                  {DataType::real, real_bound(2.0f, target_step, false)},
+                  {DataType::real, real_bound(2.0f, target_step, false)},
+                  // a rate is the share of the distance a pass covers, and its
+                  // step is what makes a ten second attack reachable
+                  {DataType::real, real_bound(1.0f, rate_step, false)},
+                  {DataType::real, real_bound(1.0f, rate_step, false)},
+                  {DataType::real, real_bound(1.0f, rate_step, false)},
+          }) {}
+};
+
+// What the graph provides to the partials: the gain, in the platform's word.
+struct GainSink : Parameter {
+    enum Pin { gain, count };
+
+    GainSink()
+        : Parameter({
+                  // a step of 2^-14, and a magnitude of 8 less one step, which
+                  // is the largest value the word holds
+                  {DataType::real, real_bound(8.0f - step, step, true)},
+          }) {}
+};
+
+struct Envelope {
+    EnvelopeKnobs knobs;
+    GainSink sink;
+
+    State level; // a state, and nothing states its bound
+    State stage; // a state of its own: the diagram drives the machine
+
+    Constant one{1.0f};        // recognised: a comparator's scale
+    Constant minus_one{-1.0f}; // recognised: a negation
+    Constant attack_stage{DataType::integer, 0.0f, integer_max(2)};
+    Constant decay_stage{DataType::integer, 1.0f, integer_max(2)};
+    Constant release_stage{DataType::integer, 2.0f, integer_max(2)};
+
+    Multiplexer target{3};
+    Multiplexer rate{3};
+    Sum distance{2};
+    Product negated{2};
+    Product step_product{2};
+    Sum raised{2};
+    Comparator reached;
+    Multiplexer attack_down{2}; // pressed: at full scale is decay, else attack
+    Multiplexer attack_next{2}; // and the gate decides whether it is pressed
+    Multiplexer decay_next{2};
+    Multiplexer release_next{2};
+    Multiplexer next_stage{3};
+
+    Envelope() {
+        target.pins[Multiplexer::select]     = {&stage, State::output};
+        target.pins[Multiplexer::source]     = {&knobs,
+                                                EnvelopeKnobs::target_attack};
+        target.pins[Multiplexer::source + 1] = {&knobs,
+                                                EnvelopeKnobs::target_decay};
+        target.pins[Multiplexer::source + 2] = {&knobs,
+                                                EnvelopeKnobs::target_release};
+
+        rate.pins[Multiplexer::select] = {&stage, State::output};
+        rate.pins[Multiplexer::source] = {&knobs, EnvelopeKnobs::rate_attack};
+        rate.pins[Multiplexer::source + 1] = {&knobs,
+                                              EnvelopeKnobs::rate_decay};
+        rate.pins[Multiplexer::source + 2] = {&knobs,
+                                              EnvelopeKnobs::rate_release};
+
+        negated.pins[Operation::input]     = {&level, State::output};
+        negated.pins[Operation::input + 1] = {&minus_one, Constant::output};
+
+        distance.pins[Operation::input]     = {&target, Operation::output};
+        distance.pins[Operation::input + 1] = {&negated, Operation::output};
+
+        step_product.pins[Operation::input]     = {&rate, Operation::output};
+        step_product.pins[Operation::input + 1] = {&distance,
+                                                   Operation::output};
+
+        raised.pins[Operation::input]     = {&level, State::output};
+        raised.pins[Operation::input + 1] = {&step_product, Operation::output};
+        level.pins[State::input]          = {&raised, Operation::output};
+
+        reached.pins[Operation::input]     = {&level, State::output};
+        reached.pins[Operation::input + 1] = {&one, Constant::output};
+
+        // attack: the gate up is release, and pressed it is decay once the
+        // level is full scale and attack until then
+        attack_down.pins[Multiplexer::select] = {&reached, Operation::output};
+        attack_down.pins[Multiplexer::source] = {&attack_stage,
+                                                 Constant::output};
+        attack_down.pins[Multiplexer::source + 1] = {&decay_stage,
+                                                     Constant::output};
+        attack_next.pins[Multiplexer::select] = {&knobs, EnvelopeKnobs::gate};
+        attack_next.pins[Multiplexer::source] = {&release_stage,
+                                                 Constant::output};
+        attack_next.pins[Multiplexer::source + 1] = {&attack_down,
+                                                     Operation::output};
+
+        // decay: the gate up is release, and pressed it stays
+        decay_next.pins[Multiplexer::select] = {&knobs, EnvelopeKnobs::gate};
+        decay_next.pins[Multiplexer::source] = {&release_stage,
+                                                Constant::output};
+        decay_next.pins[Multiplexer::source + 1] = {&decay_stage,
+                                                    Constant::output};
+
+        // release: the gate up is release, and pressed again it is attack
+        release_next.pins[Multiplexer::select] = {&knobs, EnvelopeKnobs::gate};
+        release_next.pins[Multiplexer::source] = {&release_stage,
+                                                  Constant::output};
+        release_next.pins[Multiplexer::source + 1] = {&attack_stage,
+                                                      Constant::output};
+
+        next_stage.pins[Multiplexer::select]     = {&stage, State::output};
+        next_stage.pins[Multiplexer::source]     = {&attack_next,
+                                                    Operation::output};
+        next_stage.pins[Multiplexer::source + 1] = {&decay_next,
+                                                    Operation::output};
+        next_stage.pins[Multiplexer::source + 2] = {&release_next,
+                                                    Operation::output};
+        stage.pins[State::input] = {&next_stage, Operation::output};
+
+        sink.pins[GainSink::gain] = {&level, State::output};
     }
 };
 
-struct Lfo : Module {
-    enum Pin { rate, depth, wave, count };
+// ---- the bound the walk gives --------------------------------------------
 
-    Accumulator phase;
-    Triangle triangle;
-    Product scaled{2};
+void test_the_level_closes_on_its_source() {
+    Envelope envelope;
+    Inference inference;
+    inference.of(envelope.sink);
 
-    Lfo() : Module(count) {
-        phase.pins[Accumulator::step] = {this, rate};
-        triangle.pins[Triangle::phase] = {&phase, Accumulator::value};
-        scaled.pins[Product::operand] = {this, depth};
-        scaled.pins[Product::operand + 1] = {&triangle, Triangle::wave};
-        pins[wave] = {&scaled, Operation::output};
+    const std::optional<Bound> bound =
+            inference.bound(envelope.level, State::output);
+    if (bound) {
+        std::printf("level %s\n", to_text(*bound, DataType::real).c_str());
     }
+    check(is(bound, 2.0f, rate_step * target_step, false),
+          "the level's bound is the aim, and its step is the rates' multiplied");
+    check(bits(*bound, DataType::real) == 2 + 30,
+          "and that takes 32 bits: two of magnitude and 30 of fraction");
+}
+
+void test_the_stage_is_the_set_it_selects() {
+    Envelope envelope;
+    Inference inference;
+    inference.of(envelope.sink);
+
+    check(inference.type(envelope.stage, State::output) == DataType::integer,
+          "a stage is an integer, so its bound is a count");
+    const std::optional<Bound> stage =
+            inference.bound(envelope.stage, State::output);
+    check(stage && stage->max == 2,
+          "the stage's set runs from zero to two, three values");
+    check(stage && bits(*stage, DataType::integer) == 2,
+          "and two bits hold them");
+    const std::optional<Bound> reached =
+            inference.bound(envelope.reached, Operation::output);
+    check(reached && reached->max == 1
+                  && bits(*reached, DataType::integer) == 1,
+          "a comparator's set is a bit, and it takes one bit");
+}
+
+void test_the_gate_drives_the_stage() {
+    Envelope envelope;
+    Inference inference;
+    inference.of(envelope.sink);
+
+    const std::optional<Bound> key =
+            inference.bound(envelope.knobs, EnvelopeKnobs::gate);
+    check(key && key->max == 1 && bits(*key, DataType::integer) == 1,
+          "the gate's set is a bit, and it takes one bit");
+    check(inference.type(envelope.knobs, EnvelopeKnobs::gate)
+                  == DataType::integer,
+          "and an integer, since it selects");
+
+    // an attack ends in decay at full scale, and a released stage goes back to
+    // attack when the key is pressed again
+    const std::optional<Bound> attack_next =
+            inference.bound(envelope.attack_next, Operation::output);
+    check(attack_next && attack_next->max == 2,
+          "an attack's next stage runs over all three stages");
+    const std::optional<Bound> decay_next =
+            inference.bound(envelope.decay_next, Operation::output);
+    check(decay_next && decay_next->max == 2,
+          "a decay's holds decay and release");
+    const std::optional<Bound> release_next =
+            inference.bound(envelope.release_next, Operation::output);
+    check(release_next && release_next->max == 2,
+          "a release's holds release and attack");
+}
+
+void test_the_words_bits() {
+    const Bound gain = real_bound(8.0f - step, step, true);
+    check(bits(gain, DataType::real) == 18,
+          "Q4.14: a sign, three magnitude bits and fourteen of fraction");
+    Bound unsigned_gain     = gain;
+    unsigned_gain.is_signed = false;
+    check(bits(unsigned_gain, DataType::real) == 17,
+          "and unsigned, it is one bit shorter");
+    check(bits(real_bound(1.3f, step * step, false), DataType::real) == 29,
+          "the level takes 29");
+
+    Bound two_values;
+    two_values.max = 1;
+    check(bits(two_values, DataType::integer) == 1,
+          "a gate holds two values and takes one bit");
+    Bound three_values;
+    three_values.max = 2;
+    check(bits(three_values, DataType::integer) == 2,
+          "three stages take two bits");
+    Bound voices;
+    voices.max = 31;
+    check(bits(voices, DataType::integer) == 5,
+          "thirty-two voices take five bits");
+}
+
+// ---- the rules, one at a time --------------------------------------------
+
+struct TwoKnobs : Parameter {
+    enum Pin { a, b, count };
+
+    TwoKnobs(float magnitude_a, bool signed_a, float magnitude_b, bool signed_b)
+        : Parameter({
+                  {DataType::real, real_bound(magnitude_a, step, signed_a)},
+                  {DataType::real, real_bound(magnitude_b, step, signed_b)},
+          }) {}
 };
 
-struct Channel : Module {
-    enum Pin { bend, lfo_1_rate, lfo_1_depth, lfo_2_rate, lfo_2_depth, pitch,
-               count };
-
-    Lfo lfo_1;
-    Lfo lfo_2;
-    Sum moved{3};
-
-    Channel() : Module(count) {
-        lfo_1.pins[Lfo::rate] = {this, lfo_1_rate};
-        lfo_1.pins[Lfo::depth] = {this, lfo_1_depth};
-        lfo_2.pins[Lfo::rate] = {this, lfo_2_rate};
-        lfo_2.pins[Lfo::depth] = {this, lfo_2_depth};
-        moved.pins[Sum::operand] = {this, bend};
-        moved.pins[Sum::operand + 1] = {&lfo_1, Lfo::wave};
-        moved.pins[Sum::operand + 2] = {&lfo_2, Lfo::wave};
-        pins[pitch] = {&moved, Operation::output};
-    }
-};
-
-struct Voice : Module {
-    enum Pin { note, channel_pitch, pitch, count };
-
+void test_a_sum_adds_magnitudes() {
+    TwoKnobs knobs{8.0f, false, 8.0f, false};
     Sum sum{2};
+    sum.pins[Operation::input]     = {&knobs, TwoKnobs::a};
+    sum.pins[Operation::input + 1] = {&knobs, TwoKnobs::b};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&sum, Operation::output};
 
-    Voice() : Module(count) {
-        sum.pins[Sum::operand] = {this, note};
-        sum.pins[Sum::operand + 1] = {this, channel_pitch};
-        pins[pitch] = {&sum, Operation::output};
-    }
-};
-
-struct ChannelKnobs : Parameters {
-    enum Pin { bend, lfo_1_rate, lfo_1_depth, lfo_2_rate, lfo_2_depth, count };
-
-    ChannelKnobs() : Parameters(count) {
-    }
-};
-
-struct VoiceKnobs : Parameters {
-    enum Pin { channel, note, count };
-
-    VoiceKnobs() : Parameters(count) {
-    }
-};
-
-struct Partials : Sinks {
-    enum Pin { pitch, count };
-
-    Partials() : Sinks(count) {
-    }
-};
-
-// The synth, wired as a whole.
-struct Synth {
-    ChannelKnobs channel_knobs;
-    Channel channels;
-    VoiceKnobs voice_knobs;
-    Voice voices;
-    Partials partials;
-
-    Synth() {
-        channel_knobs.size = 16;
-        channels.size      = 16;
-        voice_knobs.size   = 32;
-        voices.size        = 32;
-        partials.size      = 32;
-
-        channels.pins[Channel::bend] = {&channel_knobs,
-                                        ChannelKnobs::bend};
-        channels.pins[Channel::lfo_1_rate] = {&channel_knobs,
-                                              ChannelKnobs::lfo_1_rate};
-        channels.pins[Channel::lfo_1_depth] = {&channel_knobs,
-                                               ChannelKnobs::lfo_1_depth};
-        channels.pins[Channel::lfo_2_rate] = {&channel_knobs,
-                                              ChannelKnobs::lfo_2_rate};
-        channels.pins[Channel::lfo_2_depth] = {&channel_knobs,
-                                               ChannelKnobs::lfo_2_depth};
-        voices.pins[Voice::note] = {&voice_knobs, VoiceKnobs::note};
-        // each voice reads the channel its own select picks
-        voices.pins[Voice::channel_pitch] = {&channels, Channel::pitch,
-                                             &voice_knobs,
-                                             VoiceKnobs::channel};
-        partials.pins[Partials::pitch] = {&voices, Voice::pitch};
-    }
-};
-
-// ---- the tests ------------------------------------------------------------
-
-int count_of(const std::vector<Step> &steps, Step::Kind kind, int pin,
-             const Node *node) {
-    for (const Step &step : steps) {
-        if (step.kind == kind && step.pin == pin && step.node == node) {
-            return step.count;
-        }
-    }
-    return 0;
+    Inference inference;
+    inference.of(sink);
+    check(is(inference.bound(sum, Operation::output), 16.0f, step, false),
+          "a sum of two magnitudes of 8 has a magnitude of 16, and stays unsigned");
 }
 
-void test_a_synth() {
-    const Synth synth;
-    Walk walk;
-    walk.from(synth.partials, Partials::pitch);
-    check(walk.refusals().empty(), "a synth built as described is not refused");
+void test_the_minimum_of_unsigned_is_smaller() {
+    TwoKnobs knobs{8.0f, false, 1.0f, false};
+    Minimum smaller{2};
+    smaller.pins[Operation::input]     = {&knobs, TwoKnobs::a};
+    smaller.pins[Operation::input + 1] = {&knobs, TwoKnobs::b};
+    Maximum larger{2};
+    larger.pins[Operation::input]     = {&knobs, TwoKnobs::a};
+    larger.pins[Operation::input + 1] = {&knobs, TwoKnobs::b};
+    Sum both{2};
+    both.pins[Operation::input]     = {&smaller, Operation::output};
+    both.pins[Operation::input + 1] = {&larger, Operation::output};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&both, Operation::output};
 
-    const std::vector<Step> &steps = walk.steps();
-    int operations = 0;
-    int elements   = 0;
-    for (const Step &step : steps) {
-        if (step.kind == Step::Kind::operation) {
-            ++operations;
-            elements += step.count;
-        }
-    }
-    check(operations == 14, "fourteen components: seven for each of two LFOs");
-    check(elements == 240, "sixteen of each channel's, thirty-two of the voice's");
-
-    // the voice's sum is the last thing computed, and the select before it
-    check(steps.back().kind == Step::Kind::operation
-                  && steps.back().count == 32,
-          "the voice's sum is computed last, thirty-two times");
-    const Step &select = steps[steps.size() - 2];
-    check(select.kind == Step::Kind::select && select.node == &synth.channels,
-          "a select picks the channel for every voice");
-    check(select.count == 32, "one pick for each voice");
-
-    // a component both LFOs share would be computed once; here the two LFOs
-    // have separate insides, so both are computed
-    int phase_steps = 0;
-    for (const Step &step : steps) {
-        if (step.node == &synth.channels.lfo_1.phase
-                || step.node == &synth.channels.lfo_2.phase) {
-            ++phase_steps;
-        }
-    }
-    check(phase_steps == 2, "each of a channel's two LFOs has its own phase");
-
-    // the firmware's pins, and the constants
-    check(count_of(steps, Step::Kind::parameter, ChannelKnobs::bend,
-                   &synth.channel_knobs)
-                  == 16,
-          "the bend is sixteen values");
-    check(count_of(steps, Step::Kind::parameter, VoiceKnobs::note,
-                   &synth.voice_knobs)
-                  == 32,
-          "the note is thirty-two values");
-    int constants = 0;
-    for (const Step &step : steps) {
-        if (step.kind == Step::Kind::constant) {
-            ++constants;
-        }
-    }
-    check(constants == 4,
-          "the triangle's two constants, once for each of two LFOs");
+    Inference inference;
+    inference.of(sink);
+    check(is(inference.bound(smaller, Operation::output), 1.0f, step, false),
+          "a minimum of two unsigned values keeps the smaller magnitude");
+    check(is(inference.bound(larger, Operation::output), 8.0f, step, false),
+          "a maximum keeps the larger");
 }
 
-void test_met_twice() {
-    // a source met twice is computed once: the same sink twice is the second
-    // time free, and both LFOs read the same triangle shape
-    const Synth synth;
+void test_a_signed_operand_makes_the_sum_signed() {
+    TwoKnobs knobs{8.0f, false, 2.0f, true};
+    Sum sum{2};
+    sum.pins[Operation::input]     = {&knobs, TwoKnobs::a};
+    sum.pins[Operation::input + 1] = {&knobs, TwoKnobs::b};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&sum, Operation::output};
+
+    Inference inference;
+    inference.of(sink);
+    check(is(inference.bound(sum, Operation::output), 10.0f, step, true),
+          "a signed operand makes the sum signed");
+}
+
+void test_the_recognised_constants() {
+    // a product by zero is zero even of a value whose bound is unknown, and a
+    // product by minus one is a negation, not a product
+    TwoKnobs knobs{8.0f, false, 1.0f, false};
+    State level;
+    Constant zero{0.0f};
+    Constant minus_one{-1.0f};
+
+    Product annihilated{2};
+    annihilated.pins[Operation::input]     = {&level, State::output};
+    annihilated.pins[Operation::input + 1] = {&zero, Constant::output};
+
+    Product negated{2};
+    negated.pins[Operation::input]     = {&knobs, TwoKnobs::a};
+    negated.pins[Operation::input + 1] = {&minus_one, Constant::output};
+
+    Sum both{2};
+    both.pins[Operation::input]     = {&annihilated, Operation::output};
+    both.pins[Operation::input + 1] = {&negated, Operation::output};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&both, Operation::output};
+
+    Inference inference;
+    inference.of(sink);
+    const std::optional<Bound> none =
+            inference.bound(annihilated, Operation::output);
+    check(none && none->magnitude == 0.0f && !none->is_signed,
+          "a product by zero is zero, whatever the other factor's bound");
+    check(is(inference.bound(negated, Operation::output), 8.0f, step, true),
+          "a product by minus one is a negation: the same magnitude, now signed");
+}
+
+void test_an_integer_where_a_real_belongs() {
+    Envelope envelope;
+    envelope.attack_next.pins[Multiplexer::select] = {&envelope.distance,
+                                                      Operation::output};
+
+    Inference inference;
+    inference.of(envelope.sink);
+    bool noted = false;
+    for (const std::string &note : inference.notes()) {
+        if (note.find("data types") != std::string::npos) {
+            noted = true;
+        }
+    }
+    check(noted, "a real where a multiplexer's index belongs is noted");
+}
+
+// ---- what the walk gives, for a person to read ---------------------------
+
+void show(const char *what, const Inference &inference, const Node &node,
+          int pin) {
+    const std::optional<Bound> bound   = inference.bound(node, pin);
+    const std::optional<DataType> kind = inference.type(node, pin);
+    if (!bound || !kind) {
+        std::printf("%-26s %12s\n", what, "no bound");
+        return;
+    }
+    const int width = bits(*bound, *kind);
+    if (*kind == DataType::integer) {
+        std::printf("%-26s %12d %12s  %-9s %3d bit%s\n", what, bound->max, "",
+                    "", width, width == 1 ? "" : "s");
+        return;
+    }
+    std::printf("%-26s %10.4f %12s  %-9s %3d bit%s\n", what,
+                static_cast<double>(bound->magnitude),
+                step_text(bound->step).c_str(),
+                bound->is_signed ? "signed" : "unsigned", width,
+                width == 1 ? "" : "s");
+}
+
+void show_the_listing() {
+    Envelope envelope;
+    Inference inference;
+    inference.of(envelope.sink);
+
+    std::printf(
+            "\nthe bounds the walk gives, an inclusive top and the sign:\n\n");
+    std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
+                "bits");
+    show("gate, the key", inference, envelope.knobs, EnvelopeKnobs::gate);
+    show("target attack", inference, envelope.knobs,
+         EnvelopeKnobs::target_attack);
+    show("target decay", inference, envelope.knobs,
+         EnvelopeKnobs::target_decay);
+    show("target release", inference, envelope.knobs,
+         EnvelopeKnobs::target_release);
+    show("rate attack", inference, envelope.knobs, EnvelopeKnobs::rate_attack);
+    show("rate decay", inference, envelope.knobs, EnvelopeKnobs::rate_decay);
+    show("rate release", inference, envelope.knobs,
+         EnvelopeKnobs::rate_release);
+    show("the target the stage picks", inference, envelope.target,
+         Operation::output);
+    show("the rate the stage picks", inference, envelope.rate,
+         Operation::output);
+    show("the distance to the target", inference, envelope.distance,
+         Operation::output);
+    show("the change each pass", inference, envelope.step_product,
+         Operation::output);
+    show("the level, a state", inference, envelope.level, State::output);
+    show("the stage's next value", inference, envelope.next_stage,
+         Operation::output);
+    show("the stage, a state", inference, envelope.stage, State::output);
+    show("at or above full scale", inference, envelope.reached,
+         Operation::output);
+    show("the gain, a parameter", inference, envelope.sink, GainSink::gain);
+    std::printf("\n");
+}
+
+// ---- the walk -------------------------------------------------------------
+
+int count_of(const Walk &walk, Step::Kind kind, const Node *node) {
+    int count = 0;
+    for (const Step &step : walk.steps()) {
+        if (step.kind == kind && step.node == node) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+void test_the_walk() {
+    Envelope envelope;
     Walk walk;
-    walk.from(synth.partials, Partials::pitch);
+    walk.from(envelope.sink, GainSink::gain);
+
+    check(walk.refusals().empty(), "the envelope walks");
+    check(count_of(walk, Step::Kind::state_read, &envelope.level) == 1,
+          "the level is read once");
+    check(count_of(walk, Step::Kind::state_write, &envelope.level) == 1,
+          "and written once, after what it depends on");
+
     const std::size_t before = walk.steps().size();
-    walk.from(synth.partials, Partials::pitch);
+    walk.from(envelope.sink, GainSink::gain);
     check(walk.steps().size() == before,
-          "a source already computed is not computed again");
+          "a value already computed is not again");
 }
 
-void test_a_still_sink() {
-    // the same source into every channel: one value, and no refusal
-    Synth synth;
-    const Constant full{1.0f};
-    synth.channels.pins[Channel::lfo_1_depth] = {&full, Operation::output};
-    Walk walk;
-    walk.from(synth.partials, Partials::pitch);
-    check(walk.refusals().empty(), "a still sink is not a fat wire");
-    check(count_of(walk.steps(), Step::Kind::constant, Operation::output,
-                   &full)
-                  == 1,
-          "the same source for every element is computed once");
-}
-
-void test_feedback_through_a_delay() {
-    // level = last + rate
-    Delay last;
-    Sum level{2};
-    Parameters rate{1};
-    level.pins[Sum::operand] = {&last, Delay::output};
-    level.pins[Sum::operand + 1] = {&rate, 0};
-    last.pins[Delay::input] = {&level, Operation::output};
-
-    Partials partials;
-    partials.pins[Partials::pitch] = {&level, Operation::output};
-    Walk walk;
-    walk.from(partials, Partials::pitch);
-    check(walk.refusals().empty(), "a feedback loop through a z⁻¹ is legal");
-    const std::vector<Step> &steps = walk.steps();
-    check(steps.front().kind == Step::Kind::delay_read,
-          "the z⁻¹ is read before what it feeds is computed");
-    check(steps.back().kind == Step::Kind::delay_write,
-          "the z⁻¹ is written after it");
-}
-
-void test_the_refusals() {
+void test_the_walks_refusals() {
     {
-        // a value that depends on itself with no z⁻¹ between
-        Sum stuck{1};
-        stuck.pins[Sum::operand] = {&stuck, Operation::output};
-        Partials partials;
-        partials.pins[Partials::pitch] = {&stuck, Operation::output};
+        GainSink sink;
         Walk walk;
-        walk.from(partials, Partials::pitch);
-        check(walk.refusals().size() == 1
-                      && walk.refusals().front().kind
-                                 == Refusal::Kind::self_dependent,
-              "a value that depends on itself with no z⁻¹ between is refused");
-    }
-    {
-        // a fat wire onto an array of another size
-        Channel channels;
-        channels.size = 16;
-        Partials partials;
-        partials.size = 32;
-        partials.pins[Partials::pitch] = {&channels, Channel::pitch};
-        Walk walk;
-        walk.from(partials, Partials::pitch);
-        check(walk.refusals().size() == 1
-                      && walk.refusals().front().kind == Refusal::Kind::width,
-              "thirty-two sinks onto sixteen channels is refused");
-    }
-    {
-        // a pin left without a source
-        Partials partials;
-        Walk walk;
-        walk.from(partials, Partials::pitch);
+        walk.from(sink, GainSink::gain);
         check(walk.refusals().size() == 1
                       && walk.refusals().front().kind
                                  == Refusal::Kind::open_pin,
               "a pin that holds no source is refused");
     }
+    {
+        Sum stuck{1};
+        stuck.pins[Operation::input] = {&stuck, Operation::output};
+        GainSink sink;
+        sink.pins[GainSink::gain] = {&stuck, Operation::output};
+        Walk walk;
+        walk.from(sink, GainSink::gain);
+        check(walk.refusals().size() == 1
+                      && walk.refusals().front().kind
+                                 == Refusal::Kind::self_dependent,
+              "a value that depends on itself with no state is refused");
+    }
 }
 
 } // namespace
 
+
+void test_a_stated_bound_that_admits_one_value() {
+    struct OneValue : Parameter {
+        enum Pin { a, count };
+
+        OneValue()
+            : Parameter({{DataType::real, real_bound(0.0f, step, false)}}) {}
+    };
+
+    OneValue knobs;
+    Constant one{1.0f};
+    Sum sum{2};
+    sum.pins[Operation::input]     = {&knobs, OneValue::a};
+    sum.pins[Operation::input + 1] = {&one, Constant::output};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&sum, Operation::output};
+
+    Inference inference;
+    inference.of(sink);
+    const std::vector<std::string> &notes = inference.notes();
+    check(!notes.empty()
+                  && notes.front().find("one value") != std::string::npos,
+          "a parameter stating one value is reported, since it is no range");
+}
+
+
+void test_a_multiplexer_of_two_sets() {
+    // one source of a set of two, one of a set of three: not one set
+    Constant index{DataType::integer, 0.0f, integer_max(1)};
+    Constant on{DataType::integer, 1.0f, integer_max(1)};
+    Constant running{DataType::integer, 1.0f, integer_max(2)};
+    Multiplexer choice{3};
+    choice.pins[Multiplexer::select]     = {&index, Constant::output};
+    choice.pins[Multiplexer::source]     = {&on, Constant::output};
+    choice.pins[Multiplexer::source + 1] = {&running, Constant::output};
+
+    Constant one{1.0f};
+    Sum sum{2};
+    sum.pins[Operation::input]     = {&choice, Operation::output};
+    sum.pins[Operation::input + 1] = {&one, Constant::output};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&sum, Operation::output};
+
+    Inference inference;
+    inference.of(sink);
+    bool said = false;
+    for (const std::string &note : inference.notes()) {
+        said = said || note.find("one set") != std::string::npos;
+    }
+    check(said, "a multiplexer whose values are not one set is reported");
+
+    // and its result has no bound, so the walk never settles what follows it
+    bool unsettled = false;
+    for (const std::string &note : inference.notes()) {
+        unsettled =
+                unsettled || note.find("never settles") != std::string::npos;
+    }
+    check(unsettled, "the walk refuses a value it never settles");
+}
+
 int main() {
-    test_a_synth();
-    test_met_twice();
-    test_a_still_sink();
-    test_feedback_through_a_delay();
-    test_the_refusals();
+    show_the_listing();
+    test_the_level_closes_on_its_source();
+    test_the_stage_is_the_set_it_selects();
+    test_the_gate_drives_the_stage();
+    test_the_words_bits();
+    test_a_sum_adds_magnitudes();
+    test_the_minimum_of_unsigned_is_smaller();
+    test_a_signed_operand_makes_the_sum_signed();
+    test_the_recognised_constants();
+    test_an_integer_where_a_real_belongs();
+    test_the_walk();
+    test_the_walks_refusals();
+    test_a_stated_bound_that_admits_one_value();
+    test_a_multiplexer_of_two_sets();
     if (g_failures == 0) {
         std::printf("csp_graph: ALL PASS\n");
         return 0;

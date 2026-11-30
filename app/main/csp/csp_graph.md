@@ -1,0 +1,376 @@
+# The CSP graph
+
+Copyright © 2026 Thor H. Linløkken <thj@thj.no>
+License: CERN-OHL-S v2
+
+The diagram a control program is written as, in `csp_graph.hpp` beside this
+file, and the model it stands for. The diagram's author is the sound engine
+(`../sound_engine.cpp`), which decides which diagram is constructed: a person
+writes none by hand. How the CSP computes what the diagram means is the
+compiler's, and [csp2_isa.md](../../../docs/csp2_isa.md) is the instruction set
+it compiles to.
+
+**The diagram may say what a value is and what happens when it leaves its range;
+it may not say how the machine computes it, stores it or tests it.** That rule is
+the reason for the rest of this file: it is why no node states a width, why none
+states an order, a scale or an address, and why there is no sign bit to read.
+Each of those is a machine's way of doing something the diagram describes in
+terms of the value itself, and a machine without them pays no price for a
+diagram that never asked.
+
+## A program written as a graph
+
+A diagram is a program written as a graph rather than as steps. Every value has
+one definition, the leaves are the graph's sources, the roots are its sinks, and
+what stands between them is exact. A compiler sees an expression DAG in single
+assignment form, whose backward walk is the listing it generates machine code
+from; whoever runs it sees each sink as a function of the last pass and of what
+comes from outside the graph.
+
+## Locations
+
+A diagram is made of **locations**, which hold a value, and **computations**,
+which compute one and store nothing. A location is one of two things:
+
+- a **parameter**, a value at the diagram's boundary. The graph is given
+  parameters through its sources and gives parameters through its sinks. An
+  event outside the graph reports is a parameter too: a button's press is one, and
+  so is a setpoint handed to a controller.
+- a **state**, which is z⁻¹: the pass writes it and the next pass reads it, so
+  what it gives is last pass's value. Nothing else writes it, and its value is
+  **live** into the next pass, which is what makes it a state. Nothing outside
+  the graph reaches the program's state except through its parameters, so no part
+  of the state is written behind the program's back.
+
+## What a parameter states
+
+**Every parameter states its bound, and a diagram that leaves one out is not a
+diagram.** It is not a check the compiler makes, it is what a parameter is: the
+value enters or leaves the graph here, and how much of it there is, is the one
+thing the graph cannot work out for itself. So the type carries the bound rather
+than offering it, and a parameter without one cannot be built.
+
+A parameter of a real states three things:
+
+- a **maximum magnitude**, how far from zero it can go;
+- a **smallest step**, the finest increment it needs;
+- **signed or unsigned**, since not every parameter is signed, and a value
+  known to be unsigned is cheaper.
+
+That is a real's bound. An integer's is one number, **its max**, the highest value
+its set holds, because every integer's step is one and none is signed: a switch's
+max is 1, a machine of three states has max 2, a table of 32 entries has max 31. It
+is the same
+quantity as a real's magnitude, the top of the range, which is why one formula
+gives the bits of both.
+
+A stated bound admits at least two values. A bound whose max is 0 admits one,
+encodes nothing, and is refused: a value that cannot vary is a constant, and a
+constant is not a parameter.
+
+A real whose step is 1 or more is a defect. Either it is measured in too coarse
+a unit, as hertz is when a tenth of a hertz must be set, or it is an enumeration,
+which belongs in an integer's set where it costs `clog2` of its size.
+
+A magnitude is inclusive, and all of them are. The vector `(0, 1)` has a
+magnitude of 1, and 1 is a value a bound of 1 admits. A signed word whose largest
+value is one less a step, as a 16-bit sample is, therefore has a magnitude of
+`1 - 2^-15` and not 1.
+
+## The bound, and the bits it takes
+
+A bound admits as many distinct values as there are steps from zero up to its
+magnitude and back down, which is one more than the steps, and an integer is that
+formula at a step of one and unsigned:
+
+    bits = (signed ? 1 : 0) + clog2(floor(magnitude / step) + 1)
+
+- a signed 16-bit sample, magnitude `1 - 2^-15` at a step of 2^-15: 65536 codes,
+  sixteen bits, sign included;
+- a 12-bit ADC, nought to 4095, magnitude `1 - 2^-12` at a step of 2^-12: twelve
+  bits, unsigned;
+- a duty cycle, nought to one at 2^-8: eight bits, and the step is the designer's
+  choice rather than a hardware fact;
+- an index over 32 entries, magnitude 31 at a step of 1: five bits.
+
+The bits are arithmetic on two numbers already in hand, and it is done in
+integers, so it is exact at every power of two. How a value is laid out in a
+word is the compiler's, as a C compiler settles what an `int` is.
+
+## What is known about a value
+
+Three facts are known about a value, and none of them implies another:
+
+- **the value**, exactly, when it is a constant or one of the recognised forms.
+  Nothing else knows a value, and nothing in the graph computes one;
+- **the sign**, which is three-valued: the value cannot be negative, it cannot be
+  positive, or it may be either. A parameter states it, a form knows it of itself,
+  and an operation derives it from its operands' signs. It is not a bit, since
+  "may be either" and "cannot be positive" are different claims and a single bit
+  cannot carry both;
+- **the magnitude and the step**, which are the format and nothing else. They are
+  what the bits are counted from, and a form has none: it takes the format of the
+  operand it acts on rather than inventing one.
+
+Each fact settles what it settles, and the others are silent.
+
+The **sign** alone settles a comparison whose operand it decides, so that
+comparator folds to a bit: an unsigned value against zero is always above it. It
+settles a maximum with zero, which is the value itself, a minimum with zero, which
+is zero, and an absolute value, which is the value. And it settles a difference
+whose subtracted operand cannot be positive, which adds no magnitude.
+
+The **value** alone settles the recognised forms, whose rules are their own section
+below, and it folds two constants into one.
+
+The **magnitude and the step** settle the width of the value and whether it fits
+the sink it reaches.
+
+## The walk
+
+A diagram is understood by walking it, and the walk goes both ways.
+
+**Forward**, from a parameter and from a state's value, gathering what each
+value **can be**: a parameter's bound is the one the parameter states, and a
+state's is closed on its own source. The forward walk gives the bound.
+
+**Backward**, from a sink, and this is the direction the program comes
+from. Mirror the diagram, so that the sinks sit on the left: the list of
+sinks is then the program listing, and the wires that end in them
+are the assignments. Each sink's assignment is one expression, built from the
+wires that feed it.
+
+A part of the diagram that two sinks both need is computed once and the listing
+contains it once, which is what the walk's memory gives. The walk gives the
+listing its order, since a value is computed after everything it depends on.
+
+A state is cut in two by the walk, as a register cuts a loop: its output exists
+when the walk starts, so reading it is reading a register, and its input becomes
+an assignment further down the list.
+
+The walk also finds what a sink does not depend on, which is dead and gets no
+row.
+
+**The boundaries state their bounds.** A sink states what its output requires,
+the way a source states the precision of an input: the interface says how precise
+a value is where it enters or leaves the graph, and the graph works in between. A
+sink's bound is therefore a fact about the interface, not something inherited
+from what feeds it.
+
+That requirement travels inward with the walk, and where a value's derived bound
+is finer than the requirement that can reach it, the finer bits may be dropped.
+It is the implicit cast of a value assigned to a coarser output, and it is the one
+place precision is safe to lose.
+
+The drop is legal only across a **stateless** path. A strip that crosses a state
+takes the state's own increment with it: an integrator accumulating one code per
+cycle at 2^-28 does not lose accuracy when its term is narrowed to 2^-14, it stops
+moving. So a state keeps the bits its arithmetic needs, and everything between a
+value and its sink that holds nothing may be narrowed.
+
+Where a bound arrives at a sink and does not fit the requirement,
+the compiler reports it rather than cutting it down to size: the sinks are the
+limit of what the graph can output.
+
+**The walk establishes bounds, never values.** The model has no evaluator:
+nothing in it computes a node's value at a pass. What it computes is a bound, a
+width and an order.
+
+## The computations
+
+Everything between locations is a computation, and computations are exact: they
+store nothing, they wrap nothing and they saturate nothing. Each computation has
+its own section, and the section says all there is to know about it: what it
+takes, what it gives, the bound that follows, and what makes it a violation.
+
+### Sum
+
+Any number of operands.
+
+- **type**: a real, since an integer is not arithmetic;
+- **bound**: the magnitudes added and the finer of the steps, signed if any
+  operand is signed. A mixing bus of sixteen channels of magnitude 8 claiming 128
+  is correct: a console is built to take it;
+- **zero**: a sum with zero is the other operand;
+- **difference**: a sum where one operand is the negation of an unsigned value
+  adds no magnitude on that side, since that operand cannot be positive and the
+  result cannot reach past zero on it. The magnitude is the larger of the two, not
+  the sum. Where either operand can be negative the magnitudes add, because then
+  nothing bounds the far side.
+
+### Product
+
+Any number of operands.
+
+- **type**: a real;
+- **bound**: the magnitudes multiplied and the steps multiplied, which is what
+  makes a product of two values at 2^-14 deliver 2^-28, and signed if any operand
+  is signed, since one signed factor lets the product change sign. It is the one
+  computation that refines a step rather than inheriting one;
+- **settling**: an operand whose bound is not yet known leaves the product
+  unknown, unless the other factor is one of the recognised forms.
+
+### Absolute value
+
+One operand.
+
+- **type**: a real;
+- **bound**: unsigned, and its magnitude is the operand's.
+
+### Minimum and maximum
+
+Two operands.
+
+- **type**: a real;
+- **bound**: the finer of the steps and the larger of the magnitudes, signed only
+  when both operands are, except that a minimum of two unsigned values keeps the
+  smaller magnitude, since it can only be less than either of them;
+- **settling**: an operand whose bound is not yet known leaves the result
+  unknown, as for every computation but the recognised forms.
+
+### Comparator
+
+Two operands, of one data type, integer or real.
+
+- **gives**: a bit, which of the two is higher. It is the one computation whose
+  result is not of its operands' type;
+- **bound**: a set of two, max 1 and unsigned.
+
+### Multiplexer
+
+Its values are its sources, and its index is an integer.
+
+- **gives**: one of its values, unchanged. It routes a value and changes nothing
+  about it;
+- **one set**: its values are all of one data type and their max is equal for all
+  of them, which is to say they are members of one set. A mix of reals and
+  integers, or a disagreement in max, is a violation: a multiplexer that chooses
+  between different kinds of thing is not choosing one of anything;
+- **bound**: the largest magnitude and the smallest step of its values, unsigned
+  only if every one of them is;
+- **settling**: a value whose bound is not yet known leaves the result unknown,
+  as for every computation but the recognised forms.
+
+## What a location's bound is
+
+- a **state** takes the bound of its source with the state's own output treated as
+  unknown, and keeps it. That is what closes a loop instead of widening it;
+- a **constant** states the set it lies in rather than the one value it holds, so
+  a constant standing for one of a machine's states states 2;
+- a **parameter** states its own, as the boundary section says.
+
+## When a bound is not yet known
+
+A bound is not dropped and no operand is left out of a computation. A bound that
+is not yet known leaves the result's bound unknown for now, and the walk comes
+back to it: a state's own output is the ordinary case, settled by closing the loop
+on its source.
+
+When the walk is done, **every operand and every result has a bound, or the
+diagram is refused.** A computation cannot be left unanalysed and cannot be
+approximated by the operands that happen to be known, since a sum with one operand
+unknown is not the sum of the others.
+
+The recognised forms are the exception, and only because the form settles them
+whatever the other operand is. They are the next section.
+
+## The recognised constants
+
+0, 1 and -1 are forms the compiler recognises rather than products it computes:
+an annihilation, an identity and a negation. A constant needs no bound for
+them, and a product of a value and one of them is not a product at all:
+
+- a product by 0 is zero even where the other factor has no bound, which is the
+  one case where an unknown factor is no obstacle;
+- a product by 1 is the other factor, bound and all;
+- a product by -1 is the other factor with its sign flipped, at the same
+  magnitude and step;
+- a sum with 0 is the other operand.
+
+## Data types
+
+An **integer** is a finite set of values, known when the diagram is built: a bool,
+an enumeration or an index. A count of channels, a machine's three states, the
+last position in a table. It is a set of named values, which is why a multiplexer
+of them must take all its values from one set.
+
+Integers are for state machines and counters, not for arithmetic. An integer is
+compared, chosen between and stored. A state machine advances by a table: the
+next state is a multiplexer whose index is the state and whose sources are what
+follows each one.
+
+A **real** is a number with a fractional part: hertz, octaves, cents, a ratio. A real does not select: an integer selects.
+
+## The one assumption
+
+The rule that closes a loop is an assumption about how diagrams are written:
+**no loop runs away.** A state that is fed a scaled version of itself converges
+on a bound, and the walk closes it there. A state that enters through a product
+with another value closes into nothing, and that is a shape to avoid rather than
+one to calculate.
+
+## How it is written
+
+The raw form comes first, and every diagram can be written in it.
+
+- A type is a struct with one enumeration of its pins, its instances as members,
+  and its connections as assignments: this pin holds that node's pin.
+- A sink is wired to a source, and a source is a node and one of its pins. A
+  node records nothing about where it sits: no parent, no children. A constant
+  is a node with no operands.
+- Every node is a C++ type derived from the base type, as the nodes of a DOM
+  are. The diagram and its compiler ask a node what it is with RTTI, as Java
+  code would with `instanceof`.
+- A type's pins are one enumeration, sinks and sources together, ending in
+  `count`.
+- A module is wiring. Each of its pins is wired to a source: a sink pin the one
+  connected to it from outside, a source pin the one inside that gives it.
+- Nothing is hidden, and nothing needs a label. A label is optional, for what a
+  person will want to find by name.
+
+## Arrays
+
+- The diagram has arrays of nodes, for the big sets: the channels, the entries of
+  a table, the sinks. An array is one node with a size. A small set is individual nodes: a
+  channel's LFO 1 and LFO 2.
+- An array is wired as a whole, with one statement for each pin. A sink may be
+  the same for every element, each wired to the same source. Or it may differ,
+  each element wired to its own, and between two arrays that is a fat wire,
+  element for element.
+- A pin that takes a fat wire either takes it element for element, or selects:
+  it is wired to one element, the one an integer picks.
+- An array is the candidate for a vector loop, the chip's loop over elements.
+  Whether it becomes one is the compiler's.
+
+## The ideal evaluation
+
+- The diagram is evaluated on the host, at the precision the host works in, which
+  the chip never sees, and it is exact everywhere except at locations.
+- It reports each location's peak over a performance beside its bound. A peak
+  outside the bound is a fault; a bound far wider than the peak is resolution
+  given away.
+- It is what settles a claim: the sums and products of the walk assert a bound
+  without ever holding a value, and only running the diagram shows whether the
+  bound is met.
+
+## What the diagram refuses
+
+- two pins joined that do not have the same data type,
+- a value that depends on itself with no state in between,
+- a fat wire onto an array of another size,
+- a pin left without a source,
+- a boundary parameter stated without a bound,
+- a stated bound that admits one value and no more,
+- a multiplexer whose values disagree in max, or mix reals and integers,
+- a real whose step is one or more,
+- an operand or a result whose bound the walk never settles.
+
+## What is not the diagram's
+
+Formats, the width of a location, the pass rate, rows,
+cycles, the order of the program, which instances run as a vector loop, and the
+rearranging.
+
+How a value is turned into codes is the compiler's, from the bound the diagram
+states and from the requirement at the sink. The diagram says what a value is and
+what it does at the edge of its range; it says nothing about how either is done.
