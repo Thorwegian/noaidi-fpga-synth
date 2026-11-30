@@ -9,6 +9,14 @@
 // nothing. A value's bound is how far it goes from zero, how finely it moves,
 // and whether it can be negative; the walk gives it one, and the compiler turns
 // that into bits.
+//
+// The graph is a program written as a graph rather than as steps. Every value
+// has one definition, the leaves are the firmware's parameters, the roots are
+// the partials' parameters, and what stands between them is exact. A compiler
+// sees an expression DAG in single assignment form, whose backward walk is the
+// listing it generates machine code from; the instrument sees its control law,
+// each partial's parameter as a function of the last pass and of what the
+// firmware holds.
 
 #pragma once
 
