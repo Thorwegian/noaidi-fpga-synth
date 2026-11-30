@@ -215,7 +215,8 @@ private:
 
 // Reads the parameters' bounds, carries them through the computations, and
 // closes every loop on the bound of the state's source with the state itself
-// taken as unknown.
+// taken as unknown: what is left out of a state's own step is the state, and
+// nothing else.
 class Inference {
 public:
     void of(const Node &root);
@@ -239,8 +240,11 @@ private:
 
     void collect(const Node &node);
     void derive_state_bounds();
-    void carry(const Node &node, int pin, bool states_known);
-    std::optional<Bound> of_pin(const Node &node, int pin, bool states_known);
+    void settle(const State &state);
+    void carry(const Node &node, int pin);
+    std::optional<Bound> of_pin(const Node &node, int pin, const State *cut,
+                                std::vector<std::optional<Bound>> &cache);
+    bool is_cut_term(const Source &source, const State *cut) const;
     void join_types(const Node &a, int pin_a, const Node &b, int pin_b);
     void force_type(const Node &node, int pin, DataType type);
     std::optional<std::size_t> index_of(const Node &node, int pin) const;
@@ -250,9 +254,10 @@ private:
     std::vector<const Node *> nodes_;
     std::vector<Key> keys_;
     std::vector<int> parent_;
-    std::vector<std::optional<Bound>> bounds_;  // what the walk gives
-    std::vector<std::optional<Bound>> carried_; // ground truth: sources known
+    std::vector<std::optional<Bound>> bounds_; // what the walk gives
     std::vector<std::optional<Bound>> state_bounds_;
+    std::vector<bool> settled_;
+    std::vector<const State *> settling_;
     std::vector<std::optional<DataType>> types_;
     std::vector<std::string> notes_;
 };

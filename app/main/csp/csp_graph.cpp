@@ -232,8 +232,9 @@ void Inference::of(const Node &root) {
     parent_.clear();
     types_.clear();
     bounds_.clear();
-    carried_.clear();
     state_bounds_.clear();
+    settled_.clear();
+    settling_.clear();
     notes_.clear();
 
     collect(root);
@@ -244,8 +245,8 @@ void Inference::of(const Node &root) {
             parent_.push_back(static_cast<int>(keys_.size()) - 1);
             types_.push_back(std::nullopt);
             bounds_.push_back(std::nullopt);
-            carried_.push_back(std::nullopt);
             state_bounds_.push_back(std::nullopt);
+            settled_.push_back(false);
         }
     }
 
@@ -290,17 +291,18 @@ void Inference::of(const Node &root) {
         }
     }
 
-    // ---- the bounds, and a state's own from its source with the state
-    // unknown: that is what closes a loop instead of widening it
+    // ---- the bounds, and a state's own from its source with the state's own
+    // term left out: that is what closes a loop instead of widening it
     derive_state_bounds();
 
-    // what the first pass worked out was with the states unknown: it served to
-    // give them their bounds, and it is not the answer for anything else
+    // what the closing worked out was with a state left out of its own source:
+    // it gave the states their bounds, and it is not the answer for anything
+    // else
     std::fill(bounds_.begin(), bounds_.end(), std::nullopt);
 
     for (const Node *node : nodes_) {
         for (int pin = 0; pin < static_cast<int>(node->pins.size()); ++pin) {
-            carry(*node, pin, true);
+            carry(*node, pin);
         }
     }
 
@@ -316,6 +318,17 @@ void Inference::of(const Node &root) {
         if (constant != nullptr && !constant->stated) {
             continue;
         }
+        // a pin that holds one of the forms has no bound of its own either:
+        // the form is what settles the computation it takes part in
+        const std::optional<Source> &held =
+                node.pins[static_cast<std::size_t>(keys_[at].pin)];
+        const auto *source_constant =
+                held && held->node != nullptr
+                        ? dynamic_cast<const Constant *>(held->node)
+                        : nullptr;
+        if (source_constant != nullptr && !source_constant->stated) {
+            continue;
+        }
         note("the walk never settles a bound for a value the diagram uses");
         break;
     }
@@ -323,22 +336,81 @@ void Inference::of(const Node &root) {
 
 void Inference::derive_state_bounds() {
     for (const Node *node : nodes_) {
-        if (dynamic_cast<const State *>(node) == nullptr) {
-            continue;
+        if (const auto *state = dynamic_cast<const State *>(node)) {
+            settle(*state);
         }
-        state_bounds_[*index_of(*node, State::output)] =
-                of_pin(*node, State::input, false);
     }
 }
 
-std::optional<Bound> Inference::of_pin(const Node &node, int pin,
-                                       bool states_known) {
+// A state's bound is the bound of its source with its own term left out. The
+// source may read another state, which is settled first: a cycle of states has
+// no first one, and is refused.
+void Inference::settle(const State &state) {
+    const std::optional<std::size_t> at = index_of(state, State::output);
+    if (!at || settled_[*at]) {
+        return;
+    }
+    if (std::find(settling_.begin(), settling_.end(), &state)
+        != settling_.end()) {
+        note("a cycle of states: each one's smallest change waits on another's "
+             "step");
+        settled_[*at] = true;
+        return;
+    }
+    settling_.push_back(&state);
+    std::vector<std::optional<Bound>> cache(keys_.size());
+    const std::optional<Bound> closed =
+            of_pin(state, State::input, &state, cache);
+    settling_.pop_back();
+    state_bounds_[*at] = closed;
+    settled_[*at]      = true;
+}
+
+// The state's own term, and only it: the state itself, or its negation, which
+// is one of the forms the compiler recognises.
+bool Inference::is_cut_term(const Source &source, const State *cut) const {
+    if (cut == nullptr || source.node == nullptr) {
+        return false;
+    }
+    if (source.node == cut) {
+        return source.pin == State::output;
+    }
+    const auto *product = dynamic_cast<const Product *>(source.node);
+    if (product == nullptr) {
+        return false;
+    }
+    bool has_cut       = false;
+    bool has_minus_one = false;
+    for (int pin = Operation::input;
+         pin < static_cast<int>(product->pins.size()); ++pin) {
+        const std::optional<Source> &held =
+                product->pins[static_cast<std::size_t>(pin)];
+        if (!held || held->node == nullptr) {
+            return false;
+        }
+        if (held->node == cut && held->pin == State::output) {
+            has_cut = true;
+            continue;
+        }
+        const auto *constant = dynamic_cast<const Constant *>(held->node);
+        if (constant != nullptr && constant->value == -1.0f) {
+            has_minus_one = true;
+            continue;
+        }
+        return false;
+    }
+    return has_cut && has_minus_one;
+}
+
+std::optional<Bound>
+Inference::of_pin(const Node &node, int pin, const State *cut,
+                  std::vector<std::optional<Bound>> &cache) {
     const std::optional<std::size_t> at = index_of(node, pin);
     if (!at) {
         return std::nullopt;
     }
-    if (bounds_[*at]) {
-        return bounds_[*at];
+    if (cache[*at]) {
+        return cache[*at];
     }
 
     // an integer's bound is a count, and its rules are its own
@@ -347,11 +419,14 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
         std::optional<Bound> counted;
         if (dynamic_cast<const State *>(&node) != nullptr) {
             if (pin == State::output) {
-                counted = states_known ? state_bounds_[*at] : std::nullopt;
+                if (&node != cut) {
+                    settle(static_cast<const State &>(node));
+                    counted = state_bounds_[*at];
+                }
             } else if (const std::optional<Source> &held =
                                node.pins[static_cast<std::size_t>(pin)]) {
                 if (held->node != nullptr) {
-                    counted = of_pin(*held->node, held->pin, states_known);
+                    counted = of_pin(*held->node, held->pin, cut, cache);
                 }
             }
         } else if (const auto *parameter =
@@ -367,16 +442,19 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                 }
             }
         } else if (const auto *constant = dynamic_cast<const Constant *>(&node);
-                   constant != nullptr) {
+                   constant != nullptr && pin == Constant::output) {
             counted = constant->stated;
-        } else if (dynamic_cast<const Comparator *>(&node) != nullptr) {
+        } else if (dynamic_cast<const Comparator *>(&node) != nullptr
+                   && pin == Operation::output) {
             counted      = Bound{};
             counted->max = 1; // the two values of a bit
-        } else if (dynamic_cast<const Multiplexer *>(&node) != nullptr) {
+        } else if (dynamic_cast<const Multiplexer *>(&node) != nullptr
+                   && pin == Operation::output) {
             // its values are members of one set, so its max is theirs
             std::optional<int> one_max;
             bool mixed          = false;
             bool any            = false;
+            bool unknown_source = false;
             const int pin_count = static_cast<int>(node.pins.size());
             for (int source = Multiplexer::source; source < pin_count;
                  ++source) {
@@ -385,8 +463,9 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                 if (!held || held->node == nullptr) {
                     continue;
                 }
-                const auto taken = of_pin(*held->node, held->pin, states_known);
+                const auto taken = of_pin(*held->node, held->pin, cut, cache);
                 if (!taken) {
+                    unknown_source = true;
                     continue;
                 }
                 const std::optional<DataType> value_type =
@@ -404,17 +483,17 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                 note("a multiplexer's values are one set: their max must agree "
                      "and their data types must be one");
             }
-            if (any && !mixed) {
+            if (any && !mixed && !unknown_source) {
                 counted      = Bound{};
                 counted->max = *one_max;
             }
         } else if (const std::optional<Source> &held =
                            node.pins[static_cast<std::size_t>(pin)]) {
             if (held->node != nullptr) {
-                counted = of_pin(*held->node, held->pin, states_known);
+                counted = of_pin(*held->node, held->pin, cut, cache);
             }
         }
-        bounds_[*at] = counted;
+        cache[*at] = counted;
         return counted;
     }
 
@@ -422,12 +501,15 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
 
     if (dynamic_cast<const State *>(&node) != nullptr) {
         if (pin == State::output) {
-            result = states_known ? state_bounds_[*at] : std::nullopt;
+            if (&node != cut) {
+                settle(static_cast<const State &>(node));
+                result = state_bounds_[*at];
+            }
         } else {
             const std::optional<Source> &held =
                     node.pins[static_cast<std::size_t>(pin)];
             if (held && held->node != nullptr) {
-                result = of_pin(*held->node, held->pin, states_known);
+                result = of_pin(*held->node, held->pin, cut, cache);
             }
         }
     } else if (const auto *parameter = dynamic_cast<const Parameter *>(&node)) {
@@ -466,9 +548,16 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                 const int operand_pin = first + at_operand;
                 const std::optional<Source> &held =
                         node.pins[static_cast<std::size_t>(operand_pin)];
+                // the state being closed is the one value a change does not
+                // read: it is what the change is added to, and its own term is
+                // left out of its smallest change
+                if (dynamic_cast<const Sum *>(&node) != nullptr && held
+                    && is_cut_term(*held, cut)) {
+                    continue;
+                }
                 std::optional<Bound> bound;
                 if (held && held->node != nullptr) {
-                    bound = of_pin(*held->node, held->pin, states_known);
+                    bound = of_pin(*held->node, held->pin, cut, cache);
                 }
                 const auto *constant =
                         held && held->node != nullptr
@@ -497,9 +586,9 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                 bit.is_signed = false;
                 result        = bit;
             } else if (sum_like) {
-                // an unknown operand is dropped: the bound is what the known
-                // ones give
-                if (!known.empty()) {
+                // a computation is not approximated by the operands it happens
+                // to know: an unknown operand leaves the bound unknown
+                if (!known.empty() && unknown == 0) {
                     Bound bound;
                     const bool is_sum =
                             dynamic_cast<const Sum *>(&node) != nullptr;
@@ -526,6 +615,9 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                             const std::optional<Source> &held =
                                     node.pins[static_cast<std::size_t>(
                                             first + at_operand)];
+                            if (held && is_cut_term(*held, cut)) {
+                                continue;
+                            }
                             const auto *negation =
                                     held && held->node != nullptr
                                             ? dynamic_cast<const Product *>(
@@ -556,7 +648,7 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                                 if (inner && inner->node != nullptr) {
                                     const auto bound =
                                             of_pin(*inner->node, inner->pin,
-                                                   states_known);
+                                                   cut, cache);
                                     other_unsigned = bound && !bound->is_signed;
                                 }
                             }
@@ -658,28 +750,28 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
             const std::optional<Source> &held =
                     node.pins[static_cast<std::size_t>(pin)];
             if (held && held->node != nullptr) {
-                result = of_pin(*held->node, held->pin, states_known);
+                result = of_pin(*held->node, held->pin, cut, cache);
             }
         }
     } else {
         const std::optional<Source> &held =
                 node.pins[static_cast<std::size_t>(pin)];
         if (held && held->node != nullptr) {
-            result = of_pin(*held->node, held->pin, states_known);
+            result = of_pin(*held->node, held->pin, cut, cache);
         }
     }
 
-    bounds_[*at] = result;
+    cache[*at] = result;
     return result;
 }
 
-void Inference::carry(const Node &node, int pin, bool states_known) {
+void Inference::carry(const Node &node, int pin) {
     const std::optional<std::size_t> at = index_of(node, pin);
     if (!at) {
         return;
     }
     if (!bounds_[*at]) {
-        bounds_[*at] = of_pin(node, pin, states_known);
+        bounds_[*at] = of_pin(node, pin, nullptr, bounds_);
     }
 }
 
