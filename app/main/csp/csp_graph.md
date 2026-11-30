@@ -23,27 +23,26 @@ The instrument's requirements are written down here, as they are meant.
 ## A program written as a graph
 
 A diagram is a program written as a graph rather than as steps. Every value has
-one definition, the leaves are the firmware's parameters, the roots are the
-partials' parameters, and what stands between them is exact. A compiler sees an
-expression DAG in single assignment form, whose backward walk is the listing it
-generates machine code from; the instrument sees each partial's parameter as a
-function of the last pass and of what the firmware provides.
+one definition, the leaves are the graph's sources, the roots are its sinks, and
+what stands between them is exact. A compiler sees an expression DAG in single
+assignment form, whose backward walk is the listing it generates machine code
+from; the instrument sees each sink as a function of the last pass and of what
+comes from outside the graph.
 
 ## Locations
 
 A diagram is made of **locations**, which hold a value, and **computations**,
 which compute one and store nothing. A location is one of two things:
 
-- a **parameter**, a value at the diagram's boundary. The firmware provides
-  parameters to the diagram through their sources, and the diagram provides
-  parameters to the partials through their sinks. An event the firmware reports
-  is a parameter too: the gate is one, and so is the velocity a note was struck
-  with.
+- a **parameter**, a value at the diagram's boundary. The graph is given
+  parameters through its sources and gives parameters through its sinks. An
+  event outside the graph reports is a parameter too: the gate is one, and so is
+  the velocity a note was struck with.
 - a **state**, which is z⁻¹: the pass writes it and the next pass reads it, so
   what it gives is last pass's value. Nothing else writes it, and its value is
-  **live** into the next pass, which is what makes it a state. The firmware
-  reaches the diagram through its parameters and nowhere else, so no part of the
-  program's state is written behind the program's back.
+  **live** into the next pass, which is what makes it a state. Nothing outside
+  the graph reaches the program's state except through its parameters, so no part
+  of the state is written behind the program's back.
 
 ## What a parameter states
 
@@ -73,9 +72,7 @@ magnitude of 1, and 1 is a value a bound of 1 admits. A Q4.14 word, whose
 largest value is 8 less one step, therefore has a magnitude of `8 - 2^-14` and
 not 8.
 
-The step is not the diagram's to work out. It comes from above, from the synth
-engine and the rest of the firmware, which may do non-linear mappings and
-therefore has to calculate it. The diagram is told.
+
 
 A sink parameter is the hardware's: its magnitude and its step are the sink
 word's format, which the platform describes (#679). The diagram states no
@@ -105,12 +102,12 @@ word is the compiler's, as a C compiler settles what an `int` is.
 A diagram is understood by walking it, and the walk goes both ways.
 
 **Forward**, from a parameter and from a state's value, gathering what each
-value **can be**: a parameter's bound is what the firmware states, and a state's
+value **can be**: a parameter's bound is what its source states, and a state's
 is closed on its own source. The forward walk gives the bound.
 
-**Backward**, from a partial's sink, and this is the direction the program comes
-from. Mirror the diagram, so that the partials sit on the left: the list of
-partial parameters is then the program listing, and the wires that end in them
+**Backward**, from a sink, and this is the direction the program comes
+from. Mirror the diagram, so that the sinks sit on the left: the list of
+sinks is then the program listing, and the wires that end in them
 are the assignments. Each parameter's assignment is one expression, built from
 the wires that feed it.
 
@@ -125,11 +122,11 @@ an assignment further down the list.
 The walk also finds what a sink does not depend on, which is dead and gets no
 row.
 
-**The boundaries state their bounds.** A partial's parameter states what its
-output format requires, the way a parameter's source states the precision of an
-input: the interface says how precise a value is where it enters or leaves the
-graph, and the graph works in between. A sink's bound is therefore a fact about
-the instrument's interface, not something inherited from what feeds it.
+**The boundaries state their bounds.** A sink states what its output requires,
+the way a source states the precision of an input: the interface says how precise
+a value is where it enters or leaves the graph, and the graph works in between. A
+sink's bound is therefore a fact about the interface, not something inherited
+from what feeds it.
 
 That requirement travels inward with the walk, and where a value's derived bound
 is finer than the requirement that can reach it, the finer bits may be dropped.
@@ -142,9 +139,9 @@ takes the state's own increment with it: a level stepping one code per pass at
 So a state keeps the bits its arithmetic needs, and everything between a value
 and its sink that holds nothing may be narrowed.
 
-Where a bound arrives at a partial's parameter and does not fit the requirement,
-the compiler reports it rather than cutting it down to size: the hardware at the
-partials is the physical limit of the instrument.
+Where a bound arrives at a sink and does not fit the requirement,
+the compiler reports it rather than cutting it down to size: the sinks are the
+limit of what the instrument can output.
 
 **The walk establishes bounds, never values.** The model has no evaluator:
 nothing in it computes a node's value at a pass. What it computes is a bound, a
@@ -190,7 +187,8 @@ A computation has one data type, with one exception and one distinction:
   except that a minimum of two unsigned values keeps the smaller, since it can
   only be less than either of them;
 - an **absolute value** is unsigned, and its magnitude is the operand's;
-- a **comparator** gives one bit, a magnitude of 1 at a step of 1, unsigned.
+- a **comparator** gives two values, and since every integer's step is one,
+  nothing further is said about its bound.
 - a **state** takes the bound of its source with the state's own output treated
   as unknown, and keeps it. That is what closes a loop instead of widening it.
 
@@ -198,10 +196,7 @@ An integer's bound is a count, and its own rules carry it: a multiplexer's value
 are those of its sources together, so their counts add; a comparator's count is
 2; a constant's is 1; a state's is its source's.
 
-A count that comes from a union is an upper bound, since the model sees sizes and
-not values. Three tables that hold stage numbers two at a time count as six where
-the numbers themselves are three. The compiler, which can see the values, may
-tighten the count; the model may not guess.
+
 
 Signedness propagates with the bound: a sum or a product is signed if any
 operand is; a multiplexer is unsigned only if all its sources are; minimum and
@@ -230,7 +225,7 @@ A constant that is none of the three states its own bound.
 
 An **integer** is a finite set of values, known when the diagram is built: a
 bool, an enumeration or an index. 32 voices, 16 channels, three stages of an
-envelope. The set is the parameter's to state, where the firmware provides the
+envelope. The set is the parameter's to state, where outside the graph provides the
 value, and otherwise it is counted from what the value selects and from what
 selects it.
 
@@ -245,23 +240,11 @@ does not select: an integer selects.
 
 ## A state's bound, and the one assumption
 
-The rule that closes a loop is an assumption about how diagrams are written: no
-loop in the CSP runs away. The fanciest loop the instrument has is the ADSR,
-which always converges on one of its targets; there is no filter of the kind
-whose output wanders by itself. A loop whose state enters through a gain closes
-into no bound, and that is a shape to avoid rather than to calculate.
-
-## Worked: the envelope
-
-The aim at 1.3, the sustain and the zero arrive as parameters, and the multiplexer
-over them takes a magnitude of 1.3. The rates are other parameters. The
-multiplier gives rate times distance, with the steps multiplied, and the sum
-takes the multiplier's bound while the level's own output is unknown, so the
-level's bound is rate times 1.3 and the loop closes on it. A sign bit spent, and
-it terminates.
-
-The stage is a state of three values whose bound comes from its own table, and
-the gate that drives it is a firmware parameter of one bit.
+The rule that closes a loop is an assumption about how diagrams are written:
+**no loop runs away.** A state that is fed a scaled version of itself converges
+on a bound, and the walk closes it there. A state that enters through a product
+with another value closes into nothing, and that is a shape to avoid rather than
+one to calculate.
 
 ## How it is written
 
@@ -284,8 +267,8 @@ The raw form comes first, and every diagram can be written in it.
 
 ## Arrays
 
-- The diagram has arrays of nodes, for the big sets: the channels, the voices, the
-  partials. An array is one node with a size. A small set is individual nodes: a
+- The diagram has arrays of nodes, for the big sets: the channels, the voices,
+  the sinks. An array is one node with a size. A small set is individual nodes: a
   channel's LFO 1 and LFO 2.
 - An array is wired as a whole, with one statement for each pin. A sink may be
   the same for every element, each wired to the same source. Or it may differ,
@@ -325,9 +308,3 @@ rate in hertz becomes a step, and how the step wraps, is known to the compiler
 three ways: from the requirement at the engine's end, from the bound of the
 location the step goes into, and from the platform it is described. So the diagram
 adds a rate to a phase and says nothing more.
-
-## The instrument's requirements
-
-- an LFO's rate of 0.1 to 20 Hz, anywhere in the synth;
-- a pitch resolution of 1.5 cents, which is 1024 pitches to the octave at 1.17
-  cents each.
