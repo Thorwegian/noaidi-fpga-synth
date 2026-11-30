@@ -29,6 +29,8 @@ void check(bool ok, const std::string &what) {
 }
 
 constexpr float step = 1.0f / 16384.0f; // Q4.14's smallest increment
+constexpr float rate_step =
+        1.0f / 1048576.0f; // 2^-20: an attack of ten seconds
 
 Bound real_bound(float magnitude, float increment, bool is_signed) {
     Bound bound;
@@ -80,10 +82,11 @@ struct EnvelopeKnobs : Parameter {
                   {DataType::real, real_bound(1.3f, step, false)},
                   {DataType::real, real_bound(1.3f, step, false)},
                   {DataType::real, real_bound(1.3f, step, false)},
-                  // a rate is the share of the distance a pass covers
-                  {DataType::real, real_bound(1.0f, step, false)},
-                  {DataType::real, real_bound(1.0f, step, false)},
-                  {DataType::real, real_bound(1.0f, step, false)},
+                  // a rate is the share of the distance a pass covers, and its
+                  // step is what makes a ten second attack reachable
+                  {DataType::real, real_bound(1.0f, rate_step, false)},
+                  {DataType::real, real_bound(1.0f, rate_step, false)},
+                  {DataType::real, real_bound(1.0f, rate_step, false)},
           }) {}
 };
 
@@ -210,10 +213,10 @@ void test_the_level_closes_on_its_source() {
     if (bound) {
         std::printf("level %s\n", to_text(*bound, DataType::real).c_str());
     }
-    check(is(bound, 1.3f, step * step, false),
+    check(is(bound, 1.3f, rate_step * step, false),
           "the level's bound is the aim, and its step is the rates' multiplied");
-    check(bits(*bound, DataType::real) == 1 + 28,
-          "and that takes 29 bits: one magnitude and 28 of fraction");
+    check(bits(*bound, DataType::real) == 1 + 34,
+          "and that takes 35 bits: one magnitude and 34 of fraction");
 }
 
 void test_the_stage_is_the_set_it_selects() {
