@@ -104,17 +104,17 @@ word is the compiler's, as a C compiler settles what an `int` is.
 A diagram is understood by walking it, and the walk goes both ways.
 
 **Forward**, from a parameter and from a state's value, gathering what each
-value **can be**: a parameter's bound is what its source states, and a state's
-is closed on its own source. The forward walk gives the bound.
+value **can be**: a parameter's bound is the one the parameter states, and a
+state's is closed on its own source. The forward walk gives the bound.
 
 **Backward**, from a sink, and this is the direction the program comes
 from. Mirror the diagram, so that the sinks sit on the left: the list of
 sinks is then the program listing, and the wires that end in them
-are the assignments. Each parameter's assignment is one expression, built from
-the wires that feed it.
+are the assignments. Each sink's assignment is one expression, built from the
+wires that feed it.
 
-A part of the diagram that two parameters both need is computed once and the
-listing contains it once, which is what the walk's memory gives. The walk gives the
+A part of the diagram that two sinks both need is computed once and the listing
+contains it once, which is what the walk's memory gives. The walk gives the
 listing its order, since a value is computed after everything it depends on.
 
 A state is cut in two by the walk, as a register cuts a loop: its output exists
@@ -287,8 +287,8 @@ The raw form comes first, and every diagram can be written in it.
 
 ## The ideal evaluation
 
-- The diagram is evaluated on the host, where double precision costs nothing
-  because the chip never sees it, and it is exact everywhere except at locations.
+- The diagram is evaluated on the host, at the precision the host works in, which
+  the chip never sees, and it is exact everywhere except at locations.
 - It reports each location's peak over a performance beside its bound. A peak
   outside the bound is a fault; a bound far wider than the peak is resolution
   given away.
@@ -301,7 +301,11 @@ The raw form comes first, and every diagram can be written in it.
 - two pins joined that do not have the same data type,
 - a value that depends on itself with no state in between,
 - a fat wire onto an array of another size,
-- a pin left without a source.
+- a pin left without a source,
+- a boundary parameter stated without a bound,
+- a stated bound that admits one value and no more,
+- a multiplexer whose values disagree in max, or mix reals and integers,
+- a real whose step is one or more.
 
 ## What is not the diagram's
 
