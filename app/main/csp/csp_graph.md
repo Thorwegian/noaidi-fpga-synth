@@ -117,9 +117,28 @@ when the walk starts, so reading it is reading a register, and its input becomes
 an assignment further down the list.
 
 The walk also finds what a sink does not depend on, which is dead and gets no
-row. Where a bound arrives at a partial's parameter and does not fit it, the
-compiler reports it: the hardware at the partials is the physical limit of the
-instrument, and the bound is checked there, not cut down to size.
+row.
+
+**The boundaries state their bounds.** A partial's parameter states what its
+output format requires, the way a parameter's source states the precision of an
+input: the interface says how precise a value is where it enters or leaves the
+graph, and the graph works in between. A sink's bound is therefore a fact about
+the instrument's interface, not something inherited from what feeds it.
+
+That requirement travels inward with the walk, and where a value's derived bound
+is finer than the requirement that can reach it, the finer bits may be dropped.
+It is the implicit cast of a value assigned to a coarser output, and it is the one
+place precision is safe to lose.
+
+The drop is legal only across a **stateless** path. A strip that crosses a state
+takes the state's own increment with it: a level stepping one code per pass at
+2^-28 does not lose accuracy when its step becomes 2^-14, it loses the envelope.
+So a state keeps the bits its arithmetic needs, and everything between a value
+and its sink that holds nothing may be narrowed.
+
+Where a bound arrives at a partial's parameter and does not fit the requirement,
+the compiler reports it rather than cutting it down to size: the hardware at the
+partials is the physical limit of the instrument.
 
 **The walk establishes bounds, never values.** The model has no evaluator:
 nothing in it computes a node's value at a pass. What it computes is a bound, a
