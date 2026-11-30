@@ -180,7 +180,9 @@ A computation has one data type, with one exception and one distinction:
 - a **multiplexer** takes the largest magnitude and the smallest step of what it
   chooses between, and is unsigned only if every source is;
 - a **multiplier** takes the magnitudes multiplied and the steps multiplied,
-  which is what makes a product of two values at 2^-14 need 28 fraction bits;
+  which is what makes a product of two values at 2^-14 need 28 fraction bits,
+  and it is signed if any of its operands is signed, since one signed factor
+  lets the product change sign;
 - a **sum** takes the magnitudes added and the finer step. A mixing bus of
   sixteen channels of magnitude 8 claiming 128 is correct: a console is built to
   take it;
