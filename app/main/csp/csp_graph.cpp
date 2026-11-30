@@ -324,17 +324,22 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                 counted =
                         parameter->stated[static_cast<std::size_t>(pin)].bound;
             }
-        } else if (dynamic_cast<const Constant *>(&node) != nullptr) {
-            counted        = Bound{};
-            counted->count = 1;
+        } else if (const auto *constant = dynamic_cast<const Constant *>(&node);
+                   constant != nullptr) {
+            counted         = Bound{};
+            counted->count  = 1;
+            counted->listed = {static_cast<int>(constant->value)};
         } else if (dynamic_cast<const Comparator *>(&node) != nullptr) {
-            counted        = Bound{};
-            counted->count = 2; // a bit: 0 or 1
+            counted         = Bound{};
+            counted->count  = 2; // a bit: 0 or 1
+            counted->listed = {0, 1};
         } else if (dynamic_cast<const Selector *>(&node) != nullptr) {
             // a selector picks one of its sources, so its values are theirs
-            // together, and counts add
-            int values          = 0;
-            bool any            = false;
+            // together: values union exactly, counts only add up
+            int values      = 0;
+            bool any        = false;
+            bool all_listed = true;
+            std::vector<int> together;
             const int pin_count = static_cast<int>(node.pins.size());
             for (int source = Selector::source; source < pin_count; ++source) {
                 const std::optional<Source> &held =
@@ -345,12 +350,23 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                 if (const auto taken =
                             of_pin(*held->node, held->pin, states_known)) {
                     values += taken->count;
-                    any = true;
+                    any        = true;
+                    all_listed = all_listed && !taken->listed.empty();
+                    for (const int value : taken->listed) {
+                        if (std::find(together.begin(), together.end(), value)
+                            == together.end()) {
+                            together.push_back(value);
+                        }
+                    }
                 }
             }
             if (any) {
-                counted        = Bound{};
-                counted->count = values;
+                counted = Bound{};
+                counted->count =
+                        all_listed ? static_cast<int>(together.size()) : values;
+                if (all_listed) {
+                    counted->listed = together;
+                }
             }
         } else if (const std::optional<Source> &held =
                            node.pins[static_cast<std::size_t>(pin)]) {

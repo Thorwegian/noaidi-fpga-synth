@@ -30,6 +30,20 @@ void check(bool ok, const std::string &what) {
 
 constexpr float step = 1.0f / 16384.0f; // Q4.14's smallest increment
 
+Bound real_bound(float magnitude, float increment, bool is_signed) {
+    Bound bound;
+    bound.magnitude = magnitude;
+    bound.step      = increment;
+    bound.is_signed = is_signed;
+    return bound;
+}
+
+Bound integer_values(int values) {
+    Bound bound;
+    bound.count = values;
+    return bound;
+}
+
 bool close(float a, float b, float tolerance) {
     return std::abs(a - b) <= tolerance;
 }
@@ -60,16 +74,17 @@ struct EnvelopeKnobs : Parameter {
     EnvelopeKnobs() : Parameter(count) {
         // the key: down is 1 and up is 0, a value of two
         // an integer's bound is how many values its set holds: down and up
-        stated[gate] = {DataType::integer, {0.0f, 0.0f, false, 2}};
+        stated[gate] = {DataType::integer, integer_values(2)};
         // an attack aims past full scale: that is what makes the comparator
         // see the level reach it
-        stated[target_attack]  = {DataType::real, {1.3f, step, false}};
-        stated[target_decay]   = {DataType::real, {1.0f, step, false}};
-        stated[target_release] = {DataType::real, {0.0f, step, false}};
+        stated[target_attack] = {DataType::real, real_bound(1.3f, step, false)};
+        stated[target_decay]  = {DataType::real, real_bound(1.0f, step, false)};
+        stated[target_release] = {DataType::real,
+                                  real_bound(0.0f, step, false)};
         // a rate is the share of the distance a pass covers
-        stated[rate_attack]  = {DataType::real, {1.0f, step, false}};
-        stated[rate_decay]   = {DataType::real, {1.0f, step, false}};
-        stated[rate_release] = {DataType::real, {1.0f, step, false}};
+        stated[rate_attack]  = {DataType::real, real_bound(1.0f, step, false)};
+        stated[rate_decay]   = {DataType::real, real_bound(1.0f, step, false)};
+        stated[rate_release] = {DataType::real, real_bound(1.0f, step, false)};
     }
 };
 
@@ -80,7 +95,7 @@ struct GainSink : Parameter {
     GainSink() : Parameter(count) {
         // Q4.14: a step of 2^-14, and a magnitude of 8 less one step, which is
         // the largest value the word holds
-        stated[gain] = {DataType::real, {8.0f - step, step, true}};
+        stated[gain] = {DataType::real, real_bound(8.0f - step, step, true)};
     }
 };
 
@@ -93,9 +108,9 @@ struct Envelope {
 
     Constant one{1.0f};        // recognised: a comparison's scale
     Constant minus_one{-1.0f}; // recognised: a negation
-    Constant attack_stage{DataType::integer, 0.0f, Bound{0.0f, 1.0f, false}};
-    Constant decay_stage{DataType::integer, 1.0f, Bound{1.0f, 1.0f, false}};
-    Constant release_stage{DataType::integer, 2.0f, Bound{2.0f, 1.0f, false}};
+    Constant attack_stage{DataType::integer, 0.0f};
+    Constant decay_stage{DataType::integer, 1.0f};
+    Constant release_stage{DataType::integer, 2.0f};
 
     Selector target{3};
     Selector rate{3};
@@ -203,11 +218,10 @@ void test_the_stage_is_the_set_it_selects() {
           "a stage is an integer, so its bound is a count");
     const std::optional<Bound> stage =
             inference.bound(envelope.stage, State::output);
-    check(stage && stage->count == 7,
-          "the stage's values are counted through its tables, and the count is "
-          "an upper bound: the tables repeat their numbers");
-    check(stage && bits(*stage, DataType::integer) == 3,
-          "so the stage takes three bits, where the exact set would take two");
+    check(stage && stage->count == 3,
+          "the stage holds the three values its tables can give it");
+    check(stage && bits(*stage, DataType::integer) == 2,
+          "and two bits hold them");
     const std::optional<Bound> reached =
             inference.bound(envelope.reached, Operation::output);
     check(reached && reached->count == 2
@@ -245,14 +259,14 @@ void test_the_gate_drives_the_stage() {
 }
 
 void test_the_words_bits() {
-    const Bound gain{8.0f - step, step, true};
+    const Bound gain = real_bound(8.0f - step, step, true);
     check(bits(gain, DataType::real) == 18,
           "Q4.14: a sign, three magnitude bits and fourteen of fraction");
     Bound unsigned_gain     = gain;
     unsigned_gain.is_signed = false;
     check(bits(unsigned_gain, DataType::real) == 17,
           "and unsigned, it is one bit shorter");
-    check(bits(Bound{1.3f, step * step, false}, DataType::real) == 29,
+    check(bits(real_bound(1.3f, step * step, false), DataType::real) == 29,
           "the level takes 29");
 
     Bound two_values;
@@ -276,8 +290,8 @@ struct TwoKnobs : Parameter {
 
     TwoKnobs(float magnitude_a, bool signed_a, float magnitude_b, bool signed_b)
         : Parameter(count) {
-        stated[a] = {DataType::real, {magnitude_a, step, signed_a}};
-        stated[b] = {DataType::real, {magnitude_b, step, signed_b}};
+        stated[a] = {DataType::real, real_bound(magnitude_a, step, signed_a)};
+        stated[b] = {DataType::real, real_bound(magnitude_b, step, signed_b)};
     }
 };
 

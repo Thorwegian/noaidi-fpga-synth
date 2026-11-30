@@ -45,6 +45,9 @@ struct Bound {
     float step      = 0.0f;
     bool is_signed  = true;
     int count       = 0;
+    // an integer's values, where they are known: a union of counts is only an
+    // upper bound, a union of values is exact
+    std::vector<int> listed;
 };
 
 // The bits a bound takes: a sign where it is signed, the magnitude's and the
