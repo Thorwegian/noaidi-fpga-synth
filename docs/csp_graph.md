@@ -1,0 +1,268 @@
+# The CSP graph
+
+Copyright © 2026 Thor H. Linløkken <thj@thj.no>
+License: CERN-OHL-S v2
+
+The diagram a control program is written as, in
+`app/main/csp/csp_graph.hpp`, and the model it stands for. The graph's author is
+the sound engine (`app/main/sound_engine.cpp`), which decides what graph is
+constructed: a person writes no graph by hand. How the CSP computes what the
+diagram means is the compiler's, and [csp2_isa.md](csp2_isa.md) is the
+instruction set it compiles to.
+
+The instrument's requirements are written down here, as they are meant.
+
+## A program written as a graph
+
+The graph is a program written as a graph rather than as steps. Every value has
+one definition, the leaves are the firmware's parameters, the roots are the
+partials' parameters, and what stands between them is exact. A compiler sees an
+expression DAG in single assignment form, whose backward walk is the listing it
+generates machine code from; the instrument sees its control law, each
+partial's parameter as a function of the last pass and of what the firmware
+holds.
+
+## Places
+
+A diagram is made of **places**, which hold a value, and **computations**, which
+hold nothing. A place is one of two things:
+
+- a **parameter**, a value at the graph's boundary. The firmware provides
+  parameters to the graph through their sources, and the graph provides
+  parameters to the partials through their sinks.
+- a **state**, a value the graph keeps between passes: what z⁻¹ is. The pass
+  writes it and the next pass reads it, and the engine may also write it at an
+  event.
+
+## What a parameter states
+
+A parameter states three things:
+
+- a **maximum magnitude**, how far from zero it can go;
+- a **smallest step**, the finest increment it needs;
+- **signed or unsigned**, since not every parameter is signed, and a value
+  known to be unsigned is cheaper.
+
+A magnitude is inclusive, and all of them are. The vector `(0, 1)` has a
+magnitude of 1, and 1 is a value a bound of 1 admits. A Q4.14 word, whose
+largest value is 8 less one step, therefore has a magnitude of `8 - 2^-14` and
+not 8.
+
+The step is not the graph's to work out. It comes from above, from the synth
+engine and the rest of the firmware, which may do non-linear mappings and
+therefore has to calculate it. The graph is told.
+
+A sink parameter is the hardware's: its magnitude and its step are the sink
+word's format, which the platform describes (#679). The graph carries no
+musical range of its own at a sink.
+
+## The bound, and the bits it takes
+
+A value takes as many codes as there are steps up to its magnitude and back
+down to zero, which is one more than the steps:
+
+    bits = (signed ? 1 : 0) + clog2(floor(magnitude / step) + 1)
+
+- the gain, `8 - 2^-14` at a step of 2^-14: 131072 codes, 17 bits, and the sign
+  makes 18, which is Q4.14;
+- a gate, 1 at a step of 1: 2 codes, one bit;
+- a stage of three values, 2 at a step of 1: 3 codes, two bits;
+- the envelope's level, 1.3 at 2^-28: 29 bits, unsigned.
+
+The bits are arithmetic on two numbers already in hand, and the count is done in
+integers, so it is exact at every power of two. How a value is laid out in a
+word is the compiler's, as a C compiler settles what an `int` is.
+
+## The walk
+
+The graph is understood by walking it, and the walk goes both ways.
+
+**Forward**, from a parameter and from a state's value, gathering what each
+value **can be**: a parameter's bound is what the firmware states, and a state's
+is closed on its own source. The forward walk gives the bound.
+
+**Backward**, from a partial's sink, and this is the direction the program comes
+from. Mirror the graph, so that the partials sit on the left: the list of
+partial parameters is then the program listing, and the wires that end in them
+are the assignments. Each parameter's assignment is one expression, built from
+the wires that feed it.
+
+A part of the graph that two parameters both need is computed once and the
+listing holds it once, which is what the walk's memory gives. The walk gives the
+listing its order, since a value is computed after everything it depends on.
+
+A state is cut in two by the walk, as a register cuts a loop: its output exists
+when the walk starts, so reading it is reading a register, and its input becomes
+an assignment further down the list.
+
+The walk also finds what a sink does not depend on, which is dead and gets no
+row. Where a bound arrives at a partial's parameter and does not fit it, the
+compiler reports it: the hardware at the partials is the physical limit of the
+instrument, and the bound is checked there, not cut down to size.
+
+**The walk establishes bounds, never values.** The model has no evaluator:
+nothing in it computes what a node holds at a pass. What it computes is a bound,
+a width and an order.
+
+## The computations
+
+Everything between places is a computation, and computations are exact: they
+hold nothing, they wrap nothing and they saturate nothing.
+
+- **sum** of any number of operands,
+- **product** of any number of operands,
+- **absolute value**,
+- **minimum**,
+- **maximum**,
+- **comparison**: two inputs of one data type, and one bit out, which of them is
+  higher,
+- **selector**: one of its sources, chosen by an integer.
+
+No computation changes a data type: a comparison gives an integer, a selector
+reads one, everything else computes on reals. A product with a constant does a
+scale.
+
+## How a bound is carried
+
+- a **selector** takes the largest magnitude and the smallest step of what it
+  chooses between, and is unsigned only if every source is;
+- a **multiplier** takes the magnitudes multiplied and the steps multiplied,
+  which is what makes a product of two values at 2^-14 need 28 fraction bits,
+  and why an envelope's level is a dword;
+- a **sum** takes the magnitudes added and the finer step. A mixing bus of
+  sixteen channels of magnitude 8 claiming 128 is correct: a console is built to
+  take it;
+- a **minimum or a maximum** takes the finer step and the larger magnitude,
+  except that a minimum of two unsigned values keeps the smaller, since it can
+  only be less than either of them;
+- an **absolute value** is unsigned, and its magnitude is the operand's;
+- a **comparator** gives one bit, whatever its operands' bounds are;
+- a **state** takes the bound of its source with the state's own output treated
+  as unknown, and keeps it. That is what closes a loop instead of widening it.
+
+Signedness propagates with the bound: a sum or a product is signed if any
+operand is; a selector is unsigned only if all its sources are; minimum and
+maximum are unsigned only when both are.
+
+An unknown operand is dropped where dropping is sound: at a sum, a selector, a
+minimum or a maximum, the bound is what the known operands give. At a product it
+is not, since a product without one of its factors has no bound at all.
+
+## The recognised constants
+
+0, 1 and -1 are forms the compiler recognises rather than products it computes:
+an annihilation, an identity and a negation. A constant needs no bound for
+them, and a product of a value and one of them is not a product at all:
+
+- a product by 0 is zero even where the other factor has no bound, which is the
+  only place an unknown factor is no obstacle;
+- a product by 1 is the other factor, bound and all;
+- a product by -1 is the other factor with its sign flipped, at the same
+  magnitude and step;
+- a sum with 0 is the other operand.
+
+A constant that is none of the three states its own bound.
+
+## Data types
+
+An **integer** is a finite set of values, known when the graph is built: a bool,
+an enumeration or an index. 32 voices, 16 channels, three stages of an envelope.
+The set is what the integer selects, so an integer's bound is never stated.
+
+Integers are for state machines and counters, not for arithmetic. An integer is
+compared, chosen between and stored. A state machine advances by a table: the
+next stage is a selector whose index is the stage and whose sources are what
+follows each one.
+
+A **real** is a number with a fractional part, as the instrument means it:
+hertz, octaves, cents, a level, a phase. A phase is a real that wraps, and it
+does not select: an integer selects.
+
+## A state's bound, and the one assumption
+
+The rule that closes a loop is an assumption about how diagrams are written: no
+loop in the CSP runs away. The fanciest loop the instrument has is the ADSR,
+which always converges on one of its targets; there is no filter of the kind
+whose output wanders by itself. A loop whose state enters through a gain closes
+into no bound, and that is a shape to avoid rather than to calculate.
+
+## Worked: the envelope
+
+The aim at 1.3, the sustain and the zero arrive as parameters, and the selector
+over them takes a magnitude of 1.3. The rates are other parameters. The
+multiplier gives rate times distance, with the steps multiplied, and the sum
+takes the multiplier's bound while the level's own output is unknown, so the
+level's bound is rate times 1.3 and the loop closes on it. A sign bit spent, and
+it terminates.
+
+The stage is a state of three values whose bound comes from its own table, and
+the gate that drives it is a firmware parameter of one bit.
+
+## How it is written
+
+The raw form comes first, and every graph can be written in it.
+
+- A type is a struct with one enumeration of its pins, its instances as members,
+  and its connections as assignments: this pin holds that node's pin.
+- A sink holds a source, and a source is a node and one of its pins. A node
+  holds nothing about where it sits: no parent, no children. A constant is a
+  node with no operands.
+- Every node is a C++ type derived from the base type, as the nodes of a DOM
+  are. The graph and its compiler ask a node what it is with RTTI, as Java code
+  would with `instanceof`.
+- A type's pins are one enumeration, sinks and sources together, ending in
+  `count`.
+- A module is wiring. Each of its pins holds a source: a sink pin the one
+  connected to it from outside, a source pin the one inside that gives it.
+- Nothing is hidden, and nothing needs a label. A label is optional, for what a
+  person will want to find by name.
+
+## Arrays
+
+- The graph has arrays of nodes, for the big sets: the channels, the voices, the
+  partials. An array is one node with a size. A small set is individual nodes: a
+  channel's LFO 1 and LFO 2.
+- An array is wired as a whole, with one statement for each pin. A sink may hold
+  still, every element holding the same source. Or it may move, each element
+  holding its own, and between two arrays that is a fat wire, element for
+  element.
+- A pin that takes a fat wire either takes it element for element, or selects:
+  it holds one element, the one an integer picks.
+- An array is the candidate for a vector loop, the chip's loop over elements.
+  Whether it becomes one is the compiler's.
+
+## The ideal evaluation
+
+- The diagram is evaluated on the host, where double precision costs nothing
+  because the chip never sees it, and it is exact everywhere except at places.
+- It reports each place's peak over a performance beside its bound. A peak
+  outside the bound is a fault; a bound far wider than the peak is resolution
+  given away.
+- It is what settles a claim: the sums and products of the walk assert a bound
+  without ever holding a value, and only running the diagram shows whether the
+  bound holds.
+
+## What the graph refuses
+
+- two pins joined that do not carry the same data type,
+- a value that depends on itself with no place in between,
+- a fat wire onto an array of another size,
+- a pin left without a source.
+
+## What is not the graph's
+
+Formats, the scale of a value, the width of a place, the pass rate, rows,
+cycles, the order of the program, which instances run as a vector loop, and the
+rearranging.
+
+A phase's increment is the case that shows why none of it needs stating. How a
+rate in hertz becomes a step, and how the step wraps, is known to the compiler
+three ways: from the requirement at the engine's end, from the bound of the
+place the step goes into, and from the platform it is described. So the diagram
+adds a rate to a phase and says nothing more.
+
+## The instrument's requirements
+
+- an LFO's rate of 0.1 to 20 Hz, anywhere in the synth;
+- a pitch resolution of 1.5 cents, which is 1024 pitches to the octave at 1.17
+  cents each.
