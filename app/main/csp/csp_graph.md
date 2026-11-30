@@ -47,7 +47,13 @@ which compute one and store nothing. A location is one of two things:
 
 ## What a parameter states
 
-A parameter states three things:
+**Every parameter states its bound, and a diagram that leaves one out is not a
+diagram.** It is not a check the compiler makes, it is what a parameter is: the
+value enters or leaves the graph here, and how much of it there is, is the one
+thing the graph cannot work out for itself. So the type carries the bound rather
+than offering it, and a parameter without one cannot be built.
+
+A parameter of a real states three things:
 
 - a **maximum magnitude**, how far from zero it can go;
 - a **smallest step**, the finest increment it needs;
