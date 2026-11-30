@@ -376,7 +376,7 @@ void show_the_listing() {
     inference.of(envelope.sink);
 
     std::printf(
-            "\nthe bounds the walk gives, an exclusive top and the sign:\n\n");
+            "\nthe bounds the walk gives, an inclusive top and the sign:\n\n");
     std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
                 "bits");
     show("gate, the key", inference, envelope.knobs, EnvelopeKnobs::gate);
