@@ -27,9 +27,9 @@ float finer(float a, float b) {
 
 int bits(const Bound &bound, DataType type) {
     if (type == DataType::integer) {
-        // an integer's bound is how many values its set holds
+        // an integer's bound is its highest value, so its codes are one more
         int need = 0;
-        for (int values = bound.count; values > 1; values = (values + 1) / 2) {
+        for (int codes = bound.max + 1; codes > 1; codes = (codes + 1) / 2) {
             ++need;
         }
         return need;
@@ -70,7 +70,7 @@ std::string step_text(float step) {
 std::string to_text(const Bound &bound, DataType type) {
     char text[160];
     if (type == DataType::integer) {
-        std::snprintf(text, sizeof text, "{%d values}", bound.count);
+        std::snprintf(text, sizeof text, "{max %d}", bound.max);
     } else {
         std::snprintf(text, sizeof text, "{magnitude %.4f, step %s, %s}",
                       static_cast<double>(bound.magnitude),
@@ -346,20 +346,15 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
             }
         } else if (const auto *constant = dynamic_cast<const Constant *>(&node);
                    constant != nullptr) {
-            counted         = Bound{};
-            counted->count  = 1;
-            counted->listed = {static_cast<int>(constant->value)};
+            counted = constant->stated;
         } else if (dynamic_cast<const Comparator *>(&node) != nullptr) {
-            counted         = Bound{};
-            counted->count  = 2; // a bit: 0 or 1
-            counted->listed = {0, 1};
+            counted      = Bound{};
+            counted->max = 1; // the two values of a bit
         } else if (dynamic_cast<const Multiplexer *>(&node) != nullptr) {
-            // a multiplexer picks one of its sources, so its values are theirs
-            // together: values union exactly, counts only add up
-            int values      = 0;
-            bool any        = false;
-            bool all_listed = true;
-            std::vector<int> together;
+            // its values are members of one set, so its max is theirs
+            std::optional<int> one_max;
+            bool mixed          = false;
+            bool any            = false;
             const int pin_count = static_cast<int>(node.pins.size());
             for (int source = Multiplexer::source; source < pin_count;
                  ++source) {
@@ -368,26 +363,24 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                 if (!held || held->node == nullptr) {
                     continue;
                 }
-                if (const auto taken =
-                            of_pin(*held->node, held->pin, states_known)) {
-                    values += taken->count;
-                    any        = true;
-                    all_listed = all_listed && !taken->listed.empty();
-                    for (const int value : taken->listed) {
-                        if (std::find(together.begin(), together.end(), value)
-                            == together.end()) {
-                            together.push_back(value);
-                        }
-                    }
+                const auto taken = of_pin(*held->node, held->pin, states_known);
+                if (!taken) {
+                    continue;
                 }
+                const std::optional<DataType> value_type =
+                        type(*held->node, held->pin);
+                if (value_type && *value_type != DataType::integer) {
+                    mixed = true;
+                }
+                if (one_max && taken->max != *one_max) {
+                    mixed = true;
+                }
+                one_max = taken->max;
+                any     = true;
             }
-            if (any) {
-                counted = Bound{};
-                counted->count =
-                        all_listed ? static_cast<int>(together.size()) : values;
-                if (all_listed) {
-                    counted->listed = together;
-                }
+            if (any && !mixed) {
+                counted      = Bound{};
+                counted->max = *one_max;
             }
         } else if (const std::optional<Source> &held =
                            node.pins[static_cast<std::size_t>(pin)]) {

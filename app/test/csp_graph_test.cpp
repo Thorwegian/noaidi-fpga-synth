@@ -38,9 +38,9 @@ Bound real_bound(float magnitude, float increment, bool is_signed) {
     return bound;
 }
 
-Bound integer_values(int values) {
+Bound integer_max(int top) {
     Bound bound;
-    bound.count = values;
+    bound.max = top;
     return bound;
 }
 
@@ -74,7 +74,7 @@ struct EnvelopeKnobs : Parameter {
     EnvelopeKnobs() : Parameter(count) {
         // the key: down is 1 and up is 0, a value of two
         // an integer's bound is how many values its set holds: down and up
-        stated[gate] = {DataType::integer, integer_values(2)};
+        stated[gate] = {DataType::integer, integer_max(1)};
         // an attack aims past full scale: that is what makes the comparator
         // see the level reach it
         stated[target_attack] = {DataType::real, real_bound(1.3f, step, false)};
@@ -108,9 +108,9 @@ struct Envelope {
 
     Constant one{1.0f};        // recognised: a comparison's scale
     Constant minus_one{-1.0f}; // recognised: a negation
-    Constant attack_stage{DataType::integer, 0.0f};
-    Constant decay_stage{DataType::integer, 1.0f};
-    Constant release_stage{DataType::integer, 2.0f};
+    Constant attack_stage{DataType::integer, 0.0f, integer_max(2)};
+    Constant decay_stage{DataType::integer, 1.0f, integer_max(2)};
+    Constant release_stage{DataType::integer, 2.0f, integer_max(2)};
 
     Multiplexer target{3};
     Multiplexer rate{3};
@@ -225,15 +225,15 @@ void test_the_stage_is_the_set_it_selects() {
           "a stage is an integer, so its bound is a count");
     const std::optional<Bound> stage =
             inference.bound(envelope.stage, State::output);
-    check(stage && stage->count == 3,
-          "the stage holds the three values its tables can give it");
+    check(stage && stage->max == 2,
+          "the stage's set runs from zero to two, three values");
     check(stage && bits(*stage, DataType::integer) == 2,
           "and two bits hold them");
     const std::optional<Bound> reached =
             inference.bound(envelope.reached, Operation::output);
-    check(reached && reached->count == 2
+    check(reached && reached->max == 1
                   && bits(*reached, DataType::integer) == 1,
-          "a comparator holds two values and takes one bit");
+          "a comparator's set is a bit, and it takes one bit");
 }
 
 void test_the_gate_drives_the_stage() {
@@ -243,8 +243,8 @@ void test_the_gate_drives_the_stage() {
 
     const std::optional<Bound> key =
             inference.bound(envelope.knobs, EnvelopeKnobs::gate);
-    check(key && key->count == 2 && bits(*key, DataType::integer) == 1,
-          "the gate holds two values, and takes one bit");
+    check(key && key->max == 1 && bits(*key, DataType::integer) == 1,
+          "the gate's set is a bit, and it takes one bit");
     check(inference.type(envelope.knobs, EnvelopeKnobs::gate)
                   == DataType::integer,
           "and an integer, since it selects");
@@ -253,15 +253,15 @@ void test_the_gate_drives_the_stage() {
     // attack when the key is pressed again
     const std::optional<Bound> attack_next =
             inference.bound(envelope.attack_next, Operation::output);
-    check(attack_next && attack_next->count == 3,
-          "an attack's next stage holds release, attack and decay");
+    check(attack_next && attack_next->max == 2,
+          "an attack's next stage runs over all three stages");
     const std::optional<Bound> decay_next =
             inference.bound(envelope.decay_next, Operation::output);
-    check(decay_next && decay_next->count == 2,
+    check(decay_next && decay_next->max == 2,
           "a decay's holds decay and release");
     const std::optional<Bound> release_next =
             inference.bound(envelope.release_next, Operation::output);
-    check(release_next && release_next->count == 2,
+    check(release_next && release_next->max == 2,
           "a release's holds release and attack");
 }
 
@@ -277,15 +277,15 @@ void test_the_words_bits() {
           "the level takes 29");
 
     Bound two_values;
-    two_values.count = 2;
+    two_values.max = 1;
     check(bits(two_values, DataType::integer) == 1,
           "a gate holds two values and takes one bit");
     Bound three_values;
-    three_values.count = 3;
+    three_values.max = 2;
     check(bits(three_values, DataType::integer) == 2,
           "three stages take two bits");
     Bound voices;
-    voices.count = 32;
+    voices.max = 31;
     check(bits(voices, DataType::integer) == 5,
           "thirty-two voices take five bits");
 }
@@ -412,7 +412,7 @@ void show(const char *what, const Inference &inference, const Node &node,
     }
     const int width = bits(*bound, *kind);
     if (*kind == DataType::integer) {
-        std::printf("%-26s %12d %12s  %-9s %3d bit%s\n", what, bound->count, "",
+        std::printf("%-26s %12d %12s  %-9s %3d bit%s\n", what, bound->max, "",
                     "", width, width == 1 ? "" : "s");
         return;
     }
