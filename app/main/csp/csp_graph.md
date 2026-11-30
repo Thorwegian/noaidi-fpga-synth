@@ -36,8 +36,8 @@ which compute one and store nothing. A location is one of two things:
 
 - a **parameter**, a value at the diagram's boundary. The graph is given
   parameters through its sources and gives parameters through its sinks. An
-  event outside the graph reports is a parameter too: the gate is one, and so is
-  the velocity a note was struck with.
+  event outside the graph reports is a parameter too: a button's press is one, and
+  so is a setpoint handed to a controller.
 - a **state**, which is z⁻¹: the pass writes it and the next pass reads it, so
   what it gives is last pass's value. Nothing else writes it, and its value is
   **live** into the next pass, which is what makes it a state. Nothing outside
@@ -60,8 +60,9 @@ A parameter of a real states three things:
   known to be unsigned is cheaper.
 
 That is a real's bound. An integer's is one number, **its max**, the highest value
-its set holds, because every integer's step is one and none is signed: a gate's
-max is 1, three stages have max 2, thirty-two voices have max 31. It is the same
+its set holds, because every integer's step is one and none is signed: a switch's
+max is 1, a machine of three states has max 2, a table of 32 entries has max 31. It
+is the same
 quantity as a real's magnitude, the top of the range, which is why one formula
 gives the bits of both.
 
@@ -74,9 +75,9 @@ a unit, as hertz is when a tenth of a hertz must be set, or it is an enumeration
 which belongs in an integer's set where it costs `clog2` of its size.
 
 A magnitude is inclusive, and all of them are. The vector `(0, 1)` has a
-magnitude of 1, and 1 is a value a bound of 1 admits. A Q4.14 word, whose
-largest value is 8 less one step, therefore has a magnitude of `8 - 2^-14` and
-not 8.
+magnitude of 1, and 1 is a value a bound of 1 admits. A signed word whose largest
+value is one less a step, as a 16-bit sample is, therefore has a magnitude of
+`1 - 2^-15` and not 1.
 
 ## The bound, and the bits it takes
 
@@ -86,11 +87,13 @@ formula at a step of one and unsigned:
 
     bits = (signed ? 1 : 0) + clog2(floor(magnitude / step) + 1)
 
-- the gain, `8 - 2^-14` at a step of 2^-14: 131072 distinct values, 17 bits, and
-  the sign makes 18, which is Q4.14;
-- the envelope's level, 1.3 at 2^-28: 29 bits, unsigned;
-- a gate, magnitude 1 at a step of 1, unsigned: one bit;
-- an index over 32 voices, magnitude 31 at a step of 1: five bits.
+- a signed 16-bit sample, magnitude `1 - 2^-15` at a step of 2^-15: 65536 codes,
+  sixteen bits, sign included;
+- a 12-bit ADC, nought to 4095, magnitude `1 - 2^-12` at a step of 2^-12: twelve
+  bits, unsigned;
+- a duty cycle, nought to one at 2^-8: eight bits, and the step is the designer's
+  choice rather than a hardware fact;
+- an index over 32 entries, magnitude 31 at a step of 1: five bits.
 
 The bits are arithmetic on two numbers already in hand, and it is done in
 integers, so it is exact at every power of two. How a value is laid out in a
@@ -133,10 +136,10 @@ It is the implicit cast of a value assigned to a coarser output, and it is the o
 place precision is safe to lose.
 
 The drop is legal only across a **stateless** path. A strip that crosses a state
-takes the state's own increment with it: a level stepping one code per pass at
-2^-28 does not lose accuracy when its step becomes 2^-14, it loses the envelope.
-So a state keeps the bits its arithmetic needs, and everything between a value
-and its sink that holds nothing may be narrowed.
+takes the state's own increment with it: an integrator accumulating one code per
+cycle at 2^-28 does not lose accuracy when its term is narrowed to 2^-14, it stops
+moving. So a state keeps the bits its arithmetic needs, and everything between a
+value and its sink that holds nothing may be narrowed.
 
 Where a bound arrives at a sink and does not fit the requirement,
 the compiler reports it rather than cutting it down to size: the sinks are the
@@ -192,7 +195,8 @@ A computation has one data type, with one exception and one distinction:
 
 An integer's bound is its max, and its rules carry it: a comparator's is 1, since
 a bit's two values are 0 and 1; a constant states the set it lies in, not the one
-value it holds, so a stage constant states 2; a state's is its source's.
+value it holds, so a constant for one of a machine's states states 2; a state's is
+its source's.
 
 A multiplexer's values are members of **one set**, so their max is the same for
 all of them and the multiplexer's max is theirs. Values that disagree, or a mix of
@@ -226,19 +230,19 @@ A constant that is none of the three states the set it lies in.
 ## Data types
 
 An **integer** is a finite set of values, known when the diagram is built: a
-bool, an enumeration or an index. 32 voices, 16 channels, three stages of an
-envelope. A bound defines a set of values whichever the data type: a real's by a
+bool, an enumeration or an index: a count of channels, a machine's three states,
+the last position in a table. A bound defines a set of values whichever the data type: a real's by a
 magnitude, a step and a sign, an integer's by its max. A parameter states the set
 it may take and a constant the set it lies in; an operation's follows from its
 operands'.
 
 Integers are for state machines and counters, not for arithmetic. An integer is
 compared, chosen between and stored. A state machine advances by a table: the
-next stage is a multiplexer whose index is the stage and whose sources are what
+next state is a multiplexer whose index is the state and whose sources are what
 follows each one.
 
 A **real** is a number with a fractional part, as the instrument means it:
-hertz, octaves, cents, a level. A real does not select: an integer selects.
+hertz, octaves, cents, a ratio. A real does not select: an integer selects.
 
 ## A state's bound, and the one assumption
 
@@ -269,8 +273,8 @@ The raw form comes first, and every diagram can be written in it.
 
 ## Arrays
 
-- The diagram has arrays of nodes, for the big sets: the channels, the voices,
-  the sinks. An array is one node with a size. A small set is individual nodes: a
+- The diagram has arrays of nodes, for the big sets: the channels, the entries of
+  a table, the sinks. An array is one node with a size. A small set is individual nodes: a
   channel's LFO 1 and LFO 2.
 - An array is wired as a whole, with one statement for each pin. A sink may be
   the same for every element, each wired to the same source. Or it may differ,
