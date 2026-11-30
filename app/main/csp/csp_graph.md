@@ -146,7 +146,7 @@ A computation has one data type, with one exception and one distinction:
   except that a minimum of two unsigned values keeps the smaller, since it can
   only be less than either of them;
 - an **absolute value** is unsigned, and its magnitude is the operand's;
-- a **comparator** gives one bit, whatever its operands' bounds are;
+- a **comparator** gives one bit, a magnitude of 1 at a step of 1, unsigned.
 - a **state** takes the bound of its source with the state's own output treated
   as unknown, and keeps it. That is what closes a loop instead of widening it.
 
