@@ -59,9 +59,15 @@ A parameter of a real states three things:
 - **signed or unsigned**, since not every parameter is signed, and a value
   known to be unsigned is cheaper.
 
-That is a real's bound. An integer's is one number, **how many values its set
-holds**, because a step is a unit and an integer has no units: a bool holds 2,
-thirty-two voices hold 32, three stages hold 3.
+That is a real's bound. An integer's is one number, **its max**, the highest value
+its set holds, because every integer's step is one and none is signed: a gate's
+max is 1, three stages have max 2, thirty-two voices have max 31. It is the same
+quantity as a real's magnitude, the top of the range, which is why one formula
+gives the bits of both.
+
+A stated bound admits at least two values. A bound whose max is 0 admits one,
+encodes nothing, and is refused: a value that cannot vary is a constant, and a
+constant is not a parameter.
 
 A real whose step is 1 or more is a defect. Either it is measured in too coarse
 a unit, as hertz is when a tenth of a hertz must be set, or it is an enumeration,
@@ -80,18 +86,17 @@ musical range of its own at a sink.
 
 ## The bound, and the bits it takes
 
-A real's bound admits as many distinct values as there are steps from zero up
-to its magnitude and back down, which is one more than the steps, and an
-integer's bound admits exactly its count:
+A bound admits as many distinct values as there are steps from zero up to its
+magnitude and back down, which is one more than the steps, and an integer is that
+formula at a step of one and unsigned:
 
-    a real:    bits = (signed ? 1 : 0) + clog2(floor(magnitude / step) + 1)
-    an integer: bits = clog2(count)
+    bits = (signed ? 1 : 0) + clog2(floor(magnitude / step) + 1)
 
 - the gain, `8 - 2^-14` at a step of 2^-14: 131072 distinct values, 17 bits, and
   the sign makes 18, which is Q4.14;
 - the envelope's level, 1.3 at 2^-28: 29 bits, unsigned;
-- a gate, a set of 2: one bit;
-- an index over 32 voices: five bits.
+- a gate, magnitude 1 at a step of 1, unsigned: one bit;
+- an index over 32 voices, magnitude 31 at a step of 1: five bits.
 
 The bits are arithmetic on two numbers already in hand, and the count is done in
 integers, so it is exact at every power of two. How a value is laid out in a
@@ -192,9 +197,15 @@ A computation has one data type, with one exception and one distinction:
 - a **state** takes the bound of its source with the state's own output treated
   as unknown, and keeps it. That is what closes a loop instead of widening it.
 
-An integer's bound is a count, and its own rules carry it: a multiplexer's values
-are those of its sources together, so their counts add; a comparator's count is
-2; a constant's is 1; a state's is its source's.
+An integer's bound is its max, and its rules carry it: a comparator's is 1, since
+a bit's two values are 0 and 1; a constant states the set it is a member of, not
+the one value it holds, so a stage constant states 2; a state's is its source's.
+
+A multiplexer's values are members of **one set**, so their max is the same for
+all of them and the multiplexer's max is theirs. Values that disagree, or a mix of
+reals and integers among them, are a violation rather than something to count
+around: a multiplexer that chooses between different kinds of thing is not
+choosing one of anything.
 
 
 
