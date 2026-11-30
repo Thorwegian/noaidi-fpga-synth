@@ -37,20 +37,22 @@ struct Source {
     int pin          = 0;
 };
 
-// How far a value goes from zero, the finest increment it moves by, and
-// whether it can be negative.
+// A real's bound: how far it goes from zero, the finest increment it moves by,
+// and whether it can be negative. An integer's bound is a count, how many
+// values its set holds, since a step is a unit and an integer has none.
 struct Bound {
     float magnitude = 0.0f;
     float step      = 0.0f;
     bool is_signed  = true;
+    int count       = 0;
 };
 
-// The bits a bound takes: a sign where it is signed, the magnitude's, and the
-// fraction's.
-int bits(const Bound &bound);
+// The bits a bound takes: a sign where it is signed, the magnitude's and the
+// fraction's for a real; the count's for an integer.
+int bits(const Bound &bound, DataType type);
 
 // A bound written for a listing.
-std::string to_text(const Bound &bound);
+std::string to_text(const Bound &bound, DataType type);
 
 struct Node {
     explicit Node(int pins) : pins(static_cast<std::size_t>(pins)) {}

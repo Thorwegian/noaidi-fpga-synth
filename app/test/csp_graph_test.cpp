@@ -59,7 +59,8 @@ struct EnvelopeKnobs : Parameter {
 
     EnvelopeKnobs() : Parameter(count) {
         // the key: down is 1 and up is 0, a value of two
-        stated[gate] = {DataType::integer, {1.0f, 1.0f, false}};
+        // an integer's bound is how many values its set holds: down and up
+        stated[gate] = {DataType::integer, {0.0f, 0.0f, false, 2}};
         // an attack aims past full scale: that is what makes the comparator
         // see the level reach it
         stated[target_attack]  = {DataType::real, {1.3f, step, false}};
@@ -185,11 +186,11 @@ void test_the_level_closes_on_its_source() {
     const std::optional<Bound> bound =
             inference.bound(envelope.level, State::output);
     if (bound) {
-        std::printf("level %s\n", to_text(*bound).c_str());
+        std::printf("level %s\n", to_text(*bound, DataType::real).c_str());
     }
     check(is(bound, 1.3f, step * step, false),
           "the level's bound is the aim, and its step is the rates' multiplied");
-    check(bits(*bound) == 1 + 28,
+    check(bits(*bound, DataType::real) == 1 + 28,
           "and that takes 29 bits: one magnitude and 28 of fraction");
 }
 
@@ -198,13 +199,20 @@ void test_the_stage_is_the_set_it_selects() {
     Inference inference;
     inference.of(envelope.sink);
 
-    check(is(inference.bound(envelope.stage, State::output), 2.0f, 1.0f, false),
-          "the stage's bound is the three values its table gives");
     check(inference.type(envelope.stage, State::output) == DataType::integer,
-          "and a stage is an integer");
-    check(is(inference.bound(envelope.reached, Operation::output), 1.0f, 1.0f,
-             false),
-          "a comparator gives one bit");
+          "a stage is an integer, so its bound is a count");
+    const std::optional<Bound> stage =
+            inference.bound(envelope.stage, State::output);
+    check(stage && stage->count == 7,
+          "the stage's values are counted through its tables, and the count is "
+          "an upper bound: the tables repeat their numbers");
+    check(stage && bits(*stage, DataType::integer) == 3,
+          "so the stage takes three bits, where the exact set would take two");
+    const std::optional<Bound> reached =
+            inference.bound(envelope.reached, Operation::output);
+    check(reached && reached->count == 2
+                  && bits(*reached, DataType::integer) == 1,
+          "a comparator holds two values and takes one bit");
 }
 
 void test_the_gate_drives_the_stage() {
@@ -214,36 +222,51 @@ void test_the_gate_drives_the_stage() {
 
     const std::optional<Bound> key =
             inference.bound(envelope.knobs, EnvelopeKnobs::gate);
-    check(key && bits(*key) == 1 && !key->is_signed,
-          "the gate is a firmware parameter of one bit, unsigned");
+    check(key && key->count == 2 && bits(*key, DataType::integer) == 1,
+          "the gate holds two values, and takes one bit");
     check(inference.type(envelope.knobs, EnvelopeKnobs::gate)
                   == DataType::integer,
           "and an integer, since it selects");
 
     // an attack ends in decay at full scale, and a released stage goes back to
     // attack when the key is pressed again
-    check(is(inference.bound(envelope.attack_next, Operation::output), 2.0f,
-             1.0f, false),
-          "an attack's next stage is attack, decay or release");
-    check(is(inference.bound(envelope.decay_next, Operation::output), 2.0f,
-             1.0f, false),
-          "a decay's is decay or release");
-    check(is(inference.bound(envelope.release_next, Operation::output), 2.0f,
-             1.0f, false),
-          "a release's is release or attack");
+    const std::optional<Bound> attack_next =
+            inference.bound(envelope.attack_next, Operation::output);
+    check(attack_next && attack_next->count == 3,
+          "an attack's next stage holds release, attack and decay");
+    const std::optional<Bound> decay_next =
+            inference.bound(envelope.decay_next, Operation::output);
+    check(decay_next && decay_next->count == 2,
+          "a decay's holds decay and release");
+    const std::optional<Bound> release_next =
+            inference.bound(envelope.release_next, Operation::output);
+    check(release_next && release_next->count == 2,
+          "a release's holds release and attack");
 }
 
 void test_the_words_bits() {
     const Bound gain{8.0f - step, step, true};
-    check(bits(gain) == 18,
+    check(bits(gain, DataType::real) == 18,
           "Q4.14: a sign, three magnitude bits and fourteen of fraction");
     Bound unsigned_gain     = gain;
     unsigned_gain.is_signed = false;
-    check(bits(unsigned_gain) == 17, "and unsigned, it is one bit shorter");
-    check(bits(Bound{1.3f, step * step, false}) == 29, "the level takes 29");
-    check(bits(Bound{1.0f, 1.0f, false}) == 1, "a gate, 0 or 1, takes one bit");
-    check(bits(Bound{2.0f, 1.0f, false}) == 2,
-          "a stage of three values takes two");
+    check(bits(unsigned_gain, DataType::real) == 17,
+          "and unsigned, it is one bit shorter");
+    check(bits(Bound{1.3f, step * step, false}, DataType::real) == 29,
+          "the level takes 29");
+
+    Bound two_values;
+    two_values.count = 2;
+    check(bits(two_values, DataType::integer) == 1,
+          "a gate holds two values and takes one bit");
+    Bound three_values;
+    three_values.count = 3;
+    check(bits(three_values, DataType::integer) == 2,
+          "three stages take two bits");
+    Bound voices;
+    voices.count = 32;
+    check(bits(voices, DataType::integer) == 5,
+          "thirty-two voices take five bits");
 }
 
 // ---- the rules, one at a time --------------------------------------------
@@ -360,14 +383,21 @@ void test_an_integer_where_a_real_belongs() {
 
 void show(const char *what, const Inference &inference, const Node &node,
           int pin) {
-    const std::optional<Bound> bound = inference.bound(node, pin);
-    if (!bound) {
-        std::printf("%-26s %10s\n", what, "no bound");
+    const std::optional<Bound> bound   = inference.bound(node, pin);
+    const std::optional<DataType> kind = inference.type(node, pin);
+    if (!bound || !kind) {
+        std::printf("%-26s %12s\n", what, "no bound");
+        return;
+    }
+    const int width = bits(*bound, *kind);
+    if (*kind == DataType::integer) {
+        std::printf("%-26s %12d %12s  %-9s %3d bit%s\n", what, bound->count, "",
+                    "", width, width == 1 ? "" : "s");
         return;
     }
     std::printf("%-26s %10.4g %12.4g  %-9s %3d bit%s\n", what, bound->magnitude,
-                bound->step, bound->is_signed ? "signed" : "unsigned",
-                bits(*bound), bits(*bound) == 1 ? "" : "s");
+                bound->step, bound->is_signed ? "signed" : "unsigned", width,
+                width == 1 ? "" : "s");
 }
 
 void show_the_listing() {

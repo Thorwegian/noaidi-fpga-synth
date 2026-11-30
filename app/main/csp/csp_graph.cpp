@@ -25,26 +25,38 @@ float finer(float a, float b) {
 
 } // namespace
 
-int bits(const Bound &bound) {
-    // a value takes as many codes as there are steps up to its magnitude and
-    // back down to zero, and as many bits as those codes need
+int bits(const Bound &bound, DataType type) {
+    if (type == DataType::integer) {
+        // an integer's bound is how many values its set holds
+        int need = 0;
+        for (int values = bound.count; values > 1; values = (values + 1) / 2) {
+            ++need;
+        }
+        return need;
+    }
+    // a real's magnitude is inclusive, and it takes as many distinct values as
+    // there are steps from zero up to it and back down
     int count = bound.is_signed ? 1 : 0;
     if (bound.step <= 0.0f) {
         return count;
     }
-    const auto codes =
+    const auto values =
             static_cast<std::uint64_t>(bound.magnitude / bound.step) + 1;
-    for (auto rest = codes - 1; rest > 0; rest >>= 1) {
+    for (auto rest = values - 1; rest > 0; rest >>= 1) {
         ++count;
     }
     return count;
 }
 
-std::string to_text(const Bound &bound) {
+std::string to_text(const Bound &bound, DataType type) {
     char text[128];
-    std::snprintf(text, sizeof text, "{magnitude %g, step %g, %s}",
-                  bound.magnitude, bound.step,
-                  bound.is_signed ? "signed" : "unsigned");
+    if (type == DataType::integer) {
+        std::snprintf(text, sizeof text, "{%d values}", bound.count);
+    } else {
+        std::snprintf(text, sizeof text, "{magnitude %g, step %g, %s}",
+                      bound.magnitude, bound.step,
+                      bound.is_signed ? "signed" : "unsigned");
+    }
     return text;
 }
 
@@ -291,6 +303,63 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
     }
     if (bounds_[*at]) {
         return bounds_[*at];
+    }
+
+    // an integer's bound is a count, and its rules are its own
+    const std::optional<DataType> kind = type(node, pin);
+    if (kind && *kind == DataType::integer) {
+        std::optional<Bound> counted;
+        if (dynamic_cast<const State *>(&node) != nullptr) {
+            if (pin == State::output) {
+                counted = states_known ? state_bounds_[*at] : std::nullopt;
+            } else if (const std::optional<Source> &held =
+                               node.pins[static_cast<std::size_t>(pin)]) {
+                if (held->node != nullptr) {
+                    counted = of_pin(*held->node, held->pin, states_known);
+                }
+            }
+        } else if (const auto *parameter =
+                           dynamic_cast<const Parameter *>(&node)) {
+            if (pin < static_cast<int>(parameter->stated.size())) {
+                counted =
+                        parameter->stated[static_cast<std::size_t>(pin)].bound;
+            }
+        } else if (dynamic_cast<const Constant *>(&node) != nullptr) {
+            counted        = Bound{};
+            counted->count = 1;
+        } else if (dynamic_cast<const Comparator *>(&node) != nullptr) {
+            counted        = Bound{};
+            counted->count = 2; // a bit: 0 or 1
+        } else if (dynamic_cast<const Selector *>(&node) != nullptr) {
+            // a selector picks one of its sources, so its values are theirs
+            // together, and counts add
+            int values          = 0;
+            bool any            = false;
+            const int pin_count = static_cast<int>(node.pins.size());
+            for (int source = Selector::source; source < pin_count; ++source) {
+                const std::optional<Source> &held =
+                        node.pins[static_cast<std::size_t>(source)];
+                if (!held || held->node == nullptr) {
+                    continue;
+                }
+                if (const auto taken =
+                            of_pin(*held->node, held->pin, states_known)) {
+                    values += taken->count;
+                    any = true;
+                }
+            }
+            if (any) {
+                counted        = Bound{};
+                counted->count = values;
+            }
+        } else if (const std::optional<Source> &held =
+                           node.pins[static_cast<std::size_t>(pin)]) {
+            if (held->node != nullptr) {
+                counted = of_pin(*held->node, held->pin, states_known);
+            }
+        }
+        bounds_[*at] = counted;
+        return counted;
     }
 
     std::optional<Bound> result;

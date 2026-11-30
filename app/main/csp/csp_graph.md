@@ -46,6 +46,14 @@ A parameter states three things:
 - **signed or unsigned**, since not every parameter is signed, and a value
   known to be unsigned is cheaper.
 
+That is a real's bound. An integer's is one number, **how many values its set
+holds**, because a step is a unit and an integer has no units: a bool holds 2,
+thirty-two voices hold 32, three stages hold 3.
+
+A real whose step is 1 or more is a defect. Either it is measured in too coarse
+a unit, as hertz is when a tenth of a hertz must be set, or it is an enumeration,
+which belongs in an integer's set where it costs `clog2` of its size.
+
 A magnitude is inclusive, and all of them are. The vector `(0, 1)` has a
 magnitude of 1, and 1 is a value a bound of 1 admits. A Q4.14 word, whose
 largest value is 8 less one step, therefore has a magnitude of `8 - 2^-14` and
@@ -61,16 +69,18 @@ musical range of its own at a sink.
 
 ## The bound, and the bits it takes
 
-A bound admits as many distinct values as there are steps from zero up to its
-magnitude and back down, which is one more than the steps:
+A real's bound admits as many distinct values as there are steps from zero up
+to its magnitude and back down, which is one more than the steps, and an
+integer's bound admits exactly its count:
 
-    bits = (signed ? 1 : 0) + clog2(floor(magnitude / step) + 1)
+    a real:    bits = (signed ? 1 : 0) + clog2(floor(magnitude / step) + 1)
+    an integer: bits = clog2(count)
 
 - the gain, `8 - 2^-14` at a step of 2^-14: 131072 distinct values, 17 bits, and
   the sign makes 18, which is Q4.14;
-- a gate, 1 at a step of 1: 2 distinct values, one bit;
-- a stage of three values, 2 at a step of 1: 3 distinct values, two bits;
-- the envelope's level, 1.3 at 2^-28: 29 bits, unsigned.
+- the envelope's level, 1.3 at 2^-28: 29 bits, unsigned;
+- a gate, a set of 2: one bit;
+- an index over 32 voices: five bits.
 
 The bits are arithmetic on two numbers already in hand, and the count is done in
 integers, so it is exact at every power of two. How a value is laid out in a
@@ -150,6 +160,15 @@ A computation has one data type, with one exception and one distinction:
 - a **state** takes the bound of its source with the state's own output treated
   as unknown, and keeps it. That is what closes a loop instead of widening it.
 
+An integer's bound is a count, and its own rules carry it: a selector's values
+are those of its sources together, so their counts add; a comparator's count is
+2; a constant's is 1; a state's is its source's.
+
+A count that comes from a union is an upper bound, since the model sees sizes and
+not values. Three tables that hold stage numbers two at a time count as six where
+the numbers themselves are three. The compiler, which can see the values, may
+tighten the count; the model may not guess.
+
 Signedness propagates with the bound: a sum or a product is signed if any
 operand is; a selector is unsigned only if all its sources are; minimum and
 maximum are unsigned only when both are.
@@ -176,9 +195,10 @@ A constant that is none of the three states its own bound.
 ## Data types
 
 An **integer** is a finite set of values, known when the diagram is built: a
-bool,
-an enumeration or an index. 32 voices, 16 channels, three stages of an envelope.
-The set is what the integer selects, so an integer's bound is never stated.
+bool, an enumeration or an index. 32 voices, 16 channels, three stages of an
+envelope. The set is the parameter's to state, where the firmware provides the
+value, and otherwise it is counted from what the value selects and from what
+selects it.
 
 Integers are for state machines and counters, not for arithmetic. An integer is
 compared, chosen between and stored. A state machine advances by a table: the
