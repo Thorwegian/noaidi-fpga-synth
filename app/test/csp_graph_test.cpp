@@ -416,8 +416,10 @@ void show(const char *what, const Inference &inference, const Node &node,
                     "", width, width == 1 ? "" : "s");
         return;
     }
-    std::printf("%-26s %10.4g %12.4g  %-9s %3d bit%s\n", what, bound->magnitude,
-                bound->step, bound->is_signed ? "signed" : "unsigned", width,
+    std::printf("%-26s %10.4f %12s  %-9s %3d bit%s\n", what,
+                static_cast<double>(bound->magnitude),
+                step_text(bound->step).c_str(),
+                bound->is_signed ? "signed" : "unsigned", width,
                 width == 1 ? "" : "s");
 }
 

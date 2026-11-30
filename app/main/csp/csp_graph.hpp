@@ -57,6 +57,9 @@ int bits(const Bound &bound, DataType type);
 // A bound written for a listing.
 std::string to_text(const Bound &bound, DataType type);
 
+// A step written as the power of two it usually is: 2^-14, not 0.0000610352.
+std::string step_text(float step);
+
 struct Node {
     explicit Node(int pins) : pins(static_cast<std::size_t>(pins)) {}
     virtual ~Node() = default;

@@ -48,13 +48,33 @@ int bits(const Bound &bound, DataType type) {
     return count;
 }
 
+std::string step_text(float step) {
+    if (step <= 0.0f) {
+        return "no step";
+    }
+    int places   = 0;
+    float scaled = step;
+    while (scaled < 1.0f) {
+        scaled *= 2.0f;
+        ++places;
+    }
+    char text[32];
+    if (scaled == 1.0f) {
+        std::snprintf(text, sizeof text, "2^-%d", places);
+    } else {
+        std::snprintf(text, sizeof text, "%.10f", static_cast<double>(step));
+    }
+    return text;
+}
+
 std::string to_text(const Bound &bound, DataType type) {
-    char text[128];
+    char text[160];
     if (type == DataType::integer) {
         std::snprintf(text, sizeof text, "{%d values}", bound.count);
     } else {
-        std::snprintf(text, sizeof text, "{magnitude %g, step %g, %s}",
-                      bound.magnitude, bound.step,
+        std::snprintf(text, sizeof text, "{magnitude %.4f, step %s, %s}",
+                      static_cast<double>(bound.magnitude),
+                      step_text(bound.step).c_str(),
                       bound.is_signed ? "signed" : "unsigned");
     }
     return text;
