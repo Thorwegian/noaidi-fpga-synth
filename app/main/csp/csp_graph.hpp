@@ -77,8 +77,9 @@ struct Parameter : Node {
         Bound bound;
     };
 
-    explicit Parameter(int count)
-        : Node(count), stated(static_cast<std::size_t>(count)) {}
+    // a parameter states its bounds: one cannot be built without them
+    explicit Parameter(std::vector<Stated> bounds)
+        : Node(static_cast<int>(bounds.size())), stated(std::move(bounds)) {}
 
     std::vector<Stated> stated;
 };

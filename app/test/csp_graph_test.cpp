@@ -71,32 +71,32 @@ struct EnvelopeKnobs : Parameter {
         count
     };
 
-    EnvelopeKnobs() : Parameter(count) {
-        // the key: down is 1 and up is 0, a value of two
-        // an integer's bound is how many values its set holds: down and up
-        stated[gate] = {DataType::integer, integer_max(1)};
-        // a target is a level the envelope heads for, so the three of them share
-        // one range, that of the level, whatever value each one aims at
-        stated[target_attack] = {DataType::real, real_bound(1.3f, step, false)};
-        stated[target_decay]  = {DataType::real, real_bound(1.3f, step, false)};
-        stated[target_release] = {DataType::real,
-                                  real_bound(1.3f, step, false)};
-        // a rate is the share of the distance a pass covers
-        stated[rate_attack]  = {DataType::real, real_bound(1.0f, step, false)};
-        stated[rate_decay]   = {DataType::real, real_bound(1.0f, step, false)};
-        stated[rate_release] = {DataType::real, real_bound(1.0f, step, false)};
-    }
+    EnvelopeKnobs()
+        : Parameter({
+                  // the key: down is 1 and up is 0, a set of two
+                  {DataType::integer, integer_max(1)},
+                  // a target is a level the envelope heads for, so the three
+                  // share one range, that of the level
+                  {DataType::real, real_bound(1.3f, step, false)},
+                  {DataType::real, real_bound(1.3f, step, false)},
+                  {DataType::real, real_bound(1.3f, step, false)},
+                  // a rate is the share of the distance a pass covers
+                  {DataType::real, real_bound(1.0f, step, false)},
+                  {DataType::real, real_bound(1.0f, step, false)},
+                  {DataType::real, real_bound(1.0f, step, false)},
+          }) {}
 };
 
 // What the graph provides to the partials: the gain, in the platform's word.
 struct GainSink : Parameter {
     enum Pin { gain, count };
 
-    GainSink() : Parameter(count) {
-        // Q4.14: a step of 2^-14, and a magnitude of 8 less one step, which is
-        // the largest value the word holds
-        stated[gain] = {DataType::real, real_bound(8.0f - step, step, true)};
-    }
+    GainSink()
+        : Parameter({
+                  // a step of 2^-14, and a magnitude of 8 less one step, which
+                  // is the largest value the word holds
+                  {DataType::real, real_bound(8.0f - step, step, true)},
+          }) {}
 };
 
 struct Envelope {
@@ -296,10 +296,10 @@ struct TwoKnobs : Parameter {
     enum Pin { a, b, count };
 
     TwoKnobs(float magnitude_a, bool signed_a, float magnitude_b, bool signed_b)
-        : Parameter(count) {
-        stated[a] = {DataType::real, real_bound(magnitude_a, step, signed_a)};
-        stated[b] = {DataType::real, real_bound(magnitude_b, step, signed_b)};
-    }
+        : Parameter({
+                  {DataType::real, real_bound(magnitude_a, step, signed_a)},
+                  {DataType::real, real_bound(magnitude_b, step, signed_b)},
+          }) {}
 };
 
 void test_a_sum_adds_magnitudes() {
@@ -518,9 +518,8 @@ void test_a_stated_bound_that_admits_one_value() {
     struct OneValue : Parameter {
         enum Pin { a, count };
 
-        OneValue() : Parameter(count) {
-            stated[a] = {DataType::real, real_bound(0.0f, step, false)};
-        }
+        OneValue()
+            : Parameter({{DataType::real, real_bound(0.0f, step, false)}}) {}
     };
 
     OneValue knobs;
@@ -539,6 +538,33 @@ void test_a_stated_bound_that_admits_one_value() {
           "a parameter stating one value is reported, since it is no range");
 }
 
+
+void test_a_multiplexer_of_two_sets() {
+    // one source of a set of two, one of a set of three: not one set
+    Constant index{DataType::integer, 0.0f, integer_max(1)};
+    Constant on{DataType::integer, 1.0f, integer_max(1)};
+    Constant running{DataType::integer, 1.0f, integer_max(2)};
+    Multiplexer choice{3};
+    choice.pins[Multiplexer::select]     = {&index, Constant::output};
+    choice.pins[Multiplexer::source]     = {&on, Constant::output};
+    choice.pins[Multiplexer::source + 1] = {&running, Constant::output};
+
+    Constant one{1.0f};
+    Sum sum{2};
+    sum.pins[Operation::input]     = {&choice, Operation::output};
+    sum.pins[Operation::input + 1] = {&one, Constant::output};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&sum, Operation::output};
+
+    Inference inference;
+    inference.of(sink);
+    bool said = false;
+    for (const std::string &note : inference.notes()) {
+        said = said || note.find("one set") != std::string::npos;
+    }
+    check(said, "a multiplexer whose values are not one set is reported");
+}
+
 int main() {
     show_the_listing();
     test_the_level_closes_on_its_source();
@@ -553,6 +579,7 @@ int main() {
     test_the_walk();
     test_the_walks_refusals();
     test_a_stated_bound_that_admits_one_value();
+    test_a_multiplexer_of_two_sets();
     if (g_failures == 0) {
         std::printf("csp_graph: ALL PASS\n");
         return 0;

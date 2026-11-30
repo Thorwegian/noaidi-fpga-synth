@@ -384,6 +384,10 @@ std::optional<Bound> Inference::of_pin(const Node &node, int pin,
                 one_max = taken->max;
                 any     = true;
             }
+            if (mixed) {
+                note("a multiplexer's values are one set: their max must agree "
+                     "and their data types must be one");
+            }
             if (any && !mixed) {
                 counted      = Bound{};
                 counted->max = *one_max;
