@@ -365,11 +365,9 @@ void show(const char *what, const Inference &inference, const Node &node,
         std::printf("%-26s %10s\n", what, "no bound");
         return;
     }
-    std::printf("%-26s %10.4g %12.4g  %-9s %3d bit%s\n", what,
-                static_cast<double>(bound->magnitude),
-                static_cast<double>(bound->step),
-                bound->is_signed ? "signed" : "unsigned", bits(*bound),
-                bits(*bound) == 1 ? "" : "s");
+    std::printf("%-26s %10.4g %12.4g  %-9s %3d bit%s\n", what, bound->magnitude,
+                bound->step, bound->is_signed ? "signed" : "unsigned",
+                bits(*bound), bits(*bound) == 1 ? "" : "s");
 }
 
 void show_the_listing() {

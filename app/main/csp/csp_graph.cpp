@@ -6,7 +6,7 @@
 #include "csp/csp_graph.hpp"
 
 #include <algorithm>
-#include <cmath>
+#include <cstdint>
 #include <cstdio>
 
 namespace csp::graph {
@@ -34,17 +34,16 @@ Bound union_of(const Bound &a, const Bound &b) {
 } // namespace
 
 int bits(const Bound &bound) {
-    // a bound's magnitude is inclusive, and a value takes as many codes as
-    // there are steps up to it and back down to zero: one more than the steps
-    int count              = bound.is_signed ? 1 : 0;
-    const double step      = static_cast<double>(bound.step);
-    const double magnitude = static_cast<double>(bound.magnitude);
-    if (step <= 0.0) {
+    // a value takes as many codes as there are steps up to its magnitude and
+    // back down to zero, and as many bits as those codes need
+    int count = bound.is_signed ? 1 : 0;
+    if (bound.step <= 0.0f) {
         return count;
     }
-    const double codes = std::floor(magnitude / step) + 1.0;
-    if (codes > 1.0) {
-        count += static_cast<int>(std::ceil(std::log2(codes)));
+    const auto codes =
+            static_cast<std::uint64_t>(bound.magnitude / bound.step) + 1;
+    for (auto rest = codes - 1; rest > 0; rest >>= 1) {
+        ++count;
     }
     return count;
 }
@@ -52,8 +51,7 @@ int bits(const Bound &bound) {
 std::string to_text(const Bound &bound) {
     char text[128];
     std::snprintf(text, sizeof text, "{magnitude %g, step %g, %s}",
-                  static_cast<double>(bound.magnitude),
-                  static_cast<double>(bound.step),
+                  bound.magnitude, bound.step,
                   bound.is_signed ? "signed" : "unsigned");
     return text;
 }
