@@ -162,8 +162,6 @@ Any number of operands.
 - **bound**: the magnitudes added and the finer of the steps, signed if any
   operand is signed. A mixing bus of sixteen channels of magnitude 8 claiming 128
   is correct: a console is built to take it;
-- **drop**: an operand with no bound is dropped, since a sum is what the known
-  operands give;
 - **zero**: a sum with zero is the other operand.
 
 ### Product
@@ -175,8 +173,8 @@ Any number of operands.
   makes a product of two values at 2^-14 deliver 2^-28, and signed if any operand
   is signed, since one signed factor lets the product change sign. It is the one
   computation that refines a step rather than inheriting one;
-- **no drop**: a product missing one of its factors has no bound at all, so an
-  operand without a bound leaves the whole product without one.
+- **settling**: an operand whose bound is not yet known leaves the product
+  unknown, unless the other factor is one of the recognised forms.
 
 ### Absolute value
 
@@ -193,8 +191,8 @@ Two operands.
 - **bound**: the finer of the steps and the larger of the magnitudes, signed only
   when both operands are, except that a minimum of two unsigned values keeps the
   smaller magnitude, since it can only be less than either of them;
-- **drop**: an operand with no bound is dropped, since the other one still bounds
-  the result.
+- **settling**: an operand whose bound is not yet known leaves the result
+  unknown, as for every computation but the recognised forms.
 
 ### Comparator
 
@@ -216,8 +214,8 @@ Its values are its sources, and its index is an integer.
   between different kinds of thing is not choosing one of anything;
 - **bound**: the largest magnitude and the smallest step of its values, unsigned
   only if every one of them is;
-- **drop**: a value with no bound is dropped, since the others still bound the
-  result.
+- **settling**: a value whose bound is not yet known leaves the result unknown,
+  as for every computation but the recognised forms.
 
 ## What a location's bound is
 
@@ -226,6 +224,21 @@ Its values are its sources, and its index is an integer.
 - a **constant** states the set it lies in rather than the one value it holds, so
   a constant standing for one of a machine's states states 2;
 - a **parameter** states its own, as the boundary section says.
+
+## When a bound is not yet known
+
+A bound is not dropped and no operand is left out of a computation. A bound that
+is not yet known leaves the result's bound unknown for now, and the walk comes
+back to it: a state's own output is the ordinary case, settled by closing the loop
+on its source.
+
+When the walk is done, **every operand and every result has a bound, or the
+diagram is refused.** A computation cannot be left unanalysed and cannot be
+approximated by the operands that happen to be known, since a sum with one operand
+unknown is not the sum of the others.
+
+The recognised forms are the exception, and only because the form settles them
+whatever the other operand is. They are the next section.
 
 ## The recognised constants
 
@@ -315,7 +328,8 @@ The raw form comes first, and every diagram can be written in it.
 - a boundary parameter stated without a bound,
 - a stated bound that admits one value and no more,
 - a multiplexer whose values disagree in max, or mix reals and integers,
-- a real whose step is one or more.
+- a real whose step is one or more,
+- an operand or a result whose bound the walk never settles.
 
 ## What is not the diagram's
 
