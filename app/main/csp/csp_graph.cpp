@@ -23,14 +23,6 @@ float finer(float a, float b) {
     return std::min(a, b);
 }
 
-Bound union_of(const Bound &a, const Bound &b) {
-    Bound out;
-    out.magnitude = std::max(a.magnitude, b.magnitude);
-    out.step      = finer(a.step, b.step);
-    out.is_signed = a.is_signed || b.is_signed;
-    return out;
-}
-
 } // namespace
 
 int bits(const Bound &bound) {
@@ -286,26 +278,8 @@ void Inference::derive_state_bounds() {
         if (dynamic_cast<const State *>(node) == nullptr) {
             continue;
         }
-        std::optional<Bound> bound = of_pin(*node, State::input, false);
-        state_bounds_[*index_of(*node, State::output)] = bound;
-        const auto *state = dynamic_cast<const State *>(node);
-        if (state->written_by_the_engine) {
-            notes_.push_back(
-                    "the engine writes a state: its bound is the union of "
-                    "what it writes and what the source gives");
-        }
-    }
-    // the engine's writes have to fit too
-    for (const Node *node : nodes_) {
-        const auto *state = dynamic_cast<const State *>(node);
-        if (state == nullptr || !state->written_by_the_engine) {
-            continue;
-        }
-        std::optional<Bound> &at =
-                state_bounds_[*index_of(*node, State::output)];
-        at = at ? std::optional<Bound>(
-                          union_of(*at, *state->written_by_the_engine))
-                : state->written_by_the_engine;
+        state_bounds_[*index_of(*node, State::output)] =
+                of_pin(*node, State::input, false);
     }
 }
 

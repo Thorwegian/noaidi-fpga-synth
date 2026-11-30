@@ -77,14 +77,12 @@ struct Parameter : Node {
     std::vector<Stated> stated;
 };
 
-// A value the graph keeps between passes: z^-1. The engine may also write it at
-// an event, and then it states what it writes.
+// A value the graph keeps between passes: z^-1. The pass writes it and the next
+// pass reads it, and nothing else does.
 struct State : Node {
     enum Pin { input, output, count };
 
     State() : Node(count) {}
-
-    std::optional<Bound> written_by_the_engine;
 };
 
 // ---- computations ---------------------------------------------------------
