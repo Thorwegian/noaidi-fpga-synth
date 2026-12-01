@@ -242,6 +242,9 @@ private:
     void derive_state_bounds();
     void settle(const State &state);
     void carry(const Node &node, int pin);
+    void coarsen_steps();
+    float reading_step(const Node &node, int pin,
+                       const std::vector<float> &carried) const;
     std::optional<Bound> of_pin(const Node &node, int pin, const State *cut,
                                 std::vector<std::optional<Bound>> &cache);
     bool is_cut_term(const Source &source, const State *cut) const;

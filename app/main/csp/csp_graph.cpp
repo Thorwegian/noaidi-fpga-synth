@@ -306,6 +306,11 @@ void Inference::of(const Node &root) {
         }
     }
 
+    // ---- what each value is carried at: a step finer than its reader's is
+    // computed and thrown away, so it is coarsened to the finest step that
+    // reads it
+    coarsen_steps();
+
     // ---- the walk is done: every value it saw has a bound, or the diagram is
     // refused. A recognised form is the exception, since the form settles what
     // it takes part in and the constant itself needs no bound.
@@ -773,6 +778,114 @@ void Inference::carry(const Node &node, int pin) {
     if (!bounds_[*at]) {
         bounds_[*at] = of_pin(node, pin, nullptr, bounds_);
     }
+}
+
+// A value is never carried with a step finer than the finest step of what reads
+// it: a reader rounds it to that step anyway, so the finer bits would be
+// computed and thrown away. The magnitude and the sign are untouched, and a
+// place's step is its own.
+void Inference::coarsen_steps() {
+    // a value at (node, pin) is read by every pin that holds it
+    std::vector<std::vector<std::size_t>> readers(keys_.size());
+    for (std::size_t at = 0; at < keys_.size(); ++at) {
+        const Node &node = *keys_[at].node;
+        const std::optional<Source> &held =
+                node.pins[static_cast<std::size_t>(keys_[at].pin)];
+        if (!held || held->node == nullptr) {
+            continue;
+        }
+        const std::optional<std::size_t> from =
+                index_of(*held->node, held->pin);
+        if (from) {
+            readers[*from].push_back(at);
+        }
+    }
+
+    std::vector<float> carried(keys_.size(), 0.0f);
+    for (std::size_t at = 0; at < keys_.size(); ++at) {
+        if (bounds_[at]) {
+            carried[at] = bounds_[at]->step;
+        }
+    }
+
+    // coarsening a result coarsens what it reads, so the walk repeats until no
+    // value moves. Steps only coarsen, and a value is bounded above by the
+    // coarsest place it reaches, so it settles.
+    bool moved = true;
+    while (moved) {
+        moved = false;
+        for (std::size_t at = 0; at < keys_.size(); ++at) {
+            if (carried[at] <= 0.0f || !bounds_[at]) {
+                continue;
+            }
+            const Node &node = *keys_[at].node;
+            // a place states its own step, and a constant its own value
+            if (dynamic_cast<const Parameter *>(&node) != nullptr
+                || dynamic_cast<const Constant *>(&node) != nullptr) {
+                continue;
+            }
+            if (dynamic_cast<const State *>(&node) != nullptr
+                && keys_[at].pin == State::output) {
+                continue;
+            }
+            float finest = 0.0f;
+            for (std::size_t reader : readers[at]) {
+                const float step = reading_step(*keys_[reader].node,
+                                                keys_[reader].pin, carried);
+                if (step <= 0.0f) {
+                    continue;
+                }
+                finest = finest <= 0.0f ? step : std::min(finest, step);
+            }
+            if (finest > 0.0f && carried[at] < finest) {
+                carried[at] = finest;
+                moved       = true;
+            }
+        }
+    }
+
+    for (std::size_t at = 0; at < keys_.size(); ++at) {
+        if (carried[at] <= 0.0f || !bounds_[at]
+            || carried[at] == bounds_[at]->step) {
+            continue;
+        }
+        bounds_[at]->step = carried[at];
+        // a wire is an equality, so the pins that hold the value carry it too
+        for (std::size_t reader : readers[at]) {
+            if (dynamic_cast<const Parameter *>(keys_[reader].node)
+                != nullptr) {
+                continue; // a sink states its own bound
+            }
+            if (bounds_[reader]) {
+                bounds_[reader]->step = carried[at];
+            }
+        }
+    }
+}
+
+// The step at which a reader holds its operands: a computation at the step of
+// its own result, a state at its own step, a sink at the step it states. A
+// comparison is held at no step, and so is a selector's index.
+float Inference::reading_step(const Node &node, int pin,
+                              const std::vector<float> &carried) const {
+    if (dynamic_cast<const Parameter *>(&node) != nullptr) {
+        const std::optional<std::size_t> at = index_of(node, pin);
+        return at && bounds_[*at] ? bounds_[*at]->step : 0.0f;
+    }
+    if (dynamic_cast<const Constant *>(&node) != nullptr
+        || dynamic_cast<const Comparator *>(&node) != nullptr) {
+        return 0.0f;
+    }
+    if (dynamic_cast<const Multiplexer *>(&node) != nullptr
+        && pin == Multiplexer::select) {
+        return 0.0f;
+    }
+    if (dynamic_cast<const State *>(&node) != nullptr) {
+        const std::optional<std::size_t> at = index_of(node, State::output);
+        return at ? carried[*at] : 0.0f;
+    }
+    const std::optional<std::size_t> at = index_of(node, Operation::output);
+    return at ? carried[*at] : 0.0f;
 }
 
 std::optional<Bound> Inference::bound(const Node &node, int pin) const {
