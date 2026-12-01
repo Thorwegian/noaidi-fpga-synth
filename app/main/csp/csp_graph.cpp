@@ -111,10 +111,11 @@ void Walk::visit_pin(const Node &node, int pin, int width) {
     if (pin < 0 || static_cast<std::size_t>(pin) >= node.pins.size()) {
         return;
     }
-    const std::optional<Source> &held =
+    const std::optional<PinRef> &held =
             node.pins[static_cast<std::size_t>(pin)];
     if (!held || held->node == nullptr) {
-        refuse(Refusal::Kind::open_pin, node, pin, "a pin holds no source");
+        refuse(Refusal::Kind::open_pin, node, pin,
+               "a sink pin points at no source");
         return;
     }
     const int inner = held->node->size;
@@ -140,11 +141,11 @@ void Walk::visit(const Node &node, int pin) {
     }
 
     if (dynamic_cast<const State *>(&node) != nullptr) {
-        if (pin == State::output) {
+        if (pin == State::source) {
             steps_.push_back(
                     Step{Step::Kind::state_read, &node, pin, node.size});
             done_.push_back(key);
-            visit_pin(node, State::input, node.size);
+            visit_pin(node, State::sink, node.size);
             steps_.push_back(
                     Step{Step::Kind::state_write, &node, pin, node.size});
         } else {
@@ -161,13 +162,13 @@ void Walk::visit(const Node &node, int pin) {
     }
 
     on_the_way_.push_back(key);
-    for (int at = Operation::input; at < static_cast<int>(node.pins.size());
+    for (int at = Operation::sink; at < static_cast<int>(node.pins.size());
          ++at) {
         visit_pin(node, at, node.size);
     }
     on_the_way_.pop_back();
     steps_.push_back(
-            Step{Step::Kind::operation, &node, Operation::output, node.size});
+            Step{Step::Kind::operation, &node, Operation::source, node.size});
     done_.push_back(key);
 }
 
@@ -182,7 +183,7 @@ void Inference::collect(const Node &node) {
         return;
     }
     nodes_.push_back(&node);
-    for (const std::optional<Source> &held : node.pins) {
+    for (const std::optional<PinRef> &held : node.pins) {
         if (held && held->node != nullptr) {
             collect(*held->node);
         }
@@ -278,28 +279,28 @@ void Inference::of(const Node &root) {
             }
         } else if (const auto *constant =
                            dynamic_cast<const Constant *>(node)) {
-            force_type(*node, Constant::output, constant->type);
+            force_type(*node, Constant::source, constant->type);
         } else if (dynamic_cast<const State *>(node) != nullptr) {
-            join_types(*node, State::input, *node, State::output);
+            join_types(*node, State::sink, *node, State::source);
         } else if (dynamic_cast<const Comparator *>(node) != nullptr) {
-            join_types(*node, Operation::input, *node, Operation::input + 1);
-            force_type(*node, Operation::output, DataType::integer);
+            join_types(*node, Operation::sink, *node, Operation::sink + 1);
+            force_type(*node, Operation::source, DataType::integer);
         } else if (dynamic_cast<const Multiplexer *>(node) != nullptr) {
             force_type(*node, Multiplexer::select, DataType::integer);
             const int sources = static_cast<int>(node->pins.size()) - 2;
             for (int at = 0; at < sources; ++at) {
-                join_types(*node, Operation::output, *node,
-                           Multiplexer::source + at);
+                join_types(*node, Operation::source, *node,
+                           Multiplexer::value + at);
             }
         } else if (dynamic_cast<const Operation *>(node) != nullptr) {
             for (int pin = 0; pin < static_cast<int>(node->pins.size());
                  ++pin) {
-                join_types(*node, Operation::output, *node, pin);
+                join_types(*node, Operation::source, *node, pin);
                 force_type(*node, pin, DataType::real);
             }
         }
         for (int pin = 0; pin < static_cast<int>(node->pins.size()); ++pin) {
-            const std::optional<Source> &held =
+            const std::optional<PinRef> &held =
                     node->pins[static_cast<std::size_t>(pin)];
             if (held && held->node != nullptr) {
                 join_types(*node, pin, *held->node, held->pin);
@@ -307,13 +308,12 @@ void Inference::of(const Node &root) {
         }
     }
 
-    // ---- the bounds, and a state's own from its source with the state's own
-    // term left out: that is what closes a loop instead of widening it
+    // ---- the bounds, and a state's own from its sink with the state's own term
+    // left out: that is what closes a loop instead of widening it
     derive_state_bounds();
 
-    // what the closing worked out was with a state left out of its own source:
-    // it gave the states their bounds, and it is not the answer for anything
-    // else
+    // what the closing worked out was with a state left out of its own sink: it
+    // gave the states their bounds, and it is not the answer for anything else
     std::fill(bounds_.begin(), bounds_.end(), std::nullopt);
 
     for (const Node *node : nodes_) {
@@ -350,7 +350,7 @@ void Inference::derive_state_bounds() {
 // source may read another state, which is settled first: a cycle of states has
 // no first one, and is refused.
 void Inference::settle(const State &state) {
-    const std::optional<std::size_t> at = index_of(state, State::output);
+    const std::optional<std::size_t> at = index_of(state, State::source);
     if (!at || settled_[*at]) {
         return;
     }
@@ -364,7 +364,7 @@ void Inference::settle(const State &state) {
     settling_.push_back(&state);
     std::vector<std::optional<Bound>> cache(keys_.size());
     const std::optional<Bound> closed =
-            of_pin(state, State::input, &state, cache);
+            of_pin(state, State::sink, &state, cache);
     settling_.pop_back();
     state_bounds_[*at] = closed;
     settled_[*at]      = true;
@@ -372,27 +372,27 @@ void Inference::settle(const State &state) {
 
 // The state's own term, and only it: the state itself, or its negation, which
 // is one of the forms the compiler recognises.
-bool Inference::is_cut_term(const Source &source, const State *cut) const {
-    if (cut == nullptr || source.node == nullptr) {
+bool Inference::is_cut_term(const PinRef &pin, const State *cut) const {
+    if (cut == nullptr || pin.node == nullptr) {
         return false;
     }
-    if (source.node == cut) {
-        return source.pin == State::output;
+    if (pin.node == cut) {
+        return pin.pin == State::source;
     }
-    const auto *product = dynamic_cast<const Product *>(source.node);
+    const auto *product = dynamic_cast<const Product *>(pin.node);
     if (product == nullptr) {
         return false;
     }
     bool has_cut       = false;
     bool has_minus_one = false;
-    for (int pin = Operation::input;
+    for (int pin = Operation::sink;
          pin < static_cast<int>(product->pins.size()); ++pin) {
-        const std::optional<Source> &held =
+        const std::optional<PinRef> &held =
                 product->pins[static_cast<std::size_t>(pin)];
         if (!held || held->node == nullptr) {
             return false;
         }
-        if (held->node == cut && held->pin == State::output) {
+        if (held->node == cut && held->pin == State::source) {
             has_cut = true;
             continue;
         }
@@ -422,12 +422,12 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
     if (kind && *kind == DataType::integer) {
         std::optional<Bound> counted;
         if (dynamic_cast<const State *>(&node) != nullptr) {
-            if (pin == State::output) {
+            if (pin == State::source) {
                 if (&node != cut) {
                     settle(static_cast<const State &>(node));
                     counted = state_bounds_[*at];
                 }
-            } else if (const std::optional<Source> &held =
+            } else if (const std::optional<PinRef> &held =
                                node.pins[static_cast<std::size_t>(pin)]) {
                 if (held->node != nullptr) {
                     counted = of_pin(*held->node, held->pin, cut, cache);
@@ -446,23 +446,23 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
                 }
             }
         } else if (const auto *constant = dynamic_cast<const Constant *>(&node);
-                   constant != nullptr && pin == Constant::output) {
+                   constant != nullptr && pin == Constant::source) {
             counted = constant->bound();
         } else if (dynamic_cast<const Comparator *>(&node) != nullptr
-                   && pin == Operation::output) {
+                   && pin == Operation::source) {
             counted      = Bound{};
             counted->max = 1; // the two values of a bit
         } else if (dynamic_cast<const Multiplexer *>(&node) != nullptr
-                   && pin == Operation::output) {
+                   && pin == Operation::source) {
             // its values are members of one set, so its max is theirs
             std::optional<int> one_max;
             bool mixed          = false;
             bool any            = false;
             bool unknown_source = false;
             const int pin_count = static_cast<int>(node.pins.size());
-            for (int source = Multiplexer::source; source < pin_count;
+            for (int source = Multiplexer::value; source < pin_count;
                  ++source) {
-                const std::optional<Source> &held =
+                const std::optional<PinRef> &held =
                         node.pins[static_cast<std::size_t>(source)];
                 if (!held || held->node == nullptr) {
                     continue;
@@ -491,7 +491,7 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
                 counted      = Bound{};
                 counted->max = *one_max;
             }
-        } else if (const std::optional<Source> &held =
+        } else if (const std::optional<PinRef> &held =
                            node.pins[static_cast<std::size_t>(pin)]) {
             if (held->node != nullptr) {
                 counted = of_pin(*held->node, held->pin, cut, cache);
@@ -504,13 +504,13 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
     std::optional<Bound> result;
 
     if (dynamic_cast<const State *>(&node) != nullptr) {
-        if (pin == State::output) {
+        if (pin == State::source) {
             if (&node != cut) {
                 settle(static_cast<const State &>(node));
                 result = state_bounds_[*at];
             }
         } else {
-            const std::optional<Source> &held =
+            const std::optional<PinRef> &held =
                     node.pins[static_cast<std::size_t>(pin)];
             if (held && held->node != nullptr) {
                 result = of_pin(*held->node, held->pin, cut, cache);
@@ -533,19 +533,19 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
     } else if (const auto *constant = dynamic_cast<const Constant *>(&node)) {
         result = constant->bound();
     } else if (dynamic_cast<const Operation *>(&node) != nullptr) {
-        if (pin == Operation::output) {
+        if (pin == Operation::source) {
             const int operands = static_cast<int>(node.pins.size()) - 1;
             std::vector<Bound> known;
             int unknown = 0;
             const bool is_multiplexer =
                     dynamic_cast<const Multiplexer *>(&node) != nullptr;
             const int first = is_multiplexer
-                                      ? static_cast<int>(Multiplexer::source)
-                                      : static_cast<int>(Operation::input);
+                                      ? static_cast<int>(Multiplexer::value)
+                                      : static_cast<int>(Operation::sink);
             const int count = is_multiplexer ? operands - 1 : operands;
             for (int at_operand = 0; at_operand < count; ++at_operand) {
                 const int operand_pin = first + at_operand;
-                const std::optional<Source> &held =
+                const std::optional<PinRef> &held =
                         node.pins[static_cast<std::size_t>(operand_pin)];
                 // the state being closed is the one value a change does not
                 // read: it is what the change is added to, and its own term is
@@ -604,7 +604,7 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
                         // be positive, so nothing is added on that side of zero
                         for (int at_operand = 0; at_operand < count;
                              ++at_operand) {
-                            const std::optional<Source> &held =
+                            const std::optional<PinRef> &held =
                                     node.pins[static_cast<std::size_t>(
                                             first + at_operand)];
                             if (held && is_cut_term(*held, cut)) {
@@ -623,7 +623,7 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
                             for (int pin = 0;
                                  pin < static_cast<int>(negation->pins.size());
                                  ++pin) {
-                                const std::optional<Source> &inner =
+                                const std::optional<PinRef> &inner =
                                         negation->pins[static_cast<std::size_t>(
                                                 pin)];
                                 const auto *factor =
@@ -720,14 +720,14 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
                 }
             }
         } else {
-            const std::optional<Source> &held =
+            const std::optional<PinRef> &held =
                     node.pins[static_cast<std::size_t>(pin)];
             if (held && held->node != nullptr) {
                 result = of_pin(*held->node, held->pin, cut, cache);
             }
         }
     } else {
-        const std::optional<Source> &held =
+        const std::optional<PinRef> &held =
                 node.pins[static_cast<std::size_t>(pin)];
         if (held && held->node != nullptr) {
             result = of_pin(*held->node, held->pin, cut, cache);
@@ -757,7 +757,7 @@ void Inference::coarsen_steps() {
     std::vector<std::vector<std::size_t>> readers(keys_.size());
     for (std::size_t at = 0; at < keys_.size(); ++at) {
         const Node &node = *keys_[at].node;
-        const std::optional<Source> &held =
+        const std::optional<PinRef> &held =
                 node.pins[static_cast<std::size_t>(keys_[at].pin)];
         if (!held || held->node == nullptr) {
             continue;
@@ -793,7 +793,7 @@ void Inference::coarsen_steps() {
                 continue;
             }
             if (dynamic_cast<const State *>(&node) != nullptr
-                && keys_[at].pin == State::output) {
+                && keys_[at].pin == State::source) {
                 continue;
             }
             float finest = 0.0f;
@@ -849,10 +849,10 @@ float Inference::reading_step(const Node &node, int pin,
         return 0.0f;
     }
     if (dynamic_cast<const State *>(&node) != nullptr) {
-        const std::optional<std::size_t> at = index_of(node, State::output);
+        const std::optional<std::size_t> at = index_of(node, State::source);
         return at ? carried[*at] : 0.0f;
     }
-    const std::optional<std::size_t> at = index_of(node, Operation::output);
+    const std::optional<std::size_t> at = index_of(node, Operation::source);
     return at ? carried[*at] : 0.0f;
 }
 

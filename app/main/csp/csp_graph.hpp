@@ -31,8 +31,10 @@ enum class DataType { integer, real };
 
 struct Node;
 
-// A source is a node and one of its pins. It is what a pin holds.
-struct Source {
+// What a sink pin holds: the pointer to the source pin it reads. A value lives
+// at a source pin, and a sink holds nothing but this, so a wire has one value
+// and one bound, at its source.
+struct PinRef {
     const Node *node = nullptr;
     int pin          = 0;
 };
@@ -62,7 +64,7 @@ struct Node {
     explicit Node(int pins) : pins(static_cast<std::size_t>(pins)) {}
     virtual ~Node() = default;
 
-    std::vector<std::optional<Source>> pins;
+    std::vector<std::optional<PinRef>> pins;
 
     int size = 1;
 };
@@ -87,7 +89,7 @@ struct Parameter : Node {
 // A value the graph keeps between passes: z^-1. The pass writes it and the next
 // pass reads it, and nothing else does.
 struct State : Node {
-    enum Pin { input, output, count };
+    enum Pin { sink, source, count };
 
     State() : Node(count) {}
 };
@@ -95,7 +97,7 @@ struct State : Node {
 // ---- computations ---------------------------------------------------------
 
 struct Operation : Node {
-    enum Pin { output, input, count };
+    enum Pin { source, sink, count };
 
     explicit Operation(int operands) : Node(1 + operands) {}
 };
@@ -120,14 +122,14 @@ struct AbsoluteValue : Operation {
     AbsoluteValue() : Operation(1) {}
 };
 
-// Two inputs of one data type, one bit out: which of them is higher.
+// Two sinks of one data type, one source: which of them is higher.
 struct Comparator : Operation {
     Comparator() : Operation(2) {}
 };
 
-// One of its sources, chosen by an integer.
+// One of its values, chosen by an integer.
 struct Multiplexer : Operation {
-    enum Pin { select = 1, source = 2 };
+    enum Pin { select = 1, value = 2 };
 
     explicit Multiplexer(int sources) : Operation(1 + sources) {}
 };
@@ -138,7 +140,7 @@ struct Multiplexer : Operation {
 // scale a constant is. An integer constant is the exception, since its value is
 // one member of a set, and it states that set.
 struct Constant : Node {
-    enum Pin { output, count };
+    enum Pin { source, count };
 
     explicit Constant(float value) : Node(count), value(value) {}
 
@@ -247,7 +249,7 @@ private:
                        const std::vector<float> &carried) const;
     std::optional<Bound> of_pin(const Node &node, int pin, const State *cut,
                                 std::vector<std::optional<Bound>> &cache);
-    bool is_cut_term(const Source &source, const State *cut) const;
+    bool is_cut_term(const PinRef &pin, const State *cut) const;
     void join_types(const Node &a, int pin_a, const Node &b, int pin_b);
     void force_type(const Node &node, int pin, DataType type);
     std::optional<std::size_t> index_of(const Node &node, int pin) const;

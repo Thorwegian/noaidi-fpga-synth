@@ -151,75 +151,72 @@ struct Envelope {
     Multiplexer next_stage{3};
 
     Envelope() {
-        target.pins[Multiplexer::select]     = {&stage, State::output};
-        target.pins[Multiplexer::source]     = {&knobs,
-                                                EnvelopeKnobs::target_attack};
-        target.pins[Multiplexer::source + 1] = {&knobs,
-                                                EnvelopeKnobs::target_decay};
-        target.pins[Multiplexer::source + 2] = {&knobs,
-                                                EnvelopeKnobs::target_release};
+        target.pins[Multiplexer::select]    = {&stage, State::source};
+        target.pins[Multiplexer::value]     = {&knobs,
+                                               EnvelopeKnobs::target_attack};
+        target.pins[Multiplexer::value + 1] = {&knobs,
+                                               EnvelopeKnobs::target_decay};
+        target.pins[Multiplexer::value + 2] = {&knobs,
+                                               EnvelopeKnobs::target_release};
 
-        rate.pins[Multiplexer::select] = {&stage, State::output};
-        rate.pins[Multiplexer::source] = {&knobs, EnvelopeKnobs::rate_attack};
-        rate.pins[Multiplexer::source + 1] = {&knobs,
-                                              EnvelopeKnobs::rate_decay};
-        rate.pins[Multiplexer::source + 2] = {&knobs,
-                                              EnvelopeKnobs::rate_release};
+        rate.pins[Multiplexer::select] = {&stage, State::source};
+        rate.pins[Multiplexer::value]  = {&knobs, EnvelopeKnobs::rate_attack};
+        rate.pins[Multiplexer::value + 1] = {&knobs, EnvelopeKnobs::rate_decay};
+        rate.pins[Multiplexer::value + 2] = {&knobs,
+                                             EnvelopeKnobs::rate_release};
 
-        negated.pins[Operation::input]     = {&level, State::output};
-        negated.pins[Operation::input + 1] = {&minus_one, Constant::output};
+        negated.pins[Operation::sink]     = {&level, State::source};
+        negated.pins[Operation::sink + 1] = {&minus_one, Constant::source};
 
-        distance.pins[Operation::input]     = {&target, Operation::output};
-        distance.pins[Operation::input + 1] = {&negated, Operation::output};
+        distance.pins[Operation::sink]     = {&target, Operation::source};
+        distance.pins[Operation::sink + 1] = {&negated, Operation::source};
 
-        step_product.pins[Operation::input]     = {&rate, Operation::output};
-        step_product.pins[Operation::input + 1] = {&distance,
-                                                   Operation::output};
+        step_product.pins[Operation::sink]     = {&rate, Operation::source};
+        step_product.pins[Operation::sink + 1] = {&distance, Operation::source};
 
-        raised.pins[Operation::input]     = {&level, State::output};
-        raised.pins[Operation::input + 1] = {&step_product, Operation::output};
-        level.pins[State::input]          = {&raised, Operation::output};
+        raised.pins[Operation::sink]     = {&level, State::source};
+        raised.pins[Operation::sink + 1] = {&step_product, Operation::source};
+        level.pins[State::sink]          = {&raised, Operation::source};
 
-        reached.pins[Operation::input]     = {&level, State::output};
-        reached.pins[Operation::input + 1] = {&one, Constant::output};
+        reached.pins[Operation::sink]     = {&level, State::source};
+        reached.pins[Operation::sink + 1] = {&one, Constant::source};
 
         // attack: the gate up is release, and pressed it is decay once the
         // level is full scale and attack until then
-        attack_down.pins[Multiplexer::select] = {&reached, Operation::output};
-        attack_down.pins[Multiplexer::source] = {&attack_stage,
-                                                 Constant::output};
-        attack_down.pins[Multiplexer::source + 1] = {&decay_stage,
-                                                     Constant::output};
+        attack_down.pins[Multiplexer::select] = {&reached, Operation::source};
+        attack_down.pins[Multiplexer::value]  = {&attack_stage,
+                                                 Constant::source};
+        attack_down.pins[Multiplexer::value + 1] = {&decay_stage,
+                                                    Constant::source};
         attack_next.pins[Multiplexer::select] = {&knobs, EnvelopeKnobs::gate};
-        attack_next.pins[Multiplexer::source] = {&release_stage,
-                                                 Constant::output};
-        attack_next.pins[Multiplexer::source + 1] = {&attack_down,
-                                                     Operation::output};
+        attack_next.pins[Multiplexer::value]  = {&release_stage,
+                                                 Constant::source};
+        attack_next.pins[Multiplexer::value + 1] = {&attack_down,
+                                                    Operation::source};
 
         // decay: the gate up is release, and pressed it stays
-        decay_next.pins[Multiplexer::select] = {&knobs, EnvelopeKnobs::gate};
-        decay_next.pins[Multiplexer::source] = {&release_stage,
-                                                Constant::output};
-        decay_next.pins[Multiplexer::source + 1] = {&decay_stage,
-                                                    Constant::output};
+        decay_next.pins[Multiplexer::select]    = {&knobs, EnvelopeKnobs::gate};
+        decay_next.pins[Multiplexer::value]     = {&release_stage,
+                                                   Constant::source};
+        decay_next.pins[Multiplexer::value + 1] = {&decay_stage,
+                                                   Constant::source};
 
         // release: the gate up is release, and pressed again it is attack
         release_next.pins[Multiplexer::select] = {&knobs, EnvelopeKnobs::gate};
-        release_next.pins[Multiplexer::source] = {&release_stage,
-                                                  Constant::output};
-        release_next.pins[Multiplexer::source + 1] = {&attack_stage,
-                                                      Constant::output};
+        release_next.pins[Multiplexer::value]  = {&release_stage,
+                                                  Constant::source};
+        release_next.pins[Multiplexer::value + 1] = {&attack_stage,
+                                                     Constant::source};
 
-        next_stage.pins[Multiplexer::select]     = {&stage, State::output};
-        next_stage.pins[Multiplexer::source]     = {&attack_next,
-                                                    Operation::output};
-        next_stage.pins[Multiplexer::source + 1] = {&decay_next,
-                                                    Operation::output};
-        next_stage.pins[Multiplexer::source + 2] = {&release_next,
-                                                    Operation::output};
-        stage.pins[State::input] = {&next_stage, Operation::output};
+        next_stage.pins[Multiplexer::select] = {&stage, State::source};
+        next_stage.pins[Multiplexer::value] = {&attack_next, Operation::source};
+        next_stage.pins[Multiplexer::value + 1] = {&decay_next,
+                                                   Operation::source};
+        next_stage.pins[Multiplexer::value + 2] = {&release_next,
+                                                   Operation::source};
+        stage.pins[State::sink] = {&next_stage, Operation::source};
 
-        sink.pins[GainSink::gain] = {&level, State::output};
+        sink.pins[GainSink::gain] = {&level, State::source};
     }
 };
 
@@ -263,29 +260,28 @@ struct Lfo {
     Sum wave{2};
 
     Lfo() {
-        advance.pins[Operation::input]     = {&phase, State::output};
-        advance.pins[Operation::input + 1] = {&knobs, LfoKnobs::rate};
-        phase.pins[State::input]           = {&advance, Operation::output};
+        advance.pins[Operation::sink]     = {&phase, State::source};
+        advance.pins[Operation::sink + 1] = {&knobs, LfoKnobs::rate};
+        phase.pins[State::sink]           = {&advance, Operation::source};
 
-        negated_half.pins[Operation::input]     = {&half, Constant::output};
-        negated_half.pins[Operation::input + 1] = {&minus_one,
-                                                   Constant::output};
+        negated_half.pins[Operation::sink]     = {&half, Constant::source};
+        negated_half.pins[Operation::sink + 1] = {&minus_one, Constant::source};
 
-        offset.pins[Operation::input]     = {&phase, State::output};
-        offset.pins[Operation::input + 1] = {&negated_half, Operation::output};
+        offset.pins[Operation::sink]     = {&phase, State::source};
+        offset.pins[Operation::sink + 1] = {&negated_half, Operation::source};
 
-        folded.pins[Operation::input] = {&offset, Operation::output};
+        folded.pins[Operation::sink] = {&offset, Operation::source};
 
-        scaled.pins[Operation::input]     = {&four, Constant::output};
-        scaled.pins[Operation::input + 1] = {&folded, Operation::output};
+        scaled.pins[Operation::sink]     = {&four, Constant::source};
+        scaled.pins[Operation::sink + 1] = {&folded, Operation::source};
 
-        negated_one.pins[Operation::input]     = {&one, Constant::output};
-        negated_one.pins[Operation::input + 1] = {&minus_one, Constant::output};
+        negated_one.pins[Operation::sink]     = {&one, Constant::source};
+        negated_one.pins[Operation::sink + 1] = {&minus_one, Constant::source};
 
-        wave.pins[Operation::input]     = {&scaled, Operation::output};
-        wave.pins[Operation::input + 1] = {&negated_one, Operation::output};
+        wave.pins[Operation::sink]     = {&scaled, Operation::source};
+        wave.pins[Operation::sink + 1] = {&negated_one, Operation::source};
 
-        sink.pins[WaveSink::wave] = {&wave, Operation::output};
+        sink.pins[WaveSink::wave] = {&wave, Operation::source};
     }
 };
 
@@ -297,7 +293,7 @@ void test_the_level_closes_on_its_source() {
     inference.of(envelope.sink);
 
     const std::optional<Bound> bound =
-            inference.bound(envelope.level, State::output);
+            inference.bound(envelope.level, State::source);
     if (bound) {
         std::printf("level %s\n", to_text(*bound, DataType::real).c_str());
     }
@@ -312,16 +308,16 @@ void test_the_stage_is_the_set_it_selects() {
     Inference inference;
     inference.of(envelope.sink);
 
-    check(inference.type(envelope.stage, State::output) == DataType::integer,
+    check(inference.type(envelope.stage, State::source) == DataType::integer,
           "a stage is an integer, so its bound is a count");
     const std::optional<Bound> stage =
-            inference.bound(envelope.stage, State::output);
+            inference.bound(envelope.stage, State::source);
     check(stage && stage->max == 2,
           "the stage's set runs from zero to two, three values");
     check(stage && bits(*stage, DataType::integer) == 2,
           "and two bits hold them");
     const std::optional<Bound> reached =
-            inference.bound(envelope.reached, Operation::output);
+            inference.bound(envelope.reached, Operation::source);
     check(reached && reached->max == 1
                   && bits(*reached, DataType::integer) == 1,
           "a comparator's set is a bit, and it takes one bit");
@@ -343,15 +339,15 @@ void test_the_gate_drives_the_stage() {
     // an attack ends in decay at full scale, and a released stage goes back to
     // attack when the key is pressed again
     const std::optional<Bound> attack_next =
-            inference.bound(envelope.attack_next, Operation::output);
+            inference.bound(envelope.attack_next, Operation::source);
     check(attack_next && attack_next->max == 2,
           "an attack's next stage runs over all three stages");
     const std::optional<Bound> decay_next =
-            inference.bound(envelope.decay_next, Operation::output);
+            inference.bound(envelope.decay_next, Operation::source);
     check(decay_next && decay_next->max == 2,
           "a decay's holds decay and release");
     const std::optional<Bound> release_next =
-            inference.bound(envelope.release_next, Operation::output);
+            inference.bound(envelope.release_next, Operation::source);
     check(release_next && release_next->max == 2,
           "a release's holds release and attack");
 }
@@ -396,50 +392,50 @@ struct TwoKnobs : Parameter {
 void test_a_sum_adds_magnitudes() {
     TwoKnobs knobs{8.0f, false, 8.0f, false};
     Sum sum{2};
-    sum.pins[Operation::input]     = {&knobs, TwoKnobs::a};
-    sum.pins[Operation::input + 1] = {&knobs, TwoKnobs::b};
+    sum.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+    sum.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
     GainSink sink;
-    sink.pins[GainSink::gain] = {&sum, Operation::output};
+    sink.pins[GainSink::gain] = {&sum, Operation::source};
 
     Inference inference;
     inference.of(sink);
-    check(is(inference.bound(sum, Operation::output), 16.0f, step, false),
+    check(is(inference.bound(sum, Operation::source), 16.0f, step, false),
           "a sum of two magnitudes of 8 has a magnitude of 16, and stays unsigned");
 }
 
 void test_the_minimum_of_unsigned_is_smaller() {
     TwoKnobs knobs{8.0f, false, 1.0f, false};
     Minimum smaller{2};
-    smaller.pins[Operation::input]     = {&knobs, TwoKnobs::a};
-    smaller.pins[Operation::input + 1] = {&knobs, TwoKnobs::b};
+    smaller.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+    smaller.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
     Maximum larger{2};
-    larger.pins[Operation::input]     = {&knobs, TwoKnobs::a};
-    larger.pins[Operation::input + 1] = {&knobs, TwoKnobs::b};
+    larger.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+    larger.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
     Sum both{2};
-    both.pins[Operation::input]     = {&smaller, Operation::output};
-    both.pins[Operation::input + 1] = {&larger, Operation::output};
+    both.pins[Operation::sink]     = {&smaller, Operation::source};
+    both.pins[Operation::sink + 1] = {&larger, Operation::source};
     GainSink sink;
-    sink.pins[GainSink::gain] = {&both, Operation::output};
+    sink.pins[GainSink::gain] = {&both, Operation::source};
 
     Inference inference;
     inference.of(sink);
-    check(is(inference.bound(smaller, Operation::output), 1.0f, step, false),
+    check(is(inference.bound(smaller, Operation::source), 1.0f, step, false),
           "a minimum of two unsigned values keeps the smaller magnitude");
-    check(is(inference.bound(larger, Operation::output), 8.0f, step, false),
+    check(is(inference.bound(larger, Operation::source), 8.0f, step, false),
           "a maximum keeps the larger");
 }
 
 void test_a_signed_operand_makes_the_sum_signed() {
     TwoKnobs knobs{8.0f, false, 2.0f, true};
     Sum sum{2};
-    sum.pins[Operation::input]     = {&knobs, TwoKnobs::a};
-    sum.pins[Operation::input + 1] = {&knobs, TwoKnobs::b};
+    sum.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+    sum.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
     GainSink sink;
-    sink.pins[GainSink::gain] = {&sum, Operation::output};
+    sink.pins[GainSink::gain] = {&sum, Operation::source};
 
     Inference inference;
     inference.of(sink);
-    check(is(inference.bound(sum, Operation::output), 10.0f, step, true),
+    check(is(inference.bound(sum, Operation::source), 10.0f, step, true),
           "a signed operand makes the sum signed");
 }
 
@@ -452,33 +448,33 @@ void test_the_recognised_constants() {
     Constant minus_one{-1.0f};
 
     Product annihilated{2};
-    annihilated.pins[Operation::input]     = {&level, State::output};
-    annihilated.pins[Operation::input + 1] = {&zero, Constant::output};
+    annihilated.pins[Operation::sink]     = {&level, State::source};
+    annihilated.pins[Operation::sink + 1] = {&zero, Constant::source};
 
     Product negated{2};
-    negated.pins[Operation::input]     = {&knobs, TwoKnobs::a};
-    negated.pins[Operation::input + 1] = {&minus_one, Constant::output};
+    negated.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+    negated.pins[Operation::sink + 1] = {&minus_one, Constant::source};
 
     Sum both{2};
-    both.pins[Operation::input]     = {&annihilated, Operation::output};
-    both.pins[Operation::input + 1] = {&negated, Operation::output};
+    both.pins[Operation::sink]     = {&annihilated, Operation::source};
+    both.pins[Operation::sink + 1] = {&negated, Operation::source};
     GainSink sink;
-    sink.pins[GainSink::gain] = {&both, Operation::output};
+    sink.pins[GainSink::gain] = {&both, Operation::source};
 
     Inference inference;
     inference.of(sink);
     const std::optional<Bound> none =
-            inference.bound(annihilated, Operation::output);
+            inference.bound(annihilated, Operation::source);
     check(none && none->magnitude == 0.0f && !none->is_signed,
           "a product by zero is zero, whatever the other factor's bound");
-    check(is(inference.bound(negated, Operation::output), 8.0f, step, true),
+    check(is(inference.bound(negated, Operation::source), 8.0f, step, true),
           "a product by minus one is a negation: the same magnitude, now signed");
 }
 
 void test_an_integer_where_a_real_belongs() {
     Envelope envelope;
     envelope.attack_next.pins[Multiplexer::select] = {&envelope.distance,
-                                                      Operation::output};
+                                                      Operation::source};
 
     Inference inference;
     inference.of(envelope.sink);
@@ -534,19 +530,19 @@ void show_the_listing() {
     show("rate release", inference, envelope.knobs,
          EnvelopeKnobs::rate_release);
     show("the target the stage picks", inference, envelope.target,
-         Operation::output);
+         Operation::source);
     show("the rate the stage picks", inference, envelope.rate,
-         Operation::output);
+         Operation::source);
     show("the distance to the target", inference, envelope.distance,
-         Operation::output);
+         Operation::source);
     show("the change each pass", inference, envelope.step_product,
-         Operation::output);
-    show("the level, a state", inference, envelope.level, State::output);
+         Operation::source);
+    show("the level, a state", inference, envelope.level, State::source);
     show("the stage's next value", inference, envelope.next_stage,
-         Operation::output);
-    show("the stage, a state", inference, envelope.stage, State::output);
+         Operation::source);
+    show("the stage, a state", inference, envelope.stage, State::source);
     show("at or above full scale", inference, envelope.reached,
-         Operation::output);
+         Operation::source);
     show("the gain, a parameter", inference, envelope.sink, GainSink::gain);
     std::printf("\n");
 }
@@ -560,12 +556,12 @@ void show_the_lfo() {
     std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
                 "bits");
     show("rate, the knob", inference, lfo.knobs, LfoKnobs::rate);
-    show("the phase's change", inference, lfo.advance, Operation::output);
-    show("the phase, a state", inference, lfo.phase, State::output);
-    show("the phase less a half", inference, lfo.offset, Operation::output);
-    show("folded", inference, lfo.folded, Operation::output);
-    show("four times", inference, lfo.scaled, Operation::output);
-    show("one less", inference, lfo.wave, Operation::output);
+    show("the phase's change", inference, lfo.advance, Operation::source);
+    show("the phase, a state", inference, lfo.phase, State::source);
+    show("the phase less a half", inference, lfo.offset, Operation::source);
+    show("folded", inference, lfo.folded, Operation::source);
+    show("four times", inference, lfo.scaled, Operation::source);
+    show("one less", inference, lfo.wave, Operation::source);
     show("the wave, a parameter", inference, lfo.sink, WaveSink::wave);
     for (const std::string &note : inference.notes()) {
         std::printf("NOTE %s\n", note.c_str());
@@ -610,13 +606,13 @@ void test_the_walks_refusals() {
         check(walk.refusals().size() == 1
                       && walk.refusals().front().kind
                                  == Refusal::Kind::open_pin,
-              "a pin that holds no source is refused");
+              "a sink pin that points at nothing is refused");
     }
     {
         Sum stuck{1};
-        stuck.pins[Operation::input] = {&stuck, Operation::output};
+        stuck.pins[Operation::sink] = {&stuck, Operation::source};
         GainSink sink;
-        sink.pins[GainSink::gain] = {&stuck, Operation::output};
+        sink.pins[GainSink::gain] = {&stuck, Operation::source};
         Walk walk;
         walk.from(sink, GainSink::gain);
         check(walk.refusals().size() == 1
@@ -631,54 +627,54 @@ void test_the_walks_refusals() {
 void test_a_state_of_one_parameter() {
     TwoKnobs knobs{8.0f, false, 2.0f, true};
     State held;
-    held.pins[State::input] = {&knobs, TwoKnobs::a};
+    held.pins[State::sink] = {&knobs, TwoKnobs::a};
     GainSink sink;
-    sink.pins[GainSink::gain] = {&held, State::output};
+    sink.pins[GainSink::gain] = {&held, State::source};
 
     Inference inference;
     inference.of(sink);
-    check(is(inference.bound(held, State::output), 8.0f, step, false),
+    check(is(inference.bound(held, State::source), 8.0f, step, false),
           "a state written by one parameter takes that parameter's bound");
 }
 
 void test_a_state_of_a_chain() {
     TwoKnobs knobs{8.0f, false, 8.0f, false};
     Sum change{2};
-    change.pins[Operation::input]     = {&knobs, TwoKnobs::a};
-    change.pins[Operation::input + 1] = {&knobs, TwoKnobs::b};
+    change.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+    change.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
     State accrued;
-    accrued.pins[State::input] = {&change, Operation::output};
+    accrued.pins[State::sink] = {&change, Operation::source};
     GainSink sink;
-    sink.pins[GainSink::gain] = {&accrued, State::output};
+    sink.pins[GainSink::gain] = {&accrued, State::source};
 
     Inference inference;
     inference.of(sink);
-    check(is(inference.bound(accrued, State::output), 16.0f, step, false),
+    check(is(inference.bound(accrued, State::source), 16.0f, step, false),
           "a state written by a chain takes the chain's bound, steps and all");
 }
 
 void test_a_change_reads_another_state_first() {
     TwoKnobs knobs{8.0f, false, 1.0f, false};
     State first;
-    first.pins[State::input] = {&knobs, TwoKnobs::a};
+    first.pins[State::sink] = {&knobs, TwoKnobs::a};
     State second;
-    second.pins[State::input] = {&first, State::output};
+    second.pins[State::sink] = {&first, State::source};
     GainSink sink;
-    sink.pins[GainSink::gain] = {&second, State::output};
+    sink.pins[GainSink::gain] = {&second, State::source};
 
     Inference inference;
     inference.of(sink);
-    check(is(inference.bound(second, State::output), 8.0f, step, false),
+    check(is(inference.bound(second, State::source), 8.0f, step, false),
           "a change that reads another state takes that state's bound first");
 }
 
 void test_a_cycle_of_states() {
     State left;
     State right;
-    left.pins[State::input]  = {&right, State::output};
-    right.pins[State::input] = {&left, State::output};
+    left.pins[State::sink]  = {&right, State::source};
+    right.pins[State::sink] = {&left, State::source};
     GainSink sink;
-    sink.pins[GainSink::gain] = {&left, State::output};
+    sink.pins[GainSink::gain] = {&left, State::source};
 
     Inference inference;
     inference.of(sink);
@@ -696,15 +692,15 @@ void test_a_cycle_of_states() {
 void test_a_state_nothing_reads() {
     TwoKnobs knobs{8.0f, false, 1.0f, false};
     State dead;
-    dead.pins[State::input] = {&knobs, TwoKnobs::a};
+    dead.pins[State::sink] = {&knobs, TwoKnobs::a};
     State live;
-    live.pins[State::input] = {&knobs, TwoKnobs::b};
+    live.pins[State::sink] = {&knobs, TwoKnobs::b};
     GainSink sink;
-    sink.pins[GainSink::gain] = {&live, State::output};
+    sink.pins[GainSink::gain] = {&live, State::source};
 
     Inference inference;
     inference.of(sink);
-    check(!inference.bound(dead, State::output),
+    check(!inference.bound(dead, State::source),
           "a state nothing reads is in no sink's expression, and has no bound");
     check(inference.notes().empty(), "and that is not a fault");
 }
@@ -713,19 +709,19 @@ void test_a_constant_is_its_value() {
     Constant four{4.0f};
     Constant minus_one{-1.0f};
     Product negated{2};
-    negated.pins[Operation::input]     = {&four, Constant::output};
-    negated.pins[Operation::input + 1] = {&minus_one, Constant::output};
+    negated.pins[Operation::sink]     = {&four, Constant::source};
+    negated.pins[Operation::sink + 1] = {&minus_one, Constant::source};
     GainSink sink;
-    sink.pins[GainSink::gain] = {&negated, Operation::output};
+    sink.pins[GainSink::gain] = {&negated, Operation::source};
 
     Inference inference;
     inference.of(sink);
-    const std::optional<Bound> value = inference.bound(four, Constant::output);
+    const std::optional<Bound> value = inference.bound(four, Constant::source);
     check(is(value, 4.0f, 4.0f, false),
           "a constant's bound is its value: 4 at 4");
     check(value && bits(*value, DataType::real) == 0,
           "and it takes no data bits, since a constant is code");
-    check(is(inference.bound(negated, Operation::output), 4.0f, 4.0f, true),
+    check(is(inference.bound(negated, Operation::source), 4.0f, 4.0f, true),
           "and a product of two constants is a constant: the same magnitude "
           "and step, now signed");
 }
@@ -743,15 +739,15 @@ void test_the_state_is_the_only_term_left_out() {
     State accrued;
     // the state's own term is left out of its change; the other operand has no
     // bound, and the change is not approximated by the operand it knows
-    change.pins[Operation::input]     = {&accrued, State::output};
-    change.pins[Operation::input + 1] = {&broken, OneValue::a};
-    accrued.pins[State::input]        = {&change, Operation::output};
+    change.pins[Operation::sink]     = {&accrued, State::source};
+    change.pins[Operation::sink + 1] = {&broken, OneValue::a};
+    accrued.pins[State::sink]        = {&change, Operation::source};
     GainSink sink;
-    sink.pins[GainSink::gain] = {&accrued, State::output};
+    sink.pins[GainSink::gain] = {&accrued, State::source};
 
     Inference inference;
     inference.of(sink);
-    check(!inference.bound(accrued, State::output),
+    check(!inference.bound(accrued, State::source),
           "a change is not approximated by the operands it happens to know");
 }
 
@@ -763,13 +759,13 @@ void test_the_change_takes_the_level_step() {
     inference.of(envelope.sink);
 
     const std::optional<Bound> change =
-            inference.bound(envelope.step_product, Operation::output);
+            inference.bound(envelope.step_product, Operation::source);
     check(is(change, 2.0f, rate_step * target_step, true),
           "the change each pass takes the level's step, 2^-20 times 2^-10");
     check(change && bits(*change, DataType::real) == 32,
           "and it takes 32 bits, one more than the unsigned level's 31, since "
           "it carries a sign");
-    check(is(inference.bound(envelope.level, State::output), 2.0f,
+    check(is(inference.bound(envelope.level, State::source), 2.0f,
              rate_step * target_step, false),
           "and the level it is written into keeps its own step");
 }
@@ -778,15 +774,15 @@ void test_the_strip_to_a_sink_takes_the_sink_step() {
     Envelope envelope;
     Constant zero{0.0f};
     Sum shown{2};
-    shown.pins[Operation::input]       = {&envelope.level, State::output};
-    shown.pins[Operation::input + 1]   = {&zero, Constant::output};
-    envelope.sink.pins[GainSink::gain] = {&shown, Operation::output};
+    shown.pins[Operation::sink]        = {&envelope.level, State::source};
+    shown.pins[Operation::sink + 1]    = {&zero, Constant::source};
+    envelope.sink.pins[GainSink::gain] = {&shown, Operation::source};
 
     Inference inference;
     inference.of(envelope.sink);
-    check(is(inference.bound(shown, Operation::output), 2.0f, step, false),
+    check(is(inference.bound(shown, Operation::source), 2.0f, step, false),
           "a value on a stateless path to a sink takes the sink's step");
-    check(is(inference.bound(envelope.level, State::output), 2.0f,
+    check(is(inference.bound(envelope.level, State::source), 2.0f,
              rate_step * target_step, false),
           "and the state it is read from is not narrowed");
 }
@@ -794,15 +790,15 @@ void test_the_strip_to_a_sink_takes_the_sink_step() {
 void test_the_finer_of_two_readers_governs() {
     TwoKnobs knobs{8.0f, false, 8.0f, false};
     Product product{2};
-    product.pins[Operation::input]     = {&knobs, TwoKnobs::a};
-    product.pins[Operation::input + 1] = {&knobs, TwoKnobs::b};
+    product.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+    product.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
     WideSink sink;
-    sink.pins[WideSink::coarse] = {&product, Operation::output};
-    sink.pins[WideSink::fine]   = {&product, Operation::output};
+    sink.pins[WideSink::coarse] = {&product, Operation::source};
+    sink.pins[WideSink::fine]   = {&product, Operation::source};
 
     Inference inference;
     inference.of(sink);
-    check(is(inference.bound(product, Operation::output), 64.0f, fine_step,
+    check(is(inference.bound(product, Operation::source), 64.0f, fine_step,
              false),
           "a value read at 2^-14 and at 2^-20 is carried at 2^-20: the finer "
           "governs");
@@ -818,14 +814,14 @@ void test_the_lfo() {
     check(inference.notes().empty(), "the LFO walks without a note");
 
     const std::optional<Bound> phase =
-            inference.bound(lfo.phase, State::output);
+            inference.bound(lfo.phase, State::source);
     check(is(phase, 1.0f, rate_step, false),
           "the phase spans one turn, at the rate's step");
     check(phase && bits(*phase, DataType::real) == 20,
           "one turn at 2^-20 takes 20 bits");
 
     const std::optional<Bound> wave =
-            inference.bound(lfo.wave, Operation::output);
+            inference.bound(lfo.wave, Operation::source);
     check(is(wave, 4.0f, step, true),
           "the wave is carried at the sink's step, and bounded at 4.0");
     check(wave && bits(*wave, DataType::real) == 17,
@@ -854,10 +850,10 @@ void test_a_stated_bound_that_admits_one_value() {
     OneValue knobs;
     Constant one{1.0f};
     Sum sum{2};
-    sum.pins[Operation::input]     = {&knobs, OneValue::a};
-    sum.pins[Operation::input + 1] = {&one, Constant::output};
+    sum.pins[Operation::sink]     = {&knobs, OneValue::a};
+    sum.pins[Operation::sink + 1] = {&one, Constant::source};
     GainSink sink;
-    sink.pins[GainSink::gain] = {&sum, Operation::output};
+    sink.pins[GainSink::gain] = {&sum, Operation::source};
 
     Inference inference;
     inference.of(sink);
@@ -874,12 +870,12 @@ void test_a_multiplexer_of_two_sets() {
     Constant on{DataType::integer, 1.0f, integer_max(1)};
     Constant running{DataType::integer, 1.0f, integer_max(2)};
     Multiplexer choice{3};
-    choice.pins[Multiplexer::select]     = {&index, Constant::output};
-    choice.pins[Multiplexer::source]     = {&on, Constant::output};
-    choice.pins[Multiplexer::source + 1] = {&running, Constant::output};
+    choice.pins[Multiplexer::select]    = {&index, Constant::source};
+    choice.pins[Multiplexer::value]     = {&on, Constant::source};
+    choice.pins[Multiplexer::value + 1] = {&running, Constant::source};
 
     CountSink sink{3};
-    sink.pins[CountSink::number] = {&choice, Operation::output};
+    sink.pins[CountSink::number] = {&choice, Operation::source};
 
     Inference inference;
     inference.of(sink);
