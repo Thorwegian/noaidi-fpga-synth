@@ -556,6 +556,8 @@ void show_the_listing() {
          Operation::source);
     show("the change each pass", inference, envelope.step_product,
          Operation::source);
+    show("the level's next value", inference, envelope.raised,
+         Operation::source);
     show("the level, a state", inference, envelope.level, State::source);
     show("the stage's next value", inference, envelope.next_stage,
          Operation::source);
