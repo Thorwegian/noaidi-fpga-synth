@@ -22,7 +22,11 @@ diagram that never asked.
 
 A diagram is a program written as a graph rather than as steps. Every value has
 one definition, the leaves are the graph's sources, the roots are its sinks, and
-what stands between them is exact. A compiler sees an expression DAG in single
+what stands between them is exact.
+
+A **sink** is a pin where a value arrives and a **source** is a pin where it
+leaves. A wire joins a source to a sink, the value and its bound live at the
+source, and the sink holds nothing but the pointer. A compiler sees an expression DAG in single
 assignment form, whose backward walk is the listing it generates machine code
 from; whoever runs it sees each sink as a function of the last pass and of what
 comes from outside the graph.
@@ -145,7 +149,7 @@ A diagram is understood by walking it, and the walk goes both ways.
 
 **Forward**, from a parameter and from a state's value, gathering what each
 value **can be**: a parameter's bound is the one the parameter states, and a
-state's is closed on its own source. The forward walk gives the bound.
+state's is closed on its own sink. The forward walk gives the bound.
 
 **Backward**, from a sink, and this is the direction the program comes
 from. Mirror the diagram, so that the sinks sit on the left: the list of
@@ -157,22 +161,22 @@ A part of the diagram that two sinks both need is computed once and the listing
 contains it once, which is what the walk's memory gives. The walk gives the
 listing its order, since a value is computed after everything it depends on.
 
-A state is cut in two by the walk, as a register cuts a loop: its output exists
-when the walk starts, so reading it is reading a register, and its input becomes
+A state is cut in two by the walk, as a register cuts a loop: its source exists
+when the walk starts, so reading it is reading a register, and its sink becomes
 an assignment further down the list.
 
 The walk also finds what a sink does not depend on, which is dead and gets no
 row.
 
-**The boundaries state their bounds.** A sink states what its output requires,
-the way a source states the precision of an input: the interface says how precise
-a value is where it enters or leaves the graph, and the graph works in between. A
-sink's bound is therefore a fact about the interface, not something inherited
-from what feeds it.
+**The boundaries state their bounds.** A sink parameter states what the value it
+receives requires, the way a source parameter states the precision of the value
+it gives: the interface says how precise a value is where it enters or leaves the
+graph, and the graph works in between. A sink's bound is therefore a fact about
+the interface, not something inherited from what feeds it.
 
 That requirement travels inward with the walk, and a value's step is coarsened to
 the finest step of what reads it (*A value's step*). It is the implicit cast of a
-value assigned to a coarser output, and it is the one place precision is safe to
+value assigned to a coarser sink, and it is the one place precision is safe to
 lose.
 
 The coarsening is legal only across a **stateless** path. A strip that crosses a
@@ -183,7 +187,7 @@ value and its sink that holds nothing may be narrowed.
 
 Where a bound arrives at a sink and does not fit the requirement,
 the compiler reports it rather than cutting it down to size: the sinks are the
-limit of what the graph can output.
+limit of what the graph delivers.
 
 **The walk establishes bounds, never values.** The model has no evaluator:
 nothing in it computes a node's value at a pass. What it computes is a bound, a
@@ -257,7 +261,7 @@ Two operands, of one data type, integer or real.
 
 ### Multiplexer
 
-Its values are its sources, and its index is an integer.
+Its values are its sinks, and its index is an integer.
 
 - **gives**: one of its values, unchanged. It routes a value and changes nothing
   about it;
@@ -271,7 +275,7 @@ Its values are its sources, and its index is an integer.
 
 ## What a location's bound is
 
-- a **state** takes the bound of its source with its own term left out, and keeps
+- a **state** takes the bound of its sink with its own term left out, and keeps
   it. That is what closes a loop instead of widening it, and its step is the
   step of the smallest change, below;
 - a **parameter** states its own, as the boundary section says.
@@ -281,9 +285,9 @@ A constant is not a location, since it holds nothing, and its bound is its value
 
 ## A state's step
 
-A state's step is the step of the **smallest change** its source can write. The
-change is the source with the state's own term left out: the state is what a
-change is added to, and it is the one value a change does not read. A step that
+A state's step is the step of the **smallest change** its sink receives. The
+change is what arrives at the sink with the state's own term left out: the state
+is what a change is added to, and it is the one value a change does not read. A step that
 counted the state would be a fraction of itself, the loop's rate times its own
 step, and no step but zero is a fraction of itself. Leaving it out is what makes
 the step a fact about the change rather than about the answer.
@@ -321,7 +325,7 @@ which it holds them:
   result is what the reader after it sees;
 - a **comparison** reads at no step, and so does a **selector's index**: a bit
   and a count are not carried at a step;
-- a **state** reads its input at the state's own step, which *A state's step*
+- a **state** reads its sink at the state's own step, which *A state's step*
   settles;
 - a **sink** reads at the step it states, which is its format.
 
@@ -346,8 +350,8 @@ A bound is not dropped and no operand is left out of a computation, with one
 exception: the term a state's own step is being computed from, which the closing
 walk leaves out (*A state's step*). A bound that is not yet known leaves the
 result's bound unknown for now, and the walk comes back to it: a change that
-reads another state takes that state's bound first, and a state's own output is
-the ordinary case, settled by closing the loop on its source.
+reads another state takes that state's bound first, and a state's own source is
+the ordinary case, settled by closing the loop on its sink.
 
 When the walk is done, **every operand and every result has a bound, or the
 diagram is refused.** A computation cannot be left unanalysed and cannot be
@@ -412,9 +416,9 @@ The raw form comes first, and every diagram can be written in it.
 
 - A type is a struct with one enumeration of its pins, its instances as members,
   and its connections as assignments: this pin holds that node's pin.
-- A sink is wired to a source, and a source is a node and one of its pins. A
-  node records nothing about where it sits: no parent, no children. A constant
-  is a node with no operands.
+- A sink pin is wired to a source pin, and a pin is a node and which of its pins
+  it is. A node records nothing about where it sits: no parent, no children. A
+  constant is a node with no operands.
 - Every node is a C++ type derived from the base type, as the nodes of a DOM
   are. The diagram and its compiler ask a node what it is with RTTI, as Java
   code would with `instanceof`.
