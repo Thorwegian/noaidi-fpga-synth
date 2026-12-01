@@ -185,6 +185,10 @@ per cycle at 2^-28 does not lose accuracy when its term is narrowed to 2^-14, it
 moving. So a state keeps the bits its arithmetic needs, and everything between a
 value and its sink that holds nothing may be narrowed.
 
+A sink pin answers for the place it is on: its bound is the place's, and the value
+written into it is the bound of the pin it points at. So a boundary sink and a
+register are asked the same question, and answered the same way.
+
 Where a value arrives at a place and its magnitude is wider than the place's
 bound, **the diagram is refused**: a sink's bound is the limit of what the graph
 delivers and a state's is what its register holds, so neither is the walk's to

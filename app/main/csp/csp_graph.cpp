@@ -366,8 +366,11 @@ void Inference::settle(const State &state) {
     }
     settling_.push_back(&state);
     std::vector<std::optional<Bound>> cache(keys_.size());
+    const std::optional<PinRef> &written = state.pins[State::sink];
     const std::optional<Bound> closed =
-            of_pin(state, State::sink, &state, cache);
+            written && written->node != nullptr
+                    ? of_pin(*written->node, written->pin, &state, cache)
+                    : std::nullopt;
     settling_.pop_back();
     state_bounds_[*at] = closed;
     settled_[*at]      = true;
@@ -507,16 +510,14 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
     std::optional<Bound> result;
 
     if (dynamic_cast<const State *>(&node) != nullptr) {
-        if (pin == State::source) {
-            if (&node != cut) {
-                settle(static_cast<const State &>(node));
-                result = state_bounds_[*at];
-            }
-        } else {
-            const std::optional<PinRef> &held =
-                    node.pins[static_cast<std::size_t>(pin)];
-            if (held && held->node != nullptr) {
-                result = of_pin(*held->node, held->pin, cut, cache);
+        // a place answers for itself at any of its pins: what is written into it
+        // is the bound of the pin its sink points at
+        if (&node != cut) {
+            settle(static_cast<const State &>(node));
+            const std::optional<std::size_t> source =
+                    index_of(node, State::source);
+            if (source) {
+                result = state_bounds_[*source];
             }
         }
     } else if (const auto *parameter = dynamic_cast<const Parameter *>(&node)) {
@@ -756,12 +757,11 @@ void Inference::carry(const Node &node, int pin) {
 // computed and thrown away. The magnitude and the sign are untouched, and a
 // place's step is its own.
 void Inference::check_magnitudes() {
-    // a place's bound is the room a value is written into: a sink's is the limit
-    // of what the graph delivers, a state's is what its register holds
+    // a sink pin answers for the place it is on, and the value written into it
+    // is the bound of the pin it points at
     for (const Node *node : nodes_) {
-        const auto *parameter = dynamic_cast<const Parameter *>(node);
-        const auto *state     = dynamic_cast<const State *>(node);
-        if (parameter == nullptr && state == nullptr) {
+        if (dynamic_cast<const Parameter *>(node) == nullptr
+            && dynamic_cast<const State *>(node) == nullptr) {
             continue;
         }
         for (int pin = 0; pin < static_cast<int>(node->pins.size()); ++pin) {
@@ -771,11 +771,7 @@ void Inference::check_magnitudes() {
                 continue; // a source pin has nothing written into it
             }
             const std::optional<Bound> received = bound(*held->node, held->pin);
-            // a state's sink pin holds the write and the state's own bound is at
-            // its source; a parameter's pin holds the room already
-            const std::optional<Bound> room =
-                    state != nullptr ? bound(*state, State::source)
-                                     : bound(*node, pin);
+            const std::optional<Bound> room     = bound(*node, pin);
             if (!received || !room) {
                 continue;
             }
