@@ -294,9 +294,6 @@ void test_the_level_closes_on_its_source() {
 
     const std::optional<Bound> bound =
             inference.bound(envelope.level, State::source);
-    if (bound) {
-        std::printf("level %s\n", to_text(*bound, DataType::real).c_str());
-    }
     check(is(bound, 2.0f, rate_step * target_step, false),
           "the level's bound is the aim, and its step is the rates' multiplied");
     check(bits(*bound, DataType::real) == 1 + 30,
