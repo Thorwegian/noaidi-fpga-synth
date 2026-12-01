@@ -428,15 +428,12 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
     if (kind && *kind == DataType::integer) {
         std::optional<Bound> counted;
         if (dynamic_cast<const State *>(&node) != nullptr) {
-            if (pin == State::source) {
-                if (&node != cut) {
-                    settle(static_cast<const State &>(node));
-                    counted = state_bounds_[*at];
-                }
-            } else if (const std::optional<PinRef> &held =
-                               node.pins[static_cast<std::size_t>(pin)]) {
-                if (held->node != nullptr) {
-                    counted = of_pin(*held->node, held->pin, cut, cache);
+            if (&node != cut) {
+                settle(static_cast<const State &>(node));
+                const std::optional<std::size_t> source =
+                        index_of(node, State::source);
+                if (source) {
+                    counted = state_bounds_[*source];
                 }
             }
         } else if (const auto *parameter =
