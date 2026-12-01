@@ -250,12 +250,10 @@ struct Lfo {
     State phase;
     Sum advance{2}; // the phase and the rate: a sum that wraps at the turn
 
-    // a bound's extent is not one of its values, so a stated constant is one
-    // step through it
-    Constant half{0.5f, real_bound(0.5f + rate_step, rate_step, false)};
-    Constant four{4.0f, real_bound(4.0f + rate_step, rate_step, false)};
-    Constant one{1.0f, real_bound(1.0f + rate_step, rate_step, false)};
-    Constant minus_one{-1.0f}; // recognised: a negation
+    Constant half{0.5f}; // a constant's bound is its value
+    Constant four{4.0f};
+    Constant one{1.0f};
+    Constant minus_one{-1.0f};
 
     Product negated_half{2};
     Sum offset{2};
@@ -711,6 +709,27 @@ void test_a_state_nothing_reads() {
     check(inference.notes().empty(), "and that is not a fault");
 }
 
+void test_a_constant_is_its_value() {
+    Constant four{4.0f};
+    Constant minus_one{-1.0f};
+    Product negated{2};
+    negated.pins[Operation::input]     = {&four, Constant::output};
+    negated.pins[Operation::input + 1] = {&minus_one, Constant::output};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&negated, Operation::output};
+
+    Inference inference;
+    inference.of(sink);
+    const std::optional<Bound> value = inference.bound(four, Constant::output);
+    check(is(value, 4.0f, 4.0f, false),
+          "a constant's bound is its value: 4 at 4");
+    check(value && bits(*value, DataType::real) == 0,
+          "and it takes no data bits, since a constant is code");
+    check(is(inference.bound(negated, Operation::output), 4.0f, 4.0f, true),
+          "and a product of two constants is a constant: the same magnitude "
+          "and step, now signed");
+}
+
 void test_the_state_is_the_only_term_left_out() {
     struct OneValue : Parameter {
         enum Pin { a, count };
@@ -809,9 +828,10 @@ void test_the_lfo() {
             inference.bound(lfo.wave, Operation::output);
     check(is(wave, 4.0f, step, true),
           "the wave is carried at the sink's step, and bounded at 4.0");
-    check(wave && bits(*wave, DataType::real) == 18,
-          "an 18-bit wave: a bound four times the peak of 1.0, since a "
-          "constant is a set and the minus one does not subtract");
+    check(wave && bits(*wave, DataType::real) == 17,
+          "a 17-bit wave: a bound four times the peak of 1.0, since the fold's "
+          "bound is a whole turn rather than a half, and one less is the "
+          "larger of the two");
     check(is(inference.bound(lfo.sink, WaveSink::wave), 8.0f, step, true),
           "the sink states its own format");
 
@@ -889,6 +909,7 @@ int main() {
     test_the_minimum_of_unsigned_is_smaller();
     test_a_signed_operand_makes_the_sum_signed();
     test_the_recognised_constants();
+    test_a_constant_is_its_value();
     test_an_integer_where_a_real_belongs();
     test_the_walk();
     test_the_walks_refusals();

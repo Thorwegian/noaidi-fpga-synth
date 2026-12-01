@@ -132,9 +132,11 @@ struct Multiplexer : Operation {
     explicit Multiplexer(int sources) : Operation(1 + sources) {}
 };
 
-// A value that holds nothing. Its value is all it says: 0, 1 and -1 are forms
-// the compiler recognises rather than products it computes, so a constant needs
-// no bound for them.
+// A value that holds nothing: a computation with no operands, which gives the
+// number it says. It stores nothing and takes no data memory, so its bound is
+// derived from its value: a magnitude and a step of the same size, which is the
+// scale a constant is. An integer constant is the exception, since its value is
+// one member of a set, and it states that set.
 struct Constant : Node {
     enum Pin { output, count };
 
@@ -143,13 +145,11 @@ struct Constant : Node {
     Constant(DataType type, float value)
         : Node(count), type(type), value(value) {}
 
-    // 0, 1 and -1 need no bound of their own; a constant that is none of them
-    // states one, the first time something needs to know it
-    Constant(float value, Bound stated)
-        : Node(count), value(value), stated(stated) {}
-
     Constant(DataType type, float value, Bound stated)
         : Node(count), type(type), value(value), stated(stated) {}
+
+    // a real's is its value; an integer's is the set it states
+    std::optional<Bound> bound() const;
 
     DataType type = DataType::real;
     float value   = 0.0f;

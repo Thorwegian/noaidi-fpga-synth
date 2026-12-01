@@ -226,7 +226,8 @@ Any number of operands.
   is carried at is the step of what reads it, like every other value
   (*A value's step*);
 - **settling**: an operand whose bound is not yet known leaves the product
-  unknown, unless the other factor is one of the recognised forms.
+  unknown, except that a product by zero is zero whatever the other factor is
+  (*The constants*).
 
 ### Absolute value
 
@@ -244,7 +245,7 @@ Two operands.
   when both operands are, except that a minimum of two unsigned values keeps the
   smaller magnitude, since it can only be less than either of them;
 - **settling**: an operand whose bound is not yet known leaves the result
-  unknown, as for every computation but the recognised forms.
+  unknown.
 
 ### Comparator
 
@@ -266,17 +267,17 @@ Its values are its sources, and its index is an integer.
   between different kinds of thing is not choosing one of anything;
 - **bound**: the largest magnitude and the smallest step of its values, unsigned
   only if every one of them is;
-- **settling**: a value whose bound is not yet known leaves the result unknown,
-  as for every computation but the recognised forms.
+- **settling**: a value whose bound is not yet known leaves the result unknown.
 
 ## What a location's bound is
 
 - a **state** takes the bound of its source with its own term left out, and keeps
   it. That is what closes a loop instead of widening it, and its step is the
   step of the smallest change, below;
-- a **constant** states the set it lies in rather than the one value it holds, so
-  a constant standing for one of a machine's states states 2;
 - a **parameter** states its own, as the boundary section says.
+
+A constant is not a location, since it holds nothing, and its bound is its value
+(*The constants*).
 
 ## A state's step
 
@@ -353,18 +354,28 @@ diagram is refused.** A computation cannot be left unanalysed and cannot be
 approximated by the operands that happen to be known, since a sum with one operand
 unknown is not the sum of the others.
 
-The recognised forms are the exception, and only because the form settles them
-whatever the other operand is. They are the next section.
+A product by zero is the exception, and only because it settles whatever the other
+factor is. That is the next section.
 
-## The recognised constants
+## The constants
 
-0, 1 and -1 are forms the compiler recognises rather than products it computes:
-an annihilation, an identity and a negation. A constant needs no bound for
-them, and a product of a value and one of them is not a product at all:
+A constant is a computation that takes no operands and gives the number it says.
+It holds nothing, so it takes no data memory: what the compiler emits is the
+number itself, in the instruction that uses it, and its width is nothing.
 
-- a product by 0 is zero even where the other factor has no bound, which is the
-  one case where an unknown factor is no obstacle;
-- a product by 1 is the other factor, bound and all;
+**Its bound is its value.** The magnitude and the step are both the size of it,
+because a constant has no resolution of its own and a scale multiplies both: four
+at 2^-20 is 4.0 at 2^-18 in a product, and leaves a sum's 2^-20 alone. An
+integer constant is the exception, since its value is one member of a set: it
+states that set, so a constant standing for one of a machine's states states 2.
+
+0, 1 and -1 are forms the compiler folds rather than products it computes: an
+annihilation, an identity and a negation. Their bounds say the same, so an
+identity and a negation need nothing more; **the annihilation is the one place
+where an unknown factor is no obstacle**:
+
+- a product by 0 is zero even where another factor has no bound;
+- a product by 1 is the other factor, at the same magnitude and step;
 - a product by -1 is the other factor with its sign flipped, at the same
   magnitude and step;
 - a sum with 0 is the other operand.
