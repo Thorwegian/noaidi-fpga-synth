@@ -301,6 +301,14 @@ void test_the_level_closes_on_its_source() {
           "the level's bound is the aim, and its step is the rates' multiplied");
     check(bits(*bound, DataType::real) == 1 + 30,
           "and that takes 31 bits: one of extent and 30 of fraction");
+    const std::vector<std::string> &notes = inference.notes();
+    check(notes.size() == 1
+                  && notes[0].find("does not fit the place it is written into")
+                             != std::string::npos
+                  && notes[0].find("magnitude 4.0000") != std::string::npos
+                  && notes[0].find("magnitude 2.0000") != std::string::npos,
+          "the level's write is four where the level holds two, and that is a "
+          "fault");
 }
 
 void test_the_stage_is_the_set_it_selects() {
@@ -401,6 +409,18 @@ void test_a_sum_adds_magnitudes() {
     inference.of(sink);
     check(is(inference.bound(sum, Operation::source), 16.0f, step, false),
           "a sum of two magnitudes of 8 has a magnitude of 16, and stays unsigned");
+    const std::vector<std::string> &notes = inference.notes();
+    check(notes.size() == 1
+                  && notes[0].find("does not fit the place it is written into")
+                             != std::string::npos,
+          "and sixteen does not fit the word of eight it is written into");
+
+    GainSink direct;
+    direct.pins[GainSink::gain] = {&knobs, TwoKnobs::a};
+    Inference one;
+    one.of(direct);
+    check(one.notes().empty(),
+          "a word written into a word fits, and the walk says nothing");
 }
 
 void test_the_minimum_of_unsigned_is_smaller() {
@@ -544,6 +564,9 @@ void show_the_listing() {
     show("at or above full scale", inference, envelope.reached,
          Operation::source);
     show("the gain, a parameter", inference, envelope.sink, GainSink::gain);
+    for (const std::string &note : inference.notes()) {
+        std::printf("NOTE %s\n", note.c_str());
+    }
     std::printf("\n");
 }
 
@@ -811,7 +834,14 @@ void test_the_lfo() {
     Inference inference;
     inference.of(lfo.sink);
 
-    check(inference.notes().empty(), "the LFO walks without a note");
+    const std::vector<std::string> &notes = inference.notes();
+    check(notes.size() == 1
+                  && notes[0].find("does not fit the place it is written into")
+                             != std::string::npos
+                  && notes[0].find("magnitude 2.0000") != std::string::npos
+                  && notes[0].find("magnitude 1.0000") != std::string::npos,
+          "the phase's change is two turns where the phase holds one, and that "
+          "is a fault");
 
     const std::optional<Bound> phase =
             inference.bound(lfo.phase, State::source);

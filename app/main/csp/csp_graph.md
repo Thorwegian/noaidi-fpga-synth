@@ -185,9 +185,12 @@ per cycle at 2^-28 does not lose accuracy when its term is narrowed to 2^-14, it
 moving. So a state keeps the bits its arithmetic needs, and everything between a
 value and its sink that holds nothing may be narrowed.
 
-Where a bound arrives at a sink and does not fit the requirement,
-the compiler reports it rather than cutting it down to size: the sinks are the
-limit of what the graph delivers.
+Where a value arrives at a place and its magnitude is wider than the place's
+bound, **the diagram is refused**: a sink's bound is the limit of what the graph
+delivers and a state's is what its register holds, so neither is the walk's to
+widen, and the walk does not cut the value down to size to hide it. The wire
+shrinks at that spot, and where it shrinks is where the diagram has to say what
+happens to the part that does not fit.
 
 **The walk establishes bounds, never values.** The model has no evaluator:
 nothing in it computes a node's value at a pass. What it computes is a bound, a
@@ -464,7 +467,8 @@ The raw form comes first, and every diagram can be written in it.
 - a stated bound that admits one value and no more,
 - a multiplexer whose values disagree in max, or mix reals and integers,
 - a real whose step is one or more,
-- an operand or a result whose bound the walk never settles.
+- an operand or a result whose bound the walk never settles,
+- a value whose magnitude is wider than the place it is written into.
 
 ## What is not the diagram's
 

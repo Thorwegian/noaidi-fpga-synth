@@ -245,6 +245,7 @@ private:
     void settle(const State &state);
     void carry(const Node &node, int pin);
     void coarsen_steps();
+    void check_magnitudes();
     float reading_step(const Node &node, int pin,
                        const std::vector<float> &carried) const;
     std::optional<Bound> of_pin(const Node &node, int pin, const State *cut,

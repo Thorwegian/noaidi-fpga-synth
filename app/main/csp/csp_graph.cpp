@@ -327,6 +327,9 @@ void Inference::of(const Node &root) {
     // reads it
     coarsen_steps();
 
+    // ---- what reaches a place must fit it
+    check_magnitudes();
+
     // ---- the walk is done: every value it saw has a bound, or the diagram is
     // refused
     for (std::size_t at = 0; at < keys_.size(); ++at) {
@@ -752,6 +755,44 @@ void Inference::carry(const Node &node, int pin) {
 // it: a reader rounds it to that step anyway, so the finer bits would be
 // computed and thrown away. The magnitude and the sign are untouched, and a
 // place's step is its own.
+void Inference::check_magnitudes() {
+    // a place's bound is the room a value is written into: a sink's is the limit
+    // of what the graph delivers, a state's is what its register holds
+    for (const Node *node : nodes_) {
+        const auto *parameter = dynamic_cast<const Parameter *>(node);
+        const auto *state     = dynamic_cast<const State *>(node);
+        if (parameter == nullptr && state == nullptr) {
+            continue;
+        }
+        for (int pin = 0; pin < static_cast<int>(node->pins.size()); ++pin) {
+            const std::optional<PinRef> &held =
+                    node->pins[static_cast<std::size_t>(pin)];
+            if (!held || held->node == nullptr) {
+                continue; // a source pin has nothing written into it
+            }
+            const std::optional<Bound> received = bound(*held->node, held->pin);
+            // a state's sink pin holds the write and the state's own bound is at
+            // its source; a parameter's pin holds the room already
+            const std::optional<Bound> room =
+                    state != nullptr ? bound(*state, State::source)
+                                     : bound(*node, pin);
+            if (!received || !room) {
+                continue;
+            }
+            const std::optional<DataType> kind = type(*node, pin);
+            const DataType place_type          = kind ? *kind : DataType::real;
+            const bool wider                   = place_type == DataType::integer
+                                                         ? received->max > room->max
+                                                         : received->magnitude > room->magnitude;
+            if (wider) {
+                note("a value does not fit the place it is written into: "
+                     + to_text(*received, place_type) + " against "
+                     + to_text(*room, place_type));
+            }
+        }
+    }
+}
+
 void Inference::coarsen_steps() {
     // a value at (node, pin) is read by every pin that holds it
     std::vector<std::vector<std::size_t>> readers(keys_.size());
