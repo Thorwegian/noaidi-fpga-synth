@@ -6,6 +6,7 @@
 #include "csp/csp_graph.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 
@@ -34,15 +35,16 @@ int bits(const Bound &bound, DataType type) {
         }
         return need;
     }
-    // a real's magnitude is inclusive, and it takes as many distinct values as
-    // there are steps from zero up to it and back down
+    // a real's magnitude is the extent of a half-open range, so it holds as
+    // many values as steps fit in it
     int count = bound.is_signed ? 1 : 0;
     if (bound.step <= 0.0f) {
         return count;
     }
-    const auto values =
-            static_cast<std::uint64_t>(bound.magnitude / bound.step) + 1;
-    for (auto rest = values - 1; rest > 0; rest >>= 1) {
+    const auto values = static_cast<std::uint64_t>(
+            std::ceil(static_cast<double>(bound.magnitude)
+                      / static_cast<double>(bound.step)));
+    for (auto rest = values > 0 ? values - 1 : 0; rest > 0; rest >>= 1) {
         ++count;
     }
     return count;
@@ -522,10 +524,9 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
             const Bound &said =
                     parameter->stated[static_cast<std::size_t>(pin)].bound;
             if (said.step <= 0.0f
-                || static_cast<unsigned long>(
-                           static_cast<double>(said.magnitude)
-                           / static_cast<double>(said.step))
-                           < 1UL) {
+                || static_cast<double>(said.magnitude)
+                                   / static_cast<double>(said.step)
+                           < 2.0) {
                 note("a stated bound admits one value, and a parameter states "
                      "a range");
             } else {

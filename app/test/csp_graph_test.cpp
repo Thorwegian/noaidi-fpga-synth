@@ -99,9 +99,9 @@ struct GainSink : Parameter {
 
     GainSink()
         : Parameter({
-                  // a step of 2^-14, and a magnitude of 8 less one step, which
-                  // is the largest value the word holds
-                  {DataType::real, real_bound(8.0f - step, step, true)},
+                  // a magnitude of 8 at a step of 2^-14, which is Q4.14: the
+                  // word's values are less than 8
+                  {DataType::real, real_bound(8.0f, step, true)},
           }) {}
 };
 
@@ -119,9 +119,8 @@ struct WideSink : Parameter {
 
     WideSink()
         : Parameter({
-                  {DataType::real, real_bound(8.0f - step, step, true)},
-                  {DataType::real,
-                   real_bound(8.0f - fine_step, fine_step, true)},
+                  {DataType::real, real_bound(8.0f, step, true)},
+                  {DataType::real, real_bound(8.0f, fine_step, true)},
           }) {}
 };
 
@@ -251,9 +250,11 @@ struct Lfo {
     State phase;
     Sum advance{2}; // the phase and the rate: a sum that wraps at the turn
 
-    Constant half{0.5f, real_bound(0.5f, rate_step, false)};
-    Constant four{4.0f, real_bound(4.0f, rate_step, false)};
-    Constant one{1.0f, real_bound(1.0f, rate_step, false)};
+    // a bound's extent is not one of its values, so a stated constant is one
+    // step through it
+    Constant half{0.5f, real_bound(0.5f + rate_step, rate_step, false)};
+    Constant four{4.0f, real_bound(4.0f + rate_step, rate_step, false)};
+    Constant one{1.0f, real_bound(1.0f + rate_step, rate_step, false)};
     Constant minus_one{-1.0f}; // recognised: a negation
 
     Product negated_half{2};
@@ -304,8 +305,8 @@ void test_the_level_closes_on_its_source() {
     }
     check(is(bound, 2.0f, rate_step * target_step, false),
           "the level's bound is the aim, and its step is the rates' multiplied");
-    check(bits(*bound, DataType::real) == 2 + 30,
-          "and that takes 32 bits: two of magnitude and 30 of fraction");
+    check(bits(*bound, DataType::real) == 1 + 30,
+          "and that takes 31 bits: one of extent and 30 of fraction");
 }
 
 void test_the_stage_is_the_set_it_selects() {
@@ -358,7 +359,7 @@ void test_the_gate_drives_the_stage() {
 }
 
 void test_the_words_bits() {
-    const Bound gain = real_bound(8.0f - step, step, true);
+    const Bound gain = real_bound(8.0f, step, true);
     check(bits(gain, DataType::real) == 18,
           "Q4.14: a sign, three magnitude bits and fourteen of fraction");
     Bound unsigned_gain     = gain;
@@ -520,8 +521,7 @@ void show_the_listing() {
     Inference inference;
     inference.of(envelope.sink);
 
-    std::printf(
-            "\nthe bounds the walk gives, an inclusive top and the sign:\n\n");
+    std::printf("\nthe bounds the walk gives, the extent and the sign:\n\n");
     std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
                 "bits");
     show("gate, the key", inference, envelope.knobs, EnvelopeKnobs::gate);
@@ -558,7 +558,7 @@ void show_the_lfo() {
     Inference inference;
     inference.of(lfo.sink);
 
-    std::printf("\nthe LFO's bounds, an inclusive top and the sign:\n\n");
+    std::printf("\nthe LFO's bounds, the extent and the sign:\n\n");
     std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
                 "bits");
     show("rate, the knob", inference, lfo.knobs, LfoKnobs::rate);
@@ -747,8 +747,8 @@ void test_the_change_takes_the_level_step() {
             inference.bound(envelope.step_product, Operation::output);
     check(is(change, 2.0f, rate_step * target_step, true),
           "the change each pass takes the level's step, 2^-20 times 2^-10");
-    check(change && bits(*change, DataType::real) == 33,
-          "and it takes 33 bits, one more than the unsigned level's 32, since "
+    check(change && bits(*change, DataType::real) == 32,
+          "and it takes 32 bits, one more than the unsigned level's 31, since "
           "it carries a sign");
     check(is(inference.bound(envelope.level, State::output), 2.0f,
              rate_step * target_step, false),
@@ -802,8 +802,8 @@ void test_the_lfo() {
             inference.bound(lfo.phase, State::output);
     check(is(phase, 1.0f, rate_step, false),
           "the phase spans one turn, at the rate's step");
-    check(phase && bits(*phase, DataType::real) == 21,
-          "one turn at 2^-20 takes 21 bits");
+    check(phase && bits(*phase, DataType::real) == 20,
+          "one turn at 2^-20 takes 20 bits");
 
     const std::optional<Bound> wave =
             inference.bound(lfo.wave, Operation::output);

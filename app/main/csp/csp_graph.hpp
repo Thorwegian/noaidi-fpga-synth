@@ -37,9 +37,9 @@ struct Source {
     int pin          = 0;
 };
 
-// A real's bound: how far it goes from zero, the finest increment it moves by,
-// and whether it can be negative. An integer's bound is a count, how many
-// values its set holds, since a step is a unit and an integer has none.
+// A real's bound: how far its range extends from zero, the finest increment it
+// moves by, and whether it can be negative. An integer's bound is its max, the
+// highest value in its set, since a step is a unit and an integer has none.
 struct Bound {
     float magnitude = 0.0f;
     float step      = 0.0f;
