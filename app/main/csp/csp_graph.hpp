@@ -31,12 +31,17 @@ enum class DataType { integer, real };
 
 struct Node;
 
+// What a sink pin does with a value too wide for it: refuse the diagram, or let
+// the magnitude shrink here, at the edge or around it.
+enum class Overflow { refuse, saturate, wrap };
+
 // What a sink pin holds: the pointer to the source pin it reads. A value lives
 // at a source pin, and a sink holds nothing but this, so a wire has one value
 // and one bound, at its source.
 struct PinRef {
-    const Node *node = nullptr;
-    int pin          = 0;
+    const Node *node  = nullptr;
+    int pin           = 0;
+    Overflow overflow = Overflow::refuse;
 };
 
 // A real's bound: how far its range extends from zero, the finest increment it

@@ -200,6 +200,13 @@ Such a bound is **enforced**: a bound that could follow what feeds it is inferre
 from it, so a bound that does not fit is one the diagram states rather than
 derives, and the excess is what the diagram still owes at that spot.
 
+**A sink pin says what it does with a value too wide for it.** Its *overflow* is
+`refuse`, `saturate` or `wrap`, and `refuse` is what every sink pin starts as: the
+diagram is then refused, as above. `Saturate` and `wrap` permit the magnitude to
+shrink at that pin, and tell the compiler what to emit where the value crosses the
+bound: the edge, or the mask. The bound itself does not move; what moves is the
+permission to arrive outside it.
+
 **The walk establishes bounds, never values.** The model has no evaluator:
 nothing in it computes a node's value at a pass. What it computes is a bound, a
 width and an order.
@@ -476,7 +483,8 @@ The raw form comes first, and every diagram can be written in it.
 - a multiplexer whose values disagree in max, or mix reals and integers,
 - a real whose step is one or more,
 - an operand or a result whose bound the walk never settles,
-- a value whose magnitude is wider than the location it is written into.
+- a value whose magnitude is wider than the location it is written into, at a
+  sink pin that refuses the shrink.
 
 ## What is not the diagram's
 

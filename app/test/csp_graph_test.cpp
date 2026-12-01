@@ -176,7 +176,8 @@ struct Envelope {
 
         raised.pins[Operation::sink]     = {&level, State::source};
         raised.pins[Operation::sink + 1] = {&step_product, Operation::source};
-        level.pins[State::sink]          = {&raised, Operation::source};
+        level.pins[State::sink]          = {&raised, Operation::source,
+                                            Overflow::saturate};
 
         reached.pins[Operation::sink]     = {&level, State::source};
         reached.pins[Operation::sink + 1] = {&one, Constant::source};
@@ -262,7 +263,7 @@ struct Lfo {
     Lfo() {
         advance.pins[Operation::sink]     = {&phase, State::source};
         advance.pins[Operation::sink + 1] = {&knobs, LfoKnobs::rate};
-        phase.pins[State::sink]           = {&advance, Operation::source};
+        phase.pins[State::sink] = {&advance, Operation::source, Overflow::wrap};
 
         negated_half.pins[Operation::sink]     = {&half, Constant::source};
         negated_half.pins[Operation::sink + 1] = {&minus_one, Constant::source};
@@ -298,15 +299,11 @@ void test_the_level_closes_on_its_source() {
           "the level's bound is the aim, and its step is the rates' multiplied");
     check(bits(*bound, DataType::real) == 1 + 30,
           "and that takes 31 bits: one of extent and 30 of fraction");
-    const std::vector<std::string> &notes = inference.notes();
-    check(notes.size() == 1
-                  && notes[0].find(
-                             "does not fit the location it is written into")
-                             != std::string::npos
-                  && notes[0].find("magnitude 4.0000") != std::string::npos
-                  && notes[0].find("magnitude 2.0000") != std::string::npos,
-          "the level's write is four where the level holds two, and that is a "
-          "fault");
+    check(inference.notes().empty(),
+          "the level's write is four where the level holds two, and the level "
+          "saturates rather than refusing it");
+    check(envelope.level.pins[State::sink]->overflow == Overflow::saturate,
+          "a level takes the edge");
 }
 
 void test_the_stage_is_the_set_it_selects() {
@@ -420,6 +417,15 @@ void test_a_sum_adds_magnitudes() {
     one.of(direct);
     check(one.notes().empty(),
           "a word written into a word fits, and the walk says nothing");
+
+    // the same sum into a sink that permits the shrink is no fault at all
+    GainSink clipping;
+    clipping.pins[GainSink::gain] = {&sum, Operation::source,
+                                     Overflow::saturate};
+    Inference permitted;
+    permitted.of(clipping);
+    check(permitted.notes().empty(),
+          "a sink that saturates permits the magnitude to shrink at its pin");
 }
 
 void test_the_minimum_of_unsigned_is_smaller() {
@@ -835,15 +841,11 @@ void test_the_lfo() {
     Inference inference;
     inference.of(lfo.sink);
 
-    const std::vector<std::string> &notes = inference.notes();
-    check(notes.size() == 1
-                  && notes[0].find(
-                             "does not fit the location it is written into")
-                             != std::string::npos
-                  && notes[0].find("magnitude 2.0000") != std::string::npos
-                  && notes[0].find("magnitude 1.0000") != std::string::npos,
-          "the phase's change is two turns where the phase holds one, and that "
-          "is a fault");
+    check(inference.notes().empty(),
+          "the phase's change is two turns where the phase holds one, and the "
+          "phase wraps rather than refusing it");
+    check(lfo.phase.pins[State::sink]->overflow == Overflow::wrap,
+          "a phase goes round");
 
     const std::optional<Bound> phase =
             inference.bound(lfo.phase, State::source);

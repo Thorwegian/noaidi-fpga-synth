@@ -773,7 +773,7 @@ void Inference::check_magnitudes() {
             const bool wider = location_type == DataType::integer
                                        ? received->max > room->max
                                        : received->magnitude > room->magnitude;
-            if (wider) {
+            if (wider && held->overflow == Overflow::refuse) {
                 note("a value does not fit the location it is written into: "
                      + to_text(*received, location_type) + " against "
                      + to_text(*room, location_type));
