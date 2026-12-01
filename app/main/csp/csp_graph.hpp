@@ -4,8 +4,8 @@
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-// A place is a parameter, at the graph's boundary, or a state, which the graph
-// keeps between passes. Everything between places is a computation and holds
+// A location is a parameter, at the graph's boundary, or a state, which the graph
+// keeps between passes. Everything between locations is a computation and holds
 // nothing. A value's bound is how far it goes from zero, how finely it moves,
 // and whether it can be negative; the walk gives it one, and the compiler turns
 // that into bits.
@@ -31,12 +31,17 @@ enum class DataType { integer, real };
 
 struct Node;
 
+// What a sink pin does with a value too wide for it: refuse the diagram, or let
+// the magnitude shrink here, at the edge or around it.
+enum class Overflow { refuse, saturate, wrap };
+
 // What a sink pin holds: the pointer to the source pin it reads. A value lives
 // at a source pin, and a sink holds nothing but this, so a wire has one value
 // and one bound, at its source.
 struct PinRef {
-    const Node *node = nullptr;
-    int pin          = 0;
+    const Node *node  = nullptr;
+    int pin           = 0;
+    Overflow overflow = Overflow::refuse;
 };
 
 // A real's bound: how far its range extends from zero, the finest increment it
@@ -69,7 +74,7 @@ struct Node {
     int size = 1;
 };
 
-// ---- places ---------------------------------------------------------------
+// ---- locations ------------------------------------------------------------
 
 // A value at the graph's boundary. The firmware provides it at a source, or the
 // graph provides it to the partials at a sink.
@@ -245,6 +250,7 @@ private:
     void settle(const State &state);
     void carry(const Node &node, int pin);
     void coarsen_steps();
+    void check_magnitudes();
     float reading_step(const Node &node, int pin,
                        const std::vector<float> &carried) const;
     std::optional<Bound> of_pin(const Node &node, int pin, const State *cut,

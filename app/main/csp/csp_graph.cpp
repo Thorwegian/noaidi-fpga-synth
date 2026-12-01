@@ -54,15 +54,15 @@ std::string step_text(float step) {
     if (step <= 0.0f) {
         return "no step";
     }
-    int places   = 0;
+    int exponent = 0;
     float scaled = step;
     while (scaled < 1.0f) {
         scaled *= 2.0f;
-        ++places;
+        ++exponent;
     }
     char text[32];
     if (scaled == 1.0f) {
-        std::snprintf(text, sizeof text, "2^-%d", places);
+        std::snprintf(text, sizeof text, "2^-%d", exponent);
     } else {
         std::snprintf(text, sizeof text, "%.10f", static_cast<double>(step));
     }
@@ -327,6 +327,9 @@ void Inference::of(const Node &root) {
     // reads it
     coarsen_steps();
 
+    // ---- what reaches a location must fit it
+    check_magnitudes();
+
     // ---- the walk is done: every value it saw has a bound, or the diagram is
     // refused
     for (std::size_t at = 0; at < keys_.size(); ++at) {
@@ -363,8 +366,11 @@ void Inference::settle(const State &state) {
     }
     settling_.push_back(&state);
     std::vector<std::optional<Bound>> cache(keys_.size());
+    const std::optional<PinRef> &written = state.pins[State::sink];
     const std::optional<Bound> closed =
-            of_pin(state, State::sink, &state, cache);
+            written && written->node != nullptr
+                    ? of_pin(*written->node, written->pin, &state, cache)
+                    : std::nullopt;
     settling_.pop_back();
     state_bounds_[*at] = closed;
     settled_[*at]      = true;
@@ -422,15 +428,12 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
     if (kind && *kind == DataType::integer) {
         std::optional<Bound> counted;
         if (dynamic_cast<const State *>(&node) != nullptr) {
-            if (pin == State::source) {
-                if (&node != cut) {
-                    settle(static_cast<const State &>(node));
-                    counted = state_bounds_[*at];
-                }
-            } else if (const std::optional<PinRef> &held =
-                               node.pins[static_cast<std::size_t>(pin)]) {
-                if (held->node != nullptr) {
-                    counted = of_pin(*held->node, held->pin, cut, cache);
+            if (&node != cut) {
+                settle(static_cast<const State &>(node));
+                const std::optional<std::size_t> source =
+                        index_of(node, State::source);
+                if (source) {
+                    counted = state_bounds_[*source];
                 }
             }
         } else if (const auto *parameter =
@@ -504,16 +507,14 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
     std::optional<Bound> result;
 
     if (dynamic_cast<const State *>(&node) != nullptr) {
-        if (pin == State::source) {
-            if (&node != cut) {
-                settle(static_cast<const State &>(node));
-                result = state_bounds_[*at];
-            }
-        } else {
-            const std::optional<PinRef> &held =
-                    node.pins[static_cast<std::size_t>(pin)];
-            if (held && held->node != nullptr) {
-                result = of_pin(*held->node, held->pin, cut, cache);
+        // a location answers for itself at any of its pins: what is written into it
+        // is the bound of the pin its sink points at
+        if (&node != cut) {
+            settle(static_cast<const State &>(node));
+            const std::optional<std::size_t> source =
+                    index_of(node, State::source);
+            if (source) {
+                result = state_bounds_[*source];
             }
         }
     } else if (const auto *parameter = dynamic_cast<const Parameter *>(&node)) {
@@ -752,6 +753,35 @@ void Inference::carry(const Node &node, int pin) {
 // it: a reader rounds it to that step anyway, so the finer bits would be
 // computed and thrown away. The magnitude and the sign are untouched, and a
 // place's step is its own.
+void Inference::check_magnitudes() {
+    // a sink pin answers for the location it is on, and the value written into
+    // it is the bound of the pin it points at
+    for (const Node *node : nodes_) {
+        for (int pin = 0; pin < static_cast<int>(node->pins.size()); ++pin) {
+            const std::optional<PinRef> &held =
+                    node->pins[static_cast<std::size_t>(pin)];
+            if (!held || held->node == nullptr) {
+                continue; // a source pin has nothing written into it
+            }
+            const std::optional<Bound> received = bound(*held->node, held->pin);
+            const std::optional<Bound> room     = bound(*node, pin);
+            if (!received || !room) {
+                continue;
+            }
+            const std::optional<DataType> kind = type(*node, pin);
+            const DataType location_type       = kind ? *kind : DataType::real;
+            const bool wider = location_type == DataType::integer
+                                       ? received->max > room->max
+                                       : received->magnitude > room->magnitude;
+            if (wider && held->overflow == Overflow::refuse) {
+                note("a value does not fit the location it is written into: "
+                     + to_text(*received, location_type) + " against "
+                     + to_text(*room, location_type));
+            }
+        }
+    }
+}
+
 void Inference::coarsen_steps() {
     // a value at (node, pin) is read by every pin that holds it
     std::vector<std::vector<std::size_t>> readers(keys_.size());
