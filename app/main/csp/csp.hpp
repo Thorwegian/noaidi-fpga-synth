@@ -122,6 +122,7 @@ enum class Op : uint8_t {
     max,    // R = X > Y ? X : Y
     sel,    // R = cond clear ? X : Y
     andxor, // R = (X & Y) ^ A
+    test,   // Z and N of X & Y, and no result
     shift,  // R = A × 2^Y
     loop,   // a scalar loop on i or j
     vloop,  // a vector loop on i or j

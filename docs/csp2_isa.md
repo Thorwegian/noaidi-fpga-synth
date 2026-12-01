@@ -147,6 +147,7 @@ the operation is the same):
 | select | `SEL` | R = `cond` clear ? X : Y |
 | min, max, abs | `MIN`, `MAX`, `ABS` | as named |
 | logic | `ANDXOR` | R = (X & Y) ^ A |
+| logic, the flags set | `TST`, with no result | Z and N of X & Y |
 | shift | `SHIFT` | R = A × 2^Y |
 | front end | `LOOP`, `LOOP.v`, `IDX`, `NOP`, `END` | section 5, section 6; `END` closes every image: the assembler's last row, where the pass's instructions stop (#271) |
 
@@ -207,13 +208,44 @@ loop still in flight lands where the first elements read it.
 
 ## 6. Conditionality
 
-`CMP` sets negative, zero and overflow, and it is the only operation
-whose row has *set the flags*: every other operation leaves the flags as
-they are, `SUB` being `CMP`'s subtraction for its result alone. `SEL`
-chooses between its sources by the flag named in `cond`, the flags of the
-last `CMP` before it. Scalar code has one set of flags, so any rows but a
-`CMP` may stand between a `CMP` and its `SEL`. There is no other conditional: a signal graph needs a value
-chosen, not control flow, so there is no skip.
+`CMP` and `TST` set negative, zero and overflow — `TST`'s V always clear,
+a mask cannot leave a range — and they are the only rows with *set the
+flags*: every other row leaves the flags as they are, `SUB` being `CMP`'s
+subtraction for its result alone, `ANDXOR` being `TST`'s mask and its
+result without the flags. `SEL` chooses between its sources by the flag
+named in `cond`, the flags of the last row that set them. Scalar code has
+one set of flags, so any rows but a flag-setting one may stand between a
+`CMP` and its `SEL`; a vector loop gives each element the set the rows of
+its element wrote. There is no other conditional: a signal graph needs a
+value chosen, not control flow, so there is no skip.
+
+The `cond` field names one of six conditions. Codes 6–15 select nothing,
+so a `SEL` carrying one takes X.
+
+| `cond` | name | taken from the flags |
+|---|---|---|
+| 0 | `ALWAYS` | nothing: Y |
+| 1 | `NEG` | N set: the result was negative |
+| 2 | `POS` | N clear |
+| 3 | `ZERO` | Z set: the result was zero |
+| 4 | `NONZERO` | Z clear |
+| 5 | `OVF` | V set: the difference saturated |
+
+N is the result's sign, at the width it was written in (bit 17 of a word,
+bit 35 of a dword); Z is the whole result zero; V is the subtract leaving
+the range, which only `CMP` can set. There is no carry or borrow: ordering
+is signed, and a masked value compares unsigned only while the mask clears
+bit 17.
+
+A bitfield is tested in the row that reads it. `TST X, Y` is `ANDXOR`'s
+row with the flags set and no result — the pair `CMP` is of `SUB`, but a
+test has nothing to write — so it sets Z and N of `X & Y` and leaves the
+register file alone. A mask of one bit is a bit test; a mask of several
+asks whether any of them is set; a mask of all 18 bits, written `=#-1`,
+is the flags of the value as it stands, the zero and sign test `CMP X,
+ZERO` gives, without the subtraction. With `SEL.NONZERO` behind it the
+pair answers `any(X & Y)`, and with `SEL.ZERO` "the field is zero", a row
+each.
 
 ## 7. The register map
 

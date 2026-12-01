@@ -359,6 +359,26 @@ end_d:
 end:
 )",
              4},
+            {"bits", std::string(registers) + R"(
+            MAC    A_, 0, =1.0, =1.0
+            ADD3   B_, 0, =1.0, =1.0      ; 2.0: one immediate a row
+            TST    A_, =#0x00F            ; the low nibble of A_, and its flags
+            SEL.ZERO D_, A_, B_
+            TST    B_, =#0x001            ; bit 0, which 0x8000 does not have
+            SEL.NONZERO S_, A_, B_
+            TST    B_, =#0x800            ; bit 15, which it has
+            SEL.ZERO T_, A_, B_
+            CMP    ZERO, B_, A_
+            SEL.NEG D_, D_, C_
+            SEL.POS T_, C_, D_
+            SEL.ALWAYS S_, S_, C_
+            IDX    i, =#0x200, 0
+            LOOP.i end, =#4, =#8
+            TST    [i+X], =#0x03
+            SEL.NONZERO [i+Y], [i+Y], A_
+end:
+)",
+             24},
             {"sinks", std::string(registers) + R"(
             IDX    j, =#0x800, 0
             MAC    [j+0], 0, A_, =1.0
