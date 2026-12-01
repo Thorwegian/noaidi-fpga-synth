@@ -62,8 +62,9 @@ That is a real's bound. An integer's is one number, **its max**, the highest val
 its set holds, because every integer's step is one and none is signed: a switch's
 max is 1, a machine of three states has max 2, a table of 32 entries has max 31.
 A real's magnitude is the extent of its range and an integer's max is the top of
-its set, so a real holds its extent divided by its step and an integer holds one
-more than its max; the formula below is the one place the difference is written.
+its set, so a real holds its extent divided by its step, twice that when it is
+signed, and an integer holds one more than its max; the formula below is the one
+place the difference is written.
 
 A stated bound admits at least two values: a real's magnitude is at least two
 steps, and an integer's max at least one. A bound that admits one value encodes
@@ -87,16 +88,18 @@ That is the one place a magnitude is not a round number.
 ## The bound, and the bits it takes
 
 A bound admits as many values as its range holds: for a real, the extent divided
-by the step; for an integer, its max plus one, since every integer's step is one
-and none is signed. The bits are that count's logarithm:
+by the step, and twice that when it is signed, since the range runs below zero as
+well; for an integer, its max plus one, since every integer's step is one and
+none is signed. The bits are that count's logarithm:
 
     bits = (signed ? 1 : 0) + clog2(magnitude / step)   a real
     bits = clog2(max + 1)                              an integer
 
 - a signed 16-bit sample, a magnitude of 1 at a step of 2^-15: 65536 values,
   sixteen bits, sign included;
-- Q4.14, a magnitude of 8 at a step of 2^-14, signed: 131072 values, eighteen
-  bits, which is a sign, one of extent and fourteen of fraction;
+- Q4.14, a magnitude of 8 at a step of 2^-14, signed: 262144 values, eighteen
+  bits, which is a sign, three of extent and fourteen of fraction, and 1.0 in it
+  is `2^14`, `0x4000`;
 - a 12-bit ADC, nought to one at a step of 2^-12: 4096 values, twelve bits,
   unsigned;
 - a duty cycle, nought to one at 2^-8: 256 values, eight bits, and the step is the

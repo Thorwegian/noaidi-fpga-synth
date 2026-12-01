@@ -36,7 +36,7 @@ int bits(const Bound &bound, DataType type) {
         return need;
     }
     // a real's magnitude is the extent of a half-open range, so it holds as
-    // many values as steps fit in it
+    // many values as steps fit in it, and the sign bit counts the other half
     int count = bound.is_signed ? 1 : 0;
     if (bound.step <= 0.0f) {
         return count;
