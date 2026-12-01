@@ -28,7 +28,8 @@ void check(bool ok, const std::string &what) {
     }
 }
 
-constexpr float step = 1.0f / 16384.0f; // Q4.14's smallest increment
+constexpr float step      = 1.0f / 16384.0f;   // Q4.14's smallest increment
+constexpr float fine_step = 1.0f / 1048576.0f; // 2^-20
 constexpr float rate_step =
         1.0f / 1048576.0f; // 2^-20: an attack of ten seconds
 constexpr float target_step =
@@ -110,6 +111,18 @@ struct CountSink : Parameter {
 
     explicit CountSink(int top)
         : Parameter({{DataType::integer, integer_max(top)}}) {}
+};
+
+// A sink with two values: one in the platform's word, one finer.
+struct WideSink : Parameter {
+    enum Pin { coarse, fine, count };
+
+    WideSink()
+        : Parameter({
+                  {DataType::real, real_bound(8.0f - step, step, true)},
+                  {DataType::real,
+                   real_bound(8.0f - fine_step, fine_step, true)},
+          }) {}
 };
 
 struct Envelope {
@@ -635,6 +648,59 @@ void test_the_state_is_the_only_term_left_out() {
           "a change is not approximated by the operands it happens to know");
 }
 
+// ---- what each value is carried at ---------------------------------------
+
+void test_the_change_takes_the_level_step() {
+    Envelope envelope;
+    Inference inference;
+    inference.of(envelope.sink);
+
+    const std::optional<Bound> change =
+            inference.bound(envelope.step_product, Operation::output);
+    check(is(change, 2.0f, rate_step * target_step, true),
+          "the change each pass takes the level's step, 2^-20 times 2^-10");
+    check(change && bits(*change, DataType::real) == 33,
+          "and it takes 33 bits, one more than the unsigned level's 32, since "
+          "it carries a sign");
+    check(is(inference.bound(envelope.level, State::output), 2.0f,
+             rate_step * target_step, false),
+          "and the level it is written into keeps its own step");
+}
+
+void test_the_strip_to_a_sink_takes_the_sink_step() {
+    Envelope envelope;
+    Constant zero{0.0f};
+    Sum shown{2};
+    shown.pins[Operation::input]       = {&envelope.level, State::output};
+    shown.pins[Operation::input + 1]   = {&zero, Constant::output};
+    envelope.sink.pins[GainSink::gain] = {&shown, Operation::output};
+
+    Inference inference;
+    inference.of(envelope.sink);
+    check(is(inference.bound(shown, Operation::output), 2.0f, step, false),
+          "a value on a stateless path to a sink takes the sink's step");
+    check(is(inference.bound(envelope.level, State::output), 2.0f,
+             rate_step * target_step, false),
+          "and the state it is read from is not narrowed");
+}
+
+void test_the_finer_of_two_readers_governs() {
+    TwoKnobs knobs{8.0f, false, 8.0f, false};
+    Product product{2};
+    product.pins[Operation::input]     = {&knobs, TwoKnobs::a};
+    product.pins[Operation::input + 1] = {&knobs, TwoKnobs::b};
+    WideSink sink;
+    sink.pins[WideSink::coarse] = {&product, Operation::output};
+    sink.pins[WideSink::fine]   = {&product, Operation::output};
+
+    Inference inference;
+    inference.of(sink);
+    check(is(inference.bound(product, Operation::output), 64.0f, fine_step,
+             false),
+          "a value read at 2^-14 and at 2^-20 is carried at 2^-20: the finer "
+          "governs");
+}
+
 } // namespace
 
 
@@ -712,6 +778,9 @@ int main() {
     test_a_cycle_of_states();
     test_a_state_nothing_reads();
     test_the_state_is_the_only_term_left_out();
+    test_the_change_takes_the_level_step();
+    test_the_strip_to_a_sink_takes_the_sink_step();
+    test_the_finer_of_two_readers_governs();
     test_a_stated_bound_that_admits_one_value();
     test_a_multiplexer_of_two_sets();
     if (g_failures == 0) {

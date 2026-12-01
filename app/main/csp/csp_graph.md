@@ -157,14 +157,14 @@ a value is where it enters or leaves the graph, and the graph works in between. 
 sink's bound is therefore a fact about the interface, not something inherited
 from what feeds it.
 
-That requirement travels inward with the walk, and where a value's derived bound
-is finer than the requirement that can reach it, the finer bits may be dropped.
-It is the implicit cast of a value assigned to a coarser output, and it is the one
-place precision is safe to lose.
+That requirement travels inward with the walk, and a value's step is coarsened to
+the finest step of what reads it (*A value's step*). It is the implicit cast of a
+value assigned to a coarser output, and it is the one place precision is safe to
+lose.
 
-The drop is legal only across a **stateless** path. A strip that crosses a state
-takes the state's own increment with it: an integrator accumulating one code per
-cycle at 2^-28 does not lose accuracy when its term is narrowed to 2^-14, it stops
+The coarsening is legal only across a **stateless** path. A strip that crosses a
+state takes the state's own increment with it: an integrator accumulating one code
+per cycle at 2^-28 does not lose accuracy when its term is narrowed to 2^-14, it stops
 moving. So a state keeps the bits its arithmetic needs, and everything between a
 value and its sink that holds nothing may be narrowed.
 
@@ -209,7 +209,9 @@ Any number of operands.
 - **bound**: the magnitudes multiplied and the steps multiplied, which is what
   makes a product of two values at 2^-14 deliver 2^-28, and signed if any operand
   is signed, since one signed factor lets the product change sign. It is the one
-  computation that refines a step rather than inheriting one;
+  computation that refines a step rather than inheriting one, and what the product
+  is carried at is the step of what reads it, like every other value
+  (*A value's step*);
 - **settling**: an operand whose bound is not yet known leaves the product
   unknown, unless the other factor is one of the recognised forms.
 
@@ -289,6 +291,40 @@ reads it is. **A cycle of states has no first one**, since each waits on the
 other's step before it can have its own, and the walk refuses it. A state nothing
 reads is in no sink's expression, so the walk never reaches it and gives it no
 bound.
+
+## A value's step, and what reads it
+
+A value is never carried with a step finer than the finest step of what reads
+it. Its magnitude is untouched; only the step is coarsened. Rounding before a
+reader is the same value the reader would have rounded to, so the bits between a
+value's own step and its reader's are computed and thrown away: nothing is lost
+that the reader could see.
+
+A value's readers are the pins that hold it, and a reader's step is the step at
+which it holds them:
+
+- a **computation** reads its operands at the step of its own result, since the
+  result is what the reader after it sees;
+- a **comparison** reads at no step, and so does a **selector's index**: a bit
+  and a count are not carried at a step;
+- a **state** reads its input at the state's own step, which *A state's step*
+  settles;
+- a **sink** reads at the step it states, which is its format.
+
+The finest of them governs: a value read by a state at 2^-30 and by a sink at
+2^-14 is carried at 2^-30, since the sink takes a finer value and the state would
+lose the bits.
+
+The rule is a **fixed point**. Coarsening a result coarsens what it reads — a
+computation's operands take its result's step — so the walk carries each place's
+step inward through the computations and repeats until no value moves. Steps only
+coarsen, and a value's step is bounded above by the coarsest place it reaches, so
+the walk settles.
+
+**A place is not narrowed.** A state's step is the one *A state's step* gives it
+and a parameter's is the one it states: they are what the graph works between,
+not what it works out, and narrowing either would misstate a value at the
+boundary or stop a state moving.
 
 ## When a bound is not yet known
 
