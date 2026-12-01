@@ -218,6 +218,16 @@ void test_encoding() {
     compare.cond = ConditionKind::none;
     check(compare == csp::control_of(Op::sub, false, csp::ASource::zero),
           "SUB is CMP's control word with the condition kind none");
+    // TST: ANDXOR's row with the flags set and no result
+    csp::Control test = csp::control_of(Op::test, false, csp::ASource::zero);
+    check(test.cond == ConditionKind::flags, "TST sets the flags");
+    check(test.writes == csp::Writes::nothing, "TST writes nothing");
+    test.cond   = ConditionKind::none;
+    test.writes = csp::Writes::word;
+    check(test == csp::control_of(Op::andxor, false, csp::ASource::zero),
+          "ANDXOR is TST's control word with a result and the flags left");
+    check_equal(reads(csp::Op::test), 3, "TST reads X and Y");
+    check(csp::mnemonic(csp::Op::test) == "TST", "TST has its mnemonic");
 }
 
 // ---- arithmetic ---------------------------------------------------------------
@@ -320,6 +330,81 @@ void test_add3_sel_cmp_min_max() {
           "CMP sets V when the difference saturates");
 }
 
+// A bitfield is tested in the row that reads it: TST sets Z and N of the
+// masked word and writes nothing, and SEL takes any of the six conditions.
+void test_test_and_select() {
+    Machine m(std::string(registers) + R"(
+        .reg E_, 0x068
+        .reg F_, 0x069
+        .reg G_, 0x06A
+        .reg H_, 0x06B
+        TST      B_, =#0x00F            ; the low nibble of B_, and its flags
+        SEL.ZERO C_, F_, E_             ; 0x12345's nibble is 5: C_ = F_
+        TST      B_, =#0x008            ; bit 3, which 0x12345 does not have
+        SEL.ZERO G_, F_, E_             ; G_ = E_
+        TST      B_, =#0x001            ; bit 0, which it has
+        SEL.NONZERO H_, F_, E_          ; H_ = E_
+        TST      B_, =#0x280            ; bits 7 and 9: any of them
+        SEL.NONZERO D_, F_, E_          ; bit 9 is set: D_ = E_
+)");
+    m.set("B_", 0x12345).set("A_", 0x66).set("F_", q(1.0)).set("E_", q(2.0));
+    m.start().run();
+    check_equal(m.get("A_"), 0x66,
+                "TST takes no destination: the register file is untouched");
+    check_equal(m.get("C_"), q(1.0),
+                "SEL.ZERO takes X when the field is not zero");
+    check_equal(m.get("G_"), q(2.0), "SEL.ZERO takes Y when the bit is clear");
+    check_equal(m.get("H_"), q(2.0), "SEL.NONZERO takes Y when the bit is set");
+    check_equal(m.get("D_"), q(2.0),
+                "a mask of several bits asks whether any of them is set");
+    check_equal(cycles_of(std::string(registers)
+                          + "TST A_, =#0x0F\nMAC C_, 0, A_, =1.0\n"),
+                2, "a TST writes nothing, so a read of its word does not wait");
+
+    // a mask in a register, and the sign bit of the masked word
+    Machine sign(std::string(registers) + R"(
+        .reg E_, 0x068
+        .reg F_, 0x069
+        .reg M_, 0x06C
+        TST  B_, M_
+        SEL.NEG C_, F_, E_
+)");
+    sign.set("B_", q(-1.0)).set("M_", q(-1.0)).set("F_", q(1.0));
+    sign.set("E_", q(2.0)).start().run();
+    check_equal(sign.get("C_"), q(2.0),
+                "a mask in a register, and NEG of the masked word's sign");
+
+    // every condition the decoder has, read off one CMP of B_ against zero
+    const auto chooses = [](const char *suffix, int32_t b) {
+        Machine c(std::string(registers) + "CMP ZERO, B_, =0.0\nSEL." + suffix
+                  + " C_, =1.0, A_\n");
+        c.set("A_", q(2.0)).set("B_", b).start().run();
+        return c.get("C_");
+    };
+    check_equal(chooses("ALWAYS", q(1.0)), q(2.0), "SEL.ALWAYS takes Y");
+    check_equal(chooses("NEG", q(-1.0)), q(2.0), "SEL.NEG takes Y when x < y");
+    check_equal(chooses("NEG", q(1.0)), q(1.0), "SEL.NEG takes X when x ≥ y");
+    check_equal(chooses("POS", q(1.0)), q(2.0), "SEL.POS takes Y when x ≥ y");
+    check_equal(chooses("POS", q(-1.0)), q(1.0), "SEL.POS takes X when x < y");
+    check_equal(chooses("ZERO", q(0.0)), q(2.0),
+                "SEL.ZERO takes Y when x == y");
+    check_equal(chooses("NONZERO", q(0.0)), q(1.0),
+                "SEL.NONZERO takes X when x == y");
+    check_equal(chooses("OVF", q(1.0)), q(1.0),
+                "SEL.OVF takes X when the difference did not saturate");
+
+    Machine over(std::string(registers)
+                 + "CMP ZERO, B_, =#-131072\nSEL.OVF C_, =1.0, A_\n");
+    over.set("A_", q(2.0)).set("B_", csp::largest(18)).start().run();
+    check_equal(over.get("C_"), q(2.0),
+                "SEL.OVF takes Y when the difference saturated");
+
+    Machine bare(std::string(registers)
+                 + "CMP ZERO, B_, =0.0\nSEL C_, =1.0, A_\n");
+    bare.set("A_", q(2.0)).set("B_", q(-1.0)).start().run();
+    check_equal(bare.get("C_"), q(2.0), "SEL without a suffix is SEL.NEG");
+}
+
 void test_andxor_shift_abs_nop() {
     Machine m(std::string(registers) + R"(
         ANDXOR A_, 0, B_, =#4
@@ -367,6 +452,8 @@ void test_schedule() {
                 "another register does not wait");
     check_equal(cycles("CMP ZERO, A_, =1.0\nSEL B_, =1.0, C_\n"),
                 csp::state_latency + 1, "SEL waits for the flags of a CMP");
+    check_equal(cycles("TST A_, =#0x0F\nSEL.ZERO B_, =1.0, C_\n"),
+                csp::state_latency + 1, "SEL waits for the flags of a TST");
     check_equal(
             cycles("CMP ZERO, A_, =1.0\nMAC D_, 0, =1.0, =1.0\nSUB D_, A_, C_\nSEL B_, =1.0, C_\n"),
             csp::state_latency + 1,
@@ -781,6 +868,11 @@ void test_assembler() {
     check(has_diagnostic(csp::assemble("CMP.d r2, r4, r6\n"), true,
                          "no dword form"),
           ".d on an instruction without one");
+    check(has_diagnostic(csp::assemble("SEL.FOO r2, r1, r3\n"), true,
+                         "unknown suffix"),
+          "a suffix that names no condition");
+    check(has_diagnostic(csp::assemble("TST r4\n"), true, "takes 2"),
+          "TST without its mask");
     check(has_diagnostic(csp::assemble("MAC r1, r2, r3, r4\n"), true,
                          "must be 0 or the R"),
           "an A operand that is not 0 or R");
@@ -1308,6 +1400,7 @@ int main() {
     test_mac();
     test_macw_and_wide();
     test_add3_sel_cmp_min_max();
+    test_test_and_select();
     test_andxor_shift_abs_nop();
     test_schedule();
     test_index();

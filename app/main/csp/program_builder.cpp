@@ -43,9 +43,9 @@ bool reads_flags(Op op) {
     return op == Op::sel;
 }
 
-// CMP alone: every other row's control word leaves the flags.
+// CMP and TST: every other row's control word leaves the flags.
 bool sets_flags(Op op) {
-    return op == Op::cmp;
+    return op == Op::cmp || op == Op::test;
 }
 
 bool writes_register(Op op) {
@@ -178,6 +178,10 @@ size_t ProgramBuilder::add3(Operand r, ASource a, Source x, Source y,
 }
 size_t ProgramBuilder::andxor(Operand r, ASource a, Source x, Source y) {
     return arithmetic(Op::andxor, r, a, x, y, false);
+}
+size_t ProgramBuilder::test(Source x, Source y) {
+    // the mask's flags and no result: Z and N of X & Y, nothing written
+    return arithmetic(Op::test, Operand::none(), ASource::zero, x, y, false);
 }
 size_t ProgramBuilder::shift(Operand r, ASource a, Source y, bool wide) {
     return arithmetic(Op::shift, r, a, Source::reg(Operand::direct(0)), y,

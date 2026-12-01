@@ -557,12 +557,21 @@ void Assembler::instruction(const std::string &full_name,
             {"POS", Condition::positive},    {"ZERO", Condition::zero},
             {"NONZERO", Condition::nonzero}, {"OVF", Condition::overflow}};
 
+    // SEL's suffix names the condition it chooses by; no other operation has one.
+    const Condition *condition = nullptr;
+    if (!suffix.empty() && name == "SEL") {
+        if (const auto found = conditions.find(suffix);
+            found != conditions.end()) {
+            condition = &found->second;
+        }
+    }
+
     const bool takes_dword = arithmetic.contains(name) || name == "SHIFT";
     if (is_dword && !takes_dword) {
         error(name + " has no dword form");
         return;
     }
-    if (!suffix.empty() && !is_dword && name != "LOOP") {
+    if (!suffix.empty() && !is_dword && !condition && name != "LOOP") {
         error("unknown suffix ." + suffix + " on " + name);
         return;
     }
@@ -597,6 +606,15 @@ void Assembler::instruction(const std::string &full_name,
                 builder_.andxor(*r, *a, *x, *y);
             }
         }
+    } else if (name == "TST") {
+        // the mask's flags and no result: TST X, Y
+        if (need(2)) {
+            const auto x = source(operands[0]);
+            const auto y = x ? source(operands[1]) : std::nullopt;
+            if (y) {
+                builder_.test(*x, *y);
+            }
+        }
     } else if (const auto three = three_operand.find(name);
                three != three_operand.end()) {
         if (need(3)) {
@@ -608,13 +626,14 @@ void Assembler::instruction(const std::string &full_name,
             }
         }
     } else if (name == "SEL") {
-        // SEL R, X, Y chooses by N, as before; SEL.cond is the condition
+        // SEL R, X, Y chooses by N; SEL.cond chooses by the condition the suffix names
         if (need(3)) {
             const auto r = result(operands[0]);
             const auto x = r ? source(operands[1]) : std::nullopt;
             const auto y = x ? source(operands[2]) : std::nullopt;
             if (y) {
-                builder_.sel(*r, Condition::negative, *x, *y);
+                builder_.sel(*r, condition ? *condition : Condition::negative,
+                             *x, *y);
             }
         }
     } else if (name == "NOP") {

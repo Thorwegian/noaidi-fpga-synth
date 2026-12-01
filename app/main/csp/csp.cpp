@@ -31,6 +31,8 @@ std::string_view mnemonic(Op op) {
         return "SEL";
     case Op::andxor:
         return "ANDXOR";
+    case Op::test:
+        return "TST";
     case Op::shift:
         return "SHIFT";
     case Op::loop:
@@ -144,6 +146,17 @@ Control control_of(Op op, bool wide, ASource a_source) {
                 true,
                 false,
                 ConditionKind::none,
+                true,
+                false,
+                static_cast<uint8_t>(LogicOp::andxor)};
+    case Op::test:
+        // the mask's flags and no result: Z and N of X & Y, nothing written
+        return {Unit::logic,
+                Writes::nothing,
+                ASource::zero,
+                true,
+                false,
+                ConditionKind::flags,
                 true,
                 false,
                 static_cast<uint8_t>(LogicOp::andxor)};
