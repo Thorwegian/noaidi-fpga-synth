@@ -541,7 +541,7 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
             const int operands = static_cast<int>(node.pins.size()) - 1;
             std::vector<Bound> known;
             std::vector<float> constants; // the value of an operand that is one
-            std::vector<bool> is_constant;
+            std::vector<bool> is_form;
             int unknown = 0;
             const bool is_multiplexer =
                     dynamic_cast<const Multiplexer *>(&node) != nullptr;
@@ -568,9 +568,11 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
                         held && held->node != nullptr
                                 ? dynamic_cast<const Constant *>(held->node)
                                 : nullptr;
-                is_constant.push_back(constant != nullptr);
-                constants.push_back(constant != nullptr ? constant->value
-                                                        : 0.0f);
+                // a constant that states no bound is one of the recognised
+                // forms; one that states a bound is an ordinary factor
+                const bool form = constant != nullptr && !constant->stated;
+                is_form.push_back(form);
+                constants.push_back(form ? constant->value : 0.0f);
                 if (bound) {
                     known.push_back(*bound);
                 } else if (constant == nullptr) {
@@ -713,7 +715,7 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
                 bool unrecognised = false;
                 for (std::size_t at_operand = 0; at_operand < constants.size();
                      ++at_operand) {
-                    if (!is_constant[at_operand]) {
+                    if (!is_form[at_operand]) {
                         continue;
                     }
                     const float value = constants[at_operand];

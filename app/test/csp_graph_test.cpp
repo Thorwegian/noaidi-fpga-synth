@@ -224,6 +224,72 @@ struct Envelope {
     }
 };
 
+// ---- the LFO: a phase, a fold and the wave --------------------------------
+
+// The LFO's knob: the rate the phase advances at, one turn a second at most.
+struct LfoKnobs : Parameter {
+    enum Pin { rate, count };
+
+    LfoKnobs()
+        : Parameter({{DataType::real, real_bound(1.0f, rate_step, false)}}) {}
+};
+
+// The LFO's sink: the wave, in the platform's word.
+struct WaveSink : Parameter {
+    enum Pin { wave, count };
+
+    WaveSink() : Parameter({{DataType::real, real_bound(8.0f, step, true)}}) {}
+};
+
+// A triangle from a phase in one turn: the phase, one half less, folded, four
+// times, one less. The phase wraps at the turn, which is what keeps it there;
+// the model does not know the wrap, and closes the sum on the rate.
+struct Lfo {
+    LfoKnobs knobs;
+    WaveSink sink;
+
+    State phase;
+    Sum advance{2}; // the phase and the rate: a sum that wraps at the turn
+
+    Constant half{0.5f, real_bound(0.5f, rate_step, false)};
+    Constant four{4.0f, real_bound(4.0f, rate_step, false)};
+    Constant one{1.0f, real_bound(1.0f, rate_step, false)};
+    Constant minus_one{-1.0f}; // recognised: a negation
+
+    Product negated_half{2};
+    Sum offset{2};
+    AbsoluteValue folded;
+    Product scaled{2};
+    Product negated_one{2};
+    Sum wave{2};
+
+    Lfo() {
+        advance.pins[Operation::input]     = {&phase, State::output};
+        advance.pins[Operation::input + 1] = {&knobs, LfoKnobs::rate};
+        phase.pins[State::input]           = {&advance, Operation::output};
+
+        negated_half.pins[Operation::input]     = {&half, Constant::output};
+        negated_half.pins[Operation::input + 1] = {&minus_one,
+                                                   Constant::output};
+
+        offset.pins[Operation::input]     = {&phase, State::output};
+        offset.pins[Operation::input + 1] = {&negated_half, Operation::output};
+
+        folded.pins[Operation::input] = {&offset, Operation::output};
+
+        scaled.pins[Operation::input]     = {&four, Constant::output};
+        scaled.pins[Operation::input + 1] = {&folded, Operation::output};
+
+        negated_one.pins[Operation::input]     = {&one, Constant::output};
+        negated_one.pins[Operation::input + 1] = {&minus_one, Constant::output};
+
+        wave.pins[Operation::input]     = {&scaled, Operation::output};
+        wave.pins[Operation::input + 1] = {&negated_one, Operation::output};
+
+        sink.pins[WaveSink::wave] = {&wave, Operation::output};
+    }
+};
+
 // ---- the bound the walk gives --------------------------------------------
 
 void test_the_level_closes_on_its_source() {
@@ -487,6 +553,28 @@ void show_the_listing() {
     std::printf("\n");
 }
 
+void show_the_lfo() {
+    Lfo lfo;
+    Inference inference;
+    inference.of(lfo.sink);
+
+    std::printf("\nthe LFO's bounds, an inclusive top and the sign:\n\n");
+    std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
+                "bits");
+    show("rate, the knob", inference, lfo.knobs, LfoKnobs::rate);
+    show("the phase's change", inference, lfo.advance, Operation::output);
+    show("the phase, a state", inference, lfo.phase, State::output);
+    show("the phase less a half", inference, lfo.offset, Operation::output);
+    show("folded", inference, lfo.folded, Operation::output);
+    show("four times", inference, lfo.scaled, Operation::output);
+    show("one less", inference, lfo.wave, Operation::output);
+    show("the wave, a parameter", inference, lfo.sink, WaveSink::wave);
+    for (const std::string &note : inference.notes()) {
+        std::printf("NOTE %s\n", note.c_str());
+    }
+    std::printf("\n");
+}
+
 // ---- the walk -------------------------------------------------------------
 
 int count_of(const Walk &walk, Step::Kind kind, const Node *node) {
@@ -701,6 +789,37 @@ void test_the_finer_of_two_readers_governs() {
           "governs");
 }
 
+// ---- the LFO -------------------------------------------------------------
+
+void test_the_lfo() {
+    Lfo lfo;
+    Inference inference;
+    inference.of(lfo.sink);
+
+    check(inference.notes().empty(), "the LFO walks without a note");
+
+    const std::optional<Bound> phase =
+            inference.bound(lfo.phase, State::output);
+    check(is(phase, 1.0f, rate_step, false),
+          "the phase spans one turn, at the rate's step");
+    check(phase && bits(*phase, DataType::real) == 21,
+          "one turn at 2^-20 takes 21 bits");
+
+    const std::optional<Bound> wave =
+            inference.bound(lfo.wave, Operation::output);
+    check(is(wave, 4.0f, step, true),
+          "the wave is carried at the sink's step, and bounded at 4.0");
+    check(wave && bits(*wave, DataType::real) == 18,
+          "an 18-bit wave: a bound four times the peak of 1.0, since a "
+          "constant is a set and the minus one does not subtract");
+    check(is(inference.bound(lfo.sink, WaveSink::wave), 8.0f, step, true),
+          "the sink states its own format");
+
+    Walk walk;
+    walk.from(lfo.sink, WaveSink::wave);
+    check(walk.refusals().empty(), "and the LFO's diagram walks");
+}
+
 } // namespace
 
 
@@ -761,6 +880,7 @@ void test_a_multiplexer_of_two_sets() {
 
 int main() {
     show_the_listing();
+    show_the_lfo();
     test_the_level_closes_on_its_source();
     test_the_stage_is_the_set_it_selects();
     test_the_gate_drives_the_stage();
@@ -781,6 +901,7 @@ int main() {
     test_the_change_takes_the_level_step();
     test_the_strip_to_a_sink_takes_the_sink_step();
     test_the_finer_of_two_readers_governs();
+    test_the_lfo();
     test_a_stated_bound_that_admits_one_value();
     test_a_multiplexer_of_two_sets();
     if (g_failures == 0) {
