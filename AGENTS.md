@@ -56,6 +56,8 @@
 
 - Agents *always* look for and fix dead code, code that lives in two places and could live in one, and inconsistent code patterns.
 
+- Prefer the change that removes code: a special case a general rule subsumes is a defect.
+
 - When designing an IP core (such as the CSP), rely mostly on Berkley, Princeton and Stanford research.
 
 - Apply principles of universal design in user interfaces (and user-adjacent interfaces such as MIDI).
