@@ -52,46 +52,56 @@ than offering it, and a parameter without one cannot be built.
 
 A parameter of a real states three things:
 
-- a **maximum magnitude**, how far from zero it can go;
+- an **extent**, the size of the range it may take: a value is less than it from
+  zero, never equal to it;
 - a **smallest step**, the finest increment it needs;
 - **signed or unsigned**, since not every parameter is signed, and a value
   known to be unsigned is cheaper.
 
 That is a real's bound. An integer's is one number, **its max**, the highest value
 its set holds, because every integer's step is one and none is signed: a switch's
-max is 1, a machine of three states has max 2, a table of 32 entries has max 31. It
-is the same
-quantity as a real's magnitude, the top of the range, which is why one formula
-gives the bits of both.
+max is 1, a machine of three states has max 2, a table of 32 entries has max 31.
+A real's magnitude is the extent of its range and an integer's max is the top of
+its set, so a real holds its extent divided by its step and an integer holds one
+more than its max; the formula below is the one place the difference is written.
 
-A stated bound admits at least two values. A bound whose max is 0 admits one,
-encodes nothing, and is refused: a value that cannot vary is a constant, and a
-constant is not a parameter.
+A stated bound admits at least two values: a real's magnitude is at least two
+steps, and an integer's max at least one. A bound that admits one value encodes
+nothing and is refused: a value that cannot vary is a constant, and a constant is
+not a parameter.
 
 A real whose step is 1 or more is a defect. Either it is measured in too coarse
 a unit, as hertz is when a tenth of a hertz must be set, or it is an enumeration,
 which belongs in an integer's set where it costs `clog2` of its size.
 
-A magnitude is inclusive, and all of them are. The vector `(0, 1)` has a
-magnitude of 1, and 1 is a value a bound of 1 admits. A signed word whose largest
-value is one less a step, as a 16-bit sample is, therefore has a magnitude of
-`1 - 2^-15` and not 1.
+A magnitude is the **extent** of the range, and the range is half open: a value
+is less than its magnitude from zero, never equal to it. `(0, 1)` is the range of
+a magnitude of 1, and 1 is not one of its values. So a signed 16-bit sample is a
+magnitude of 1 at a step of 2^-15, Q4.14 is 8 at 2^-14, a phase is one turn at
+its step, and no format is written a step less than the number it is named by.
+
+A value that must be able to hold its extent itself, as a stated constant must,
+states one step through it: a half at 2^-20 is a magnitude of `2^-1 + 2^-20`.
+That is the one place a magnitude is not a round number.
 
 ## The bound, and the bits it takes
 
-A bound admits as many distinct values as there are steps from zero up to its
-magnitude and back down, which is one more than the steps, and an integer is that
-formula at a step of one and unsigned:
+A bound admits as many values as its range holds: for a real, the extent divided
+by the step; for an integer, its max plus one, since every integer's step is one
+and none is signed. The bits are that count's logarithm:
 
-    bits = (signed ? 1 : 0) + clog2(floor(magnitude / step) + 1)
+    bits = (signed ? 1 : 0) + clog2(magnitude / step)   a real
+    bits = clog2(max + 1)                              an integer
 
-- a signed 16-bit sample, magnitude `1 - 2^-15` at a step of 2^-15: 65536 codes,
+- a signed 16-bit sample, a magnitude of 1 at a step of 2^-15: 65536 values,
   sixteen bits, sign included;
-- a 12-bit ADC, nought to 4095, magnitude `1 - 2^-12` at a step of 2^-12: twelve
-  bits, unsigned;
-- a duty cycle, nought to one at 2^-8: eight bits, and the step is the designer's
-  choice rather than a hardware fact;
-- an index over 32 entries, magnitude 31 at a step of 1: five bits.
+- Q4.14, a magnitude of 8 at a step of 2^-14, signed: 131072 values, eighteen
+  bits, which is a sign, one of extent and fourteen of fraction;
+- a 12-bit ADC, nought to one at a step of 2^-12: 4096 values, twelve bits,
+  unsigned;
+- a duty cycle, nought to one at 2^-8: 256 values, eight bits, and the step is the
+  designer's choice rather than a hardware fact;
+- an index over 32 entries, max 31: five bits.
 
 The bits are arithmetic on two numbers already in hand, and it is done in
 integers, so it is exact at every power of two. How a value is laid out in a
