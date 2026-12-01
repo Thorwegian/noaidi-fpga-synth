@@ -243,7 +243,23 @@ void Inference::force_type(const Node &node, int pin, DataType type) {
     types_[root] = type;
 }
 
-void Inference::of(const Node &root) {
+std::vector<const Node *> CspGraph::sinks() const {
+    std::vector<const Node *> out;
+    for (const Node *node : nodes_) {
+        if (dynamic_cast<const Parameter *>(node) == nullptr) {
+            continue;
+        }
+        for (const std::optional<PinRef> &held : node->pins) {
+            if (held && held->node != nullptr) {
+                out.push_back(node);
+                break;
+            }
+        }
+    }
+    return out;
+}
+
+void Inference::of(const CspGraph &graph) {
     nodes_.clear();
     keys_.clear();
     parent_.clear();
@@ -254,7 +270,9 @@ void Inference::of(const Node &root) {
     settling_.clear();
     notes_.clear();
 
-    collect(root);
+    for (const Node *sink : graph.sinks()) {
+        collect(*sink);
+    }
 
     for (const Node *node : nodes_) {
         for (int pin = 0; pin < static_cast<int>(node->pins.size()); ++pin) {

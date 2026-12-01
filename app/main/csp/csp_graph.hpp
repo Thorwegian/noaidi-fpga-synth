@@ -224,9 +224,34 @@ private:
 // closes every loop on the bound of the state's source with the state itself
 // taken as unknown: what is left out of a state's own step is the state, and
 // nothing else.
+// A diagram: the nodes it holds, and where the walk starts. A diagram is a
+// subclass of this, registering the nodes it holds; the walk starts from the
+// graph's sinks, the parameters it writes.
+class CspGraph {
+public:
+    CspGraph() = default;
+    // a diagram holds pointers to its own nodes, so it is not copied
+    CspGraph(const CspGraph &)            = delete;
+    CspGraph &operator=(const CspGraph &) = delete;
+
+    void add(Node &node) {
+        nodes_.push_back(&node);
+    }
+
+    const std::vector<Node *> &nodes() const {
+        return nodes_;
+    }
+
+    // a sink: a parameter with a pin the graph writes
+    std::vector<const Node *> sinks() const;
+
+private:
+    std::vector<Node *> nodes_;
+};
+
 class Inference {
 public:
-    void of(const Node &root);
+    void of(const CspGraph &graph);
 
     const std::vector<std::string> &notes() const {
         return notes_;

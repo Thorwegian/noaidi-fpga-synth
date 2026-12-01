@@ -60,6 +60,24 @@ bool is(const std::optional<Bound> &bound, float magnitude, float increment,
            && bound->is_signed == is_signed;
 }
 
+// A graph of the nodes a test builds, so the small diagrams stay short; the two
+// worked examples are subclasses, which is the real shape.
+struct Graph : CspGraph {
+    explicit Graph(std::initializer_list<Node *> nodes) {
+        for (Node *node : nodes) {
+            add(*node);
+        }
+    }
+};
+
+// The walk of a graph holding these nodes, started from its sinks.
+Inference walk(std::initializer_list<Node *> nodes) {
+    Graph graph{nodes};
+    Inference inference;
+    inference.of(graph);
+    return inference;
+}
+
 // ---- the example: an envelope --------------------------------------------
 
 // What the firmware provides: the targets and the rates of one voice's
@@ -124,7 +142,7 @@ struct WideSink : Parameter {
           }) {}
 };
 
-struct Envelope {
+struct Envelope : CspGraph {
     EnvelopeKnobs knobs;
     GainSink sink;
 
@@ -218,6 +236,28 @@ struct Envelope {
         stage.pins[State::sink] = {&next_stage, Operation::source};
 
         sink.pins[GainSink::gain] = {&level, State::source};
+
+        add(knobs);
+        add(sink);
+        add(level);
+        add(stage);
+        add(one);
+        add(minus_one);
+        add(attack_stage);
+        add(decay_stage);
+        add(release_stage);
+        add(target);
+        add(rate);
+        add(distance);
+        add(negated);
+        add(step_product);
+        add(raised);
+        add(reached);
+        add(attack_down);
+        add(attack_next);
+        add(decay_next);
+        add(release_next);
+        add(next_stage);
     }
 };
 
@@ -241,7 +281,7 @@ struct WaveSink : Parameter {
 // A triangle from a phase in one turn: the phase, one half less, folded, four
 // times, one less. The phase wraps at the turn, which is what keeps it there;
 // the model does not know the wrap, and closes the sum on the rate.
-struct Lfo {
+struct Lfo : CspGraph {
     LfoKnobs knobs;
     WaveSink sink;
 
@@ -283,6 +323,21 @@ struct Lfo {
         wave.pins[Operation::sink + 1] = {&negated_one, Operation::source};
 
         sink.pins[WaveSink::wave] = {&wave, Operation::source};
+
+        add(knobs);
+        add(sink);
+        add(phase);
+        add(advance);
+        add(half);
+        add(four);
+        add(one);
+        add(minus_one);
+        add(negated_half);
+        add(offset);
+        add(folded);
+        add(scaled);
+        add(negated_one);
+        add(wave);
     }
 };
 
@@ -291,7 +346,7 @@ struct Lfo {
 void test_the_level_closes_on_its_source() {
     Envelope envelope;
     Inference inference;
-    inference.of(envelope.sink);
+    inference.of(envelope);
 
     const std::optional<Bound> bound =
             inference.bound(envelope.level, State::source);
@@ -309,7 +364,7 @@ void test_the_level_closes_on_its_source() {
 void test_the_stage_is_the_set_it_selects() {
     Envelope envelope;
     Inference inference;
-    inference.of(envelope.sink);
+    inference.of(envelope);
 
     check(inference.type(envelope.stage, State::source) == DataType::integer,
           "a stage is an integer, so its bound is a count");
@@ -329,7 +384,7 @@ void test_the_stage_is_the_set_it_selects() {
 void test_the_gate_drives_the_stage() {
     Envelope envelope;
     Inference inference;
-    inference.of(envelope.sink);
+    inference.of(envelope);
 
     const std::optional<Bound> key =
             inference.bound(envelope.knobs, EnvelopeKnobs::gate);
@@ -400,8 +455,7 @@ void test_a_sum_adds_magnitudes() {
     GainSink sink;
     sink.pins[GainSink::gain] = {&sum, Operation::source};
 
-    Inference inference;
-    inference.of(sink);
+    const Inference inference = walk({&sink});
     check(is(inference.bound(sum, Operation::source), 16.0f, step, false),
           "a sum of two magnitudes of 8 has a magnitude of 16, and stays unsigned");
     const std::vector<std::string> &notes = inference.notes();
@@ -413,8 +467,7 @@ void test_a_sum_adds_magnitudes() {
 
     GainSink direct;
     direct.pins[GainSink::gain] = {&knobs, TwoKnobs::a};
-    Inference one;
-    one.of(direct);
+    const Inference one         = walk({&direct});
     check(one.notes().empty(),
           "a word written into a word fits, and the walk says nothing");
 
@@ -422,8 +475,7 @@ void test_a_sum_adds_magnitudes() {
     GainSink clipping;
     clipping.pins[GainSink::gain] = {&sum, Operation::source,
                                      Overflow::saturate};
-    Inference permitted;
-    permitted.of(clipping);
+    const Inference permitted     = walk({&clipping});
     check(permitted.notes().empty(),
           "a sink that saturates permits the magnitude to shrink at its pin");
 }
@@ -442,8 +494,7 @@ void test_the_minimum_of_unsigned_is_smaller() {
     GainSink sink;
     sink.pins[GainSink::gain] = {&both, Operation::source};
 
-    Inference inference;
-    inference.of(sink);
+    const Inference inference = walk({&sink});
     check(is(inference.bound(smaller, Operation::source), 1.0f, step, false),
           "a minimum of two unsigned values keeps the smaller magnitude");
     check(is(inference.bound(larger, Operation::source), 8.0f, step, false),
@@ -458,8 +509,7 @@ void test_a_signed_operand_makes_the_sum_signed() {
     GainSink sink;
     sink.pins[GainSink::gain] = {&sum, Operation::source};
 
-    Inference inference;
-    inference.of(sink);
+    const Inference inference = walk({&sink});
     check(is(inference.bound(sum, Operation::source), 10.0f, step, true),
           "a signed operand makes the sum signed");
 }
@@ -486,8 +536,7 @@ void test_the_recognised_constants() {
     GainSink sink;
     sink.pins[GainSink::gain] = {&both, Operation::source};
 
-    Inference inference;
-    inference.of(sink);
+    const Inference inference = walk({&sink});
     const std::optional<Bound> none =
             inference.bound(annihilated, Operation::source);
     check(none && none->magnitude == 0.0f && !none->is_signed,
@@ -502,7 +551,7 @@ void test_an_integer_where_a_real_belongs() {
                                                       Operation::source};
 
     Inference inference;
-    inference.of(envelope.sink);
+    inference.of(envelope);
     bool noted = false;
     for (const std::string &note : inference.notes()) {
         if (note.find("data types") != std::string::npos) {
@@ -538,7 +587,7 @@ void show(const char *what, const Inference &inference, const Node &node,
 void show_the_listing() {
     Envelope envelope;
     Inference inference;
-    inference.of(envelope.sink);
+    inference.of(envelope);
 
     std::printf("\nthe bounds the walk gives, the extent and the sign:\n\n");
     std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
@@ -580,7 +629,7 @@ void show_the_listing() {
 void show_the_lfo() {
     Lfo lfo;
     Inference inference;
-    inference.of(lfo.sink);
+    inference.of(lfo);
 
     std::printf("\nthe LFO's bounds, the extent and the sign:\n\n");
     std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
@@ -661,8 +710,7 @@ void test_a_state_of_one_parameter() {
     GainSink sink;
     sink.pins[GainSink::gain] = {&held, State::source};
 
-    Inference inference;
-    inference.of(sink);
+    const Inference inference = walk({&sink});
     check(is(inference.bound(held, State::source), 8.0f, step, false),
           "a state written by one parameter takes that parameter's bound");
 }
@@ -677,8 +725,7 @@ void test_a_state_of_a_chain() {
     GainSink sink;
     sink.pins[GainSink::gain] = {&accrued, State::source};
 
-    Inference inference;
-    inference.of(sink);
+    const Inference inference = walk({&sink});
     check(is(inference.bound(accrued, State::source), 16.0f, step, false),
           "a state written by a chain takes the chain's bound, steps and all");
 }
@@ -692,8 +739,7 @@ void test_a_change_reads_another_state_first() {
     GainSink sink;
     sink.pins[GainSink::gain] = {&second, State::source};
 
-    Inference inference;
-    inference.of(sink);
+    const Inference inference = walk({&sink});
     check(is(inference.bound(second, State::source), 8.0f, step, false),
           "a change that reads another state takes that state's bound first");
 }
@@ -706,10 +752,9 @@ void test_a_cycle_of_states() {
     GainSink sink;
     sink.pins[GainSink::gain] = {&left, State::source};
 
-    Inference inference;
-    inference.of(sink);
-    bool cycle     = false;
-    bool unsettled = false;
+    const Inference inference = walk({&sink});
+    bool cycle                = false;
+    bool unsettled            = false;
     for (const std::string &note : inference.notes()) {
         cycle = cycle || note.find("cycle of states") != std::string::npos;
         unsettled =
@@ -728,8 +773,9 @@ void test_a_state_nothing_reads() {
     GainSink sink;
     sink.pins[GainSink::gain] = {&live, State::source};
 
+    Graph graph{&knobs, &dead, &live, &sink};
     Inference inference;
-    inference.of(sink);
+    inference.of(graph);
     check(!inference.bound(dead, State::source),
           "a state nothing reads is in no sink's expression, and has no bound");
     check(inference.notes().empty(), "and that is not a fault");
@@ -744,8 +790,7 @@ void test_a_constant_is_its_value() {
     GainSink sink;
     sink.pins[GainSink::gain] = {&negated, Operation::source};
 
-    Inference inference;
-    inference.of(sink);
+    const Inference inference        = walk({&sink});
     const std::optional<Bound> value = inference.bound(four, Constant::source);
     check(is(value, 4.0f, 4.0f, false),
           "a constant's bound is its value: 4 at 4");
@@ -775,8 +820,7 @@ void test_the_state_is_the_only_term_left_out() {
     GainSink sink;
     sink.pins[GainSink::gain] = {&accrued, State::source};
 
-    Inference inference;
-    inference.of(sink);
+    const Inference inference = walk({&sink});
     check(!inference.bound(accrued, State::source),
           "a change is not approximated by the operands it happens to know");
 }
@@ -786,7 +830,7 @@ void test_the_state_is_the_only_term_left_out() {
 void test_the_change_takes_the_level_step() {
     Envelope envelope;
     Inference inference;
-    inference.of(envelope.sink);
+    inference.of(envelope);
 
     const std::optional<Bound> change =
             inference.bound(envelope.step_product, Operation::source);
@@ -809,7 +853,7 @@ void test_the_strip_to_a_sink_takes_the_sink_step() {
     envelope.sink.pins[GainSink::gain] = {&shown, Operation::source};
 
     Inference inference;
-    inference.of(envelope.sink);
+    inference.of(envelope);
     check(is(inference.bound(shown, Operation::source), 2.0f, step, false),
           "a value on a stateless path to a sink takes the sink's step");
     check(is(inference.bound(envelope.level, State::source), 2.0f,
@@ -826,8 +870,7 @@ void test_the_finer_of_two_readers_governs() {
     sink.pins[WideSink::coarse] = {&product, Operation::source};
     sink.pins[WideSink::fine]   = {&product, Operation::source};
 
-    Inference inference;
-    inference.of(sink);
+    const Inference inference = walk({&sink});
     check(is(inference.bound(product, Operation::source), 64.0f, fine_step,
              false),
           "a value read at 2^-14 and at 2^-20 is carried at 2^-20: the finer "
@@ -839,7 +882,7 @@ void test_the_finer_of_two_readers_governs() {
 void test_the_lfo() {
     Lfo lfo;
     Inference inference;
-    inference.of(lfo.sink);
+    inference.of(lfo);
 
     check(inference.notes().empty(),
           "the phase's change is two turns where the phase holds one, and the "
@@ -889,8 +932,7 @@ void test_a_stated_bound_that_admits_one_value() {
     GainSink sink;
     sink.pins[GainSink::gain] = {&sum, Operation::source};
 
-    Inference inference;
-    inference.of(sink);
+    const Inference inference             = walk({&sink});
     const std::vector<std::string> &notes = inference.notes();
     check(!notes.empty()
                   && notes.front().find("one value") != std::string::npos,
@@ -911,9 +953,8 @@ void test_a_multiplexer_of_two_sets() {
     CountSink sink{3};
     sink.pins[CountSink::number] = {&choice, Operation::source};
 
-    Inference inference;
-    inference.of(sink);
-    bool said = false;
+    const Inference inference = walk({&sink});
+    bool said                 = false;
     for (const std::string &note : inference.notes()) {
         said = said || note.find("one set") != std::string::npos;
     }

@@ -432,6 +432,9 @@ it is the step of the smallest change, which is the step of what the change read
 
 The raw form comes first, and every diagram can be written in it.
 
+- A diagram is a **graph object**: it holds its nodes, the programmer subclasses
+  it, and the walk starts from its sinks, the parameters it writes. A node knows
+  nothing about where it sits, so the graph is where that knowledge lives.
 - A type is a struct with one enumeration of its pins, its instances as members,
   and its connections as assignments: this pin holds that node's pin.
 - A sink pin is wired to a source pin, and a pin is a node and which of its pins
