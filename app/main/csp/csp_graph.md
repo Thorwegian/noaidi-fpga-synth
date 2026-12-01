@@ -185,16 +185,20 @@ per cycle at 2^-28 does not lose accuracy when its term is narrowed to 2^-14, it
 moving. So a state keeps the bits its arithmetic needs, and everything between a
 value and its sink that holds nothing may be narrowed.
 
-A sink pin answers for the place it is on: its bound is the place's, and the value
-written into it is the bound of the pin it points at. So a boundary sink and a
+A sink pin answers for the location it is on: its bound is the location's, and the
+value written into it is the bound of the pin it points at. So a boundary sink and a
 register are asked the same question, and answered the same way.
 
-Where a value arrives at a place and its magnitude is wider than the place's
-bound, **the diagram is refused**: a sink's bound is the limit of what the graph
+Where a value arrives at a location and its magnitude is wider than the
+location's bound, **the diagram is refused**: a sink's bound is the limit of what the graph
 delivers and a state's is what its register holds, so neither is the walk's to
 widen, and the walk does not cut the value down to size to hide it. The wire
 shrinks at that spot, and where it shrinks is where the diagram has to say what
 happens to the part that does not fit.
+
+Such a bound is **enforced**: a bound that could follow what feeds it is inferred
+from it, so a bound that does not fit is one the diagram states rather than
+derives, and the excess is what the diagram still owes at that spot.
 
 **The walk establishes bounds, never values.** The model has no evaluator:
 nothing in it computes a node's value at a pass. What it computes is a bound, a
@@ -341,12 +345,12 @@ The finest of them governs: a value read by a state at 2^-30 and by a sink at
 lose the bits.
 
 The rule is a **fixed point**. Coarsening a result coarsens what it reads — a
-computation's operands take its result's step — so the walk carries each place's
+computation's operands take its result's step — so the walk carries each location's
 step inward through the computations and repeats until no value moves. Steps only
-coarsen, and a value's step is bounded above by the coarsest place it reaches, so
+coarsen, and a value's step is bounded above by the coarsest location it reaches, so
 the walk settles.
 
-**A place is not narrowed.** A state's step is the one *A state's step* gives it
+**A location is not narrowed.** A state's step is the one *A state's step* gives it
 and a parameter's is the one it states: they are what the graph works between,
 not what it works out, and narrowing either would misstate a value at the
 boundary or stop a state moving.
@@ -472,7 +476,7 @@ The raw form comes first, and every diagram can be written in it.
 - a multiplexer whose values disagree in max, or mix reals and integers,
 - a real whose step is one or more,
 - an operand or a result whose bound the walk never settles,
-- a value whose magnitude is wider than the place it is written into.
+- a value whose magnitude is wider than the location it is written into.
 
 ## What is not the diagram's
 

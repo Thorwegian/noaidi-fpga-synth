@@ -4,8 +4,8 @@
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-// A place is a parameter, at the graph's boundary, or a state, which the graph
-// keeps between passes. Everything between places is a computation and holds
+// A location is a parameter, at the graph's boundary, or a state, which the graph
+// keeps between passes. Everything between locations is a computation and holds
 // nothing. A value's bound is how far it goes from zero, how finely it moves,
 // and whether it can be negative; the walk gives it one, and the compiler turns
 // that into bits.
@@ -69,7 +69,7 @@ struct Node {
     int size = 1;
 };
 
-// ---- places ---------------------------------------------------------------
+// ---- locations ------------------------------------------------------------
 
 // A value at the graph's boundary. The firmware provides it at a source, or the
 // graph provides it to the partials at a sink.

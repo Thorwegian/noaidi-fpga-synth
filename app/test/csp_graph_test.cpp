@@ -303,7 +303,8 @@ void test_the_level_closes_on_its_source() {
           "and that takes 31 bits: one of extent and 30 of fraction");
     const std::vector<std::string> &notes = inference.notes();
     check(notes.size() == 1
-                  && notes[0].find("does not fit the place it is written into")
+                  && notes[0].find(
+                             "does not fit the location it is written into")
                              != std::string::npos
                   && notes[0].find("magnitude 4.0000") != std::string::npos
                   && notes[0].find("magnitude 2.0000") != std::string::npos,
@@ -411,7 +412,8 @@ void test_a_sum_adds_magnitudes() {
           "a sum of two magnitudes of 8 has a magnitude of 16, and stays unsigned");
     const std::vector<std::string> &notes = inference.notes();
     check(notes.size() == 1
-                  && notes[0].find("does not fit the place it is written into")
+                  && notes[0].find(
+                             "does not fit the location it is written into")
                              != std::string::npos,
           "and sixteen does not fit the word of eight it is written into");
 
@@ -836,7 +838,8 @@ void test_the_lfo() {
 
     const std::vector<std::string> &notes = inference.notes();
     check(notes.size() == 1
-                  && notes[0].find("does not fit the place it is written into")
+                  && notes[0].find(
+                             "does not fit the location it is written into")
                              != std::string::npos
                   && notes[0].find("magnitude 2.0000") != std::string::npos
                   && notes[0].find("magnitude 1.0000") != std::string::npos,

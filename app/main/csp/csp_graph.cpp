@@ -54,15 +54,15 @@ std::string step_text(float step) {
     if (step <= 0.0f) {
         return "no step";
     }
-    int places   = 0;
+    int exponent = 0;
     float scaled = step;
     while (scaled < 1.0f) {
         scaled *= 2.0f;
-        ++places;
+        ++exponent;
     }
     char text[32];
     if (scaled == 1.0f) {
-        std::snprintf(text, sizeof text, "2^-%d", places);
+        std::snprintf(text, sizeof text, "2^-%d", exponent);
     } else {
         std::snprintf(text, sizeof text, "%.10f", static_cast<double>(step));
     }
@@ -327,7 +327,7 @@ void Inference::of(const Node &root) {
     // reads it
     coarsen_steps();
 
-    // ---- what reaches a place must fit it
+    // ---- what reaches a location must fit it
     check_magnitudes();
 
     // ---- the walk is done: every value it saw has a bound, or the diagram is
@@ -507,7 +507,7 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
     std::optional<Bound> result;
 
     if (dynamic_cast<const State *>(&node) != nullptr) {
-        // a place answers for itself at any of its pins: what is written into it
+        // a location answers for itself at any of its pins: what is written into it
         // is the bound of the pin its sink points at
         if (&node != cut) {
             settle(static_cast<const State &>(node));
@@ -754,13 +754,9 @@ void Inference::carry(const Node &node, int pin) {
 // computed and thrown away. The magnitude and the sign are untouched, and a
 // place's step is its own.
 void Inference::check_magnitudes() {
-    // a sink pin answers for the place it is on, and the value written into it
-    // is the bound of the pin it points at
+    // a sink pin answers for the location it is on, and the value written into
+    // it is the bound of the pin it points at
     for (const Node *node : nodes_) {
-        if (dynamic_cast<const Parameter *>(node) == nullptr
-            && dynamic_cast<const State *>(node) == nullptr) {
-            continue;
-        }
         for (int pin = 0; pin < static_cast<int>(node->pins.size()); ++pin) {
             const std::optional<PinRef> &held =
                     node->pins[static_cast<std::size_t>(pin)];
@@ -773,14 +769,14 @@ void Inference::check_magnitudes() {
                 continue;
             }
             const std::optional<DataType> kind = type(*node, pin);
-            const DataType place_type          = kind ? *kind : DataType::real;
-            const bool wider                   = place_type == DataType::integer
-                                                         ? received->max > room->max
-                                                         : received->magnitude > room->magnitude;
+            const DataType location_type       = kind ? *kind : DataType::real;
+            const bool wider = location_type == DataType::integer
+                                       ? received->max > room->max
+                                       : received->magnitude > room->magnitude;
             if (wider) {
-                note("a value does not fit the place it is written into: "
-                     + to_text(*received, place_type) + " against "
-                     + to_text(*room, place_type));
+                note("a value does not fit the location it is written into: "
+                     + to_text(*received, location_type) + " against "
+                     + to_text(*room, location_type));
             }
         }
     }
