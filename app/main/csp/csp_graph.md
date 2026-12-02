@@ -62,22 +62,22 @@ A parameter of a real states three things:
 - **signed or unsigned**, since not every parameter is signed, and a value
   known to be unsigned is cheaper.
 
-That is a real's bound. An integer's is one number, **its max**, the highest value
-its set holds, because every integer's step is one and none is signed: a switch's
+That is a real's bound. A natural's is one number, **its max**, the highest value
+its set holds, because every natural's step is one and none is signed: a switch's
 max is 1 and a machine of three states has max 2.
-A real's magnitude is the extent of its range and an integer's max is the top of
+A real's magnitude is the extent of its range and a natural's max is the top of
 its set, so a real holds its extent divided by its step, twice that when it is
-signed, and an integer holds one more than its max; the formula below is the one
+signed, and a natural holds one more than its max; the formula below is the one
 place the difference is written.
 
 A stated bound admits at least two values: a real's magnitude is at least two
-steps, and an integer's max at least one. A bound that admits one value encodes
+steps, and a natural's max at least one. A bound that admits one value encodes
 nothing and is refused: a value that cannot vary is a constant, and a constant is
 not a parameter.
 
 A real whose step is 1 or more is a defect. Either it is measured in too coarse
 a unit, as hertz is when a tenth of a hertz must be set, or it is an enumeration,
-which belongs in an integer's set where it costs `clog2` of its size.
+which belongs in a natural's set where it costs `clog2` of its size.
 
 A magnitude is the **extent** of the range, and the range is half open: a value
 is less than its magnitude from zero, never equal to it. `(0, 1)` is the range of
@@ -93,11 +93,11 @@ That is the one place a magnitude is not a round number.
 
 A bound admits as many values as its range holds: for a real, the extent divided
 by the step, and twice that when it is signed, since the range runs below zero as
-well; for an integer, its max plus one, since every integer's step is one and
+well; for a natural, its max plus one, since every natural's step is one and
 none is signed. The bits are that count's logarithm:
 
     bits = (signed ? 1 : 0) + clog2(magnitude / step)   a real
-    bits = clog2(max + 1)                              an integer
+    bits = clog2(max + 1)                              a natural
 
 - a signed 16-bit sample, a magnitude of 1 at a step of 2^-15: 65536 values,
   sixteen bits, sign included;
@@ -222,7 +222,7 @@ takes, what it gives, the bound that follows, and what makes it a violation.
 
 Any number of operands.
 
-- **type**: a real, since an integer is not arithmetic;
+- **type**: a real, since a natural is not arithmetic;
 - **bound**: the magnitudes added and the finer of the steps, signed if any
   operand is signed. A mixing bus of sixteen channels of magnitude 8 claiming 128
   is correct: a console is built to take it;
@@ -271,7 +271,7 @@ Two operands.
 
 ### Comparator
 
-Two operands, of one data type, integer or real.
+Two operands, of one data type, natural or real.
 
 - **gives**: a bit, which of the two is higher. It is the one computation whose
   result is not of its operands' type;
@@ -279,13 +279,13 @@ Two operands, of one data type, integer or real.
 
 ### Multiplexer
 
-Its values are its sinks, and its index is an integer.
+Its values are its sinks, and its index is a natural.
 
 - **gives**: one of its values, unchanged. It routes a value and changes nothing
   about it;
 - **one set**: its values are all of one data type and their max is equal for all
   of them, which is to say they are members of one set. A mix of reals and
-  integers, or a disagreement in max, is a violation: a multiplexer that chooses
+  naturals, or a disagreement in max, is a violation: a multiplexer that chooses
   between different kinds of thing is not choosing one of anything;
 - **bound**: the largest magnitude and the smallest step of its values, unsigned
   only if every one of them is;
@@ -387,8 +387,8 @@ number itself, in the instruction that uses it, and its width is nothing.
 
 **Its bound is its value.** The magnitude and the step are both the size of it,
 because a constant has no resolution of its own and a scale multiplies both: four
-at 2^-20 is 4.0 at 2^-18 in a product, and leaves a sum's 2^-20 alone. An
-integer constant is the exception, since its value is one member of a set: it
+at 2^-20 is 4.0 at 2^-18 in a product, and leaves a sum's 2^-20 alone. A
+natural constant is the exception, since its value is one member of a set: it
 states that set, so a constant standing for one of a machine's states states 2.
 
 0, 1 and -1 are forms the compiler folds rather than products it computes: an
@@ -404,16 +404,16 @@ where an unknown factor is no obstacle**:
 
 ## Data types
 
-An **integer** is a finite set of values, known when the diagram is built: a bool
+A **natural** is a finite set of values, known when the diagram is built: a bool
 or an enumeration, such as a machine's three states. It is a set of named values,
 which is why a multiplexer of them must take all its values from one set.
 
-Integers are for state machines, not for arithmetic. An integer is
+Naturals are for state machines, not for arithmetic. A natural is
 compared, chosen between and stored. A state machine advances by a table: the
 next state is a multiplexer whose index is the state and whose sources are what
 follows each one.
 
-A **real** is a number with a fractional part: hertz, octaves, cents, a ratio. A real does not select: an integer selects.
+A **real** is a number with a fractional part: hertz, octaves, cents, a ratio. A real does not select: a natural selects.
 
 ## The one assumption
 
@@ -477,7 +477,7 @@ The raw form comes first, and every diagram can be written in it.
 - a pin left without a source,
 - a boundary parameter stated without a bound,
 - a stated bound that admits one value and no more,
-- a multiplexer whose values disagree in max, or mix reals and integers,
+- a multiplexer whose values disagree in max, or mix reals and naturals,
 - a real whose step is one or more,
 - an operand or a result whose bound the walk never settles,
 - a value whose magnitude is wider than the location it is written into, at a
