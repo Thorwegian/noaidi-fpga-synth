@@ -8,10 +8,12 @@
 // the walk closes the loop on the bound of its source, with the level itself
 // taken as unknown, and gets 1.3.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "csp/csp_graph.hpp"
 
@@ -648,6 +650,380 @@ void show_the_lfo() {
     std::printf("\n");
 }
 
+// ---- the program the walk gives -------------------------------------------
+
+// A name a diagram gives one of its values, for the program to call it by.
+struct Named {
+    const Node *node;
+    int pin;
+    std::string name;
+};
+
+// A number as a program writes it: a real keeps its point.
+std::string number(float value) {
+    char text[32];
+    std::snprintf(text, sizeof text, "%g", static_cast<double>(value));
+    std::string out = text;
+    if (out.find_first_of(".e") == std::string::npos) {
+        out += ".0";
+    }
+    return out;
+}
+
+// A diagram written as a program, in the manner of Pascal and Ada: every named
+// value is declared with its bound as its type, and then there is one
+// assignment for each boundary sink and one for each state the sinks read. A
+// state that is read gives last pass's value, so the states are assigned last,
+// together. A named computation is a value of its own, assigned once.
+class Program {
+public:
+    Program(const CspGraph &graph, const Inference &inference,
+            std::vector<Named> names)
+        : inference_(inference), names_(std::move(names)) {
+        for (const Node *sink : graph.sinks()) {
+            for (std::size_t pin = 0; pin < sink->pins.size(); ++pin) {
+                const std::optional<PinRef> &held = sink->pins[pin];
+                if (held && held->node != nullptr) {
+                    assign(body_, name_of(*sink, static_cast<int>(pin)), *held);
+                }
+            }
+        }
+        // a state's assignment may read a state no sink reads
+        for (std::size_t at = 0; at < states_.size(); ++at) {
+            const State &state = *states_[at];
+            assign(writes_, name_of(state, State::source),
+                   *state.pins[State::sink]);
+        }
+    }
+
+    std::string text() const {
+        std::size_t widest = 0;
+        for (const Named &named : names_) {
+            widest = std::max(widest, named.name.size());
+        }
+        std::vector<std::string> declared;
+        std::size_t longest = 0;
+        for (const Named &named : names_) {
+            declared.push_back(named.name
+                               + std::string(widest - named.name.size(), ' ')
+                               + " : " + type_of(named) + ";");
+            longest = std::max(longest, declared.back().size());
+        }
+        std::string out;
+        for (std::size_t at = 0; at < names_.size(); ++at) {
+            out += "   " + declared[at]
+                   + std::string(longest - declared[at].size(), ' ') + "  -- "
+                   + role_of(names_[at]) + "\n";
+        }
+        out += "begin\n";
+        for (const std::string &line : body_) {
+            out += "   " + line + "\n";
+        }
+        out += "   -- the states, each from last pass's values\n";
+        for (const std::string &line : writes_) {
+            out += "   " + line + "\n";
+        }
+        return out + "end;\n";
+    }
+
+private:
+    // how tightly an expression binds, loosest first
+    enum Binding { relation, addition, multiplication, atom };
+
+    struct Text {
+        std::string text;
+        Binding binding;
+    };
+
+    static std::string inside(const Text &operand, Binding outer) {
+        return operand.binding < outer ? "(" + operand.text + ")"
+                                       : operand.text;
+    }
+
+    const std::string *find(const Node &node, int pin) const {
+        for (const Named &named : names_) {
+            if (named.node == &node && named.pin == pin) {
+                return &named.name;
+            }
+        }
+        return nullptr;
+    }
+
+    std::string name_of(const Node &node, int pin) const {
+        const std::string *name = find(node, pin);
+        return name != nullptr ? *name : "unnamed";
+    }
+
+    std::string type_of(const Named &named) const {
+        const std::optional<Bound> bound =
+                inference_.bound(*named.node, named.pin);
+        const std::optional<DataType> kind =
+                inference_.type(*named.node, named.pin);
+        if (!bound || !kind) {
+            return "no bound";
+        }
+        if (*kind == DataType::integer) {
+            return "range 0 .. " + std::to_string(bound->max);
+        }
+        std::string increment = step_text(bound->step);
+        if (increment.rfind("2^", 0) == 0) {
+            increment = "2.0**(" + increment.substr(2) + ")";
+        }
+        const std::string extent = number(bound->magnitude);
+        return "delta " + increment + " range "
+               + (bound->is_signed ? "-" + extent : "0.0") + " .. " + extent;
+    }
+
+    std::string role_of(const Named &named) const {
+        const std::optional<Bound> bound =
+                inference_.bound(*named.node, named.pin);
+        const std::optional<DataType> kind =
+                inference_.type(*named.node, named.pin);
+        std::string role = "inferred";
+        if (dynamic_cast<const State *>(named.node) != nullptr) {
+            role = "state";
+        } else if (dynamic_cast<const Parameter *>(named.node) != nullptr) {
+            const std::optional<PinRef> &held =
+                    named.node->pins[static_cast<std::size_t>(named.pin)];
+            role = held && held->node != nullptr ? "sink" : "source";
+        }
+        if (!bound || !kind) {
+            return role;
+        }
+        const int width = bits(*bound, *kind);
+        return role + ", " + std::to_string(width)
+               + (width == 1 ? " bit" : " bits");
+    }
+
+    // what a sink pin does with a value too wide for it is said where the value
+    // is assigned
+    void assign(std::vector<std::string> &lines, const std::string &target,
+                const PinRef &from) {
+        std::string value = expression(*from.node, from.pin).text;
+        if (from.overflow == Overflow::saturate) {
+            value = "saturate (" + value + ")";
+        } else if (from.overflow == Overflow::wrap) {
+            value = "wrap (" + value + ")";
+        }
+        lines.push_back(target + " := " + value + ";");
+    }
+
+    Text expression(const Node &node, int pin) {
+        if (const auto *constant = dynamic_cast<const Constant *>(&node)) {
+            return {constant->type == DataType::integer
+                            ? std::to_string(static_cast<int>(constant->value))
+                            : number(constant->value),
+                    atom};
+        }
+        if (const auto *state = dynamic_cast<const State *>(&node)) {
+            if (std::find(states_.begin(), states_.end(), state)
+                == states_.end()) {
+                states_.push_back(state);
+            }
+            return {name_of(node, State::source), atom};
+        }
+        if (dynamic_cast<const Parameter *>(&node) != nullptr) {
+            return {name_of(node, pin), atom};
+        }
+        const std::string *name = find(node, Operation::source);
+        if (name == nullptr) {
+            return computed(node);
+        }
+        if (std::find(assigned_.begin(), assigned_.end(), &node)
+            == assigned_.end()) {
+            const std::string value = computed(node).text;
+            body_.push_back(*name + " := " + value + ";");
+            assigned_.push_back(&node);
+        }
+        return {*name, atom};
+    }
+
+    Text computed(const Node &node) {
+        std::vector<Text> operands;
+        for (std::size_t at = Operation::sink; at < node.pins.size(); ++at) {
+            const PinRef &held = *node.pins[at];
+            operands.push_back(expression(*held.node, held.pin));
+        }
+        if (dynamic_cast<const Multiplexer *>(&node) != nullptr) {
+            return chosen(node, operands);
+        }
+        if (dynamic_cast<const Comparator *>(&node) != nullptr) {
+            return {inside(operands[0], addition) + " > "
+                            + inside(operands[1], addition),
+                    relation};
+        }
+        if (dynamic_cast<const AbsoluteValue *>(&node) != nullptr) {
+            return {"abs (" + operands[0].text + ")", atom};
+        }
+        if (dynamic_cast<const Minimum *>(&node) != nullptr) {
+            return {"min (" + listed(operands) + ")", atom};
+        }
+        if (dynamic_cast<const Maximum *>(&node) != nullptr) {
+            return {"max (" + listed(operands) + ")", atom};
+        }
+        if (dynamic_cast<const Product *>(&node) != nullptr) {
+            return multiplied(node, operands);
+        }
+        return added(operands);
+    }
+
+    static std::string listed(const std::vector<Text> &operands) {
+        std::string text;
+        for (std::size_t at = 0; at < operands.size(); ++at) {
+            text += (at > 0 ? ", " : "") + operands[at].text;
+        }
+        return text;
+    }
+
+    // a multiplexer of two is a choice by a condition; of more, a case
+    static Text chosen(const Node &node, const std::vector<Text> &operands) {
+        const Text &index = operands[0];
+        if (operands.size() == 3) {
+            const bool is_condition =
+                    dynamic_cast<const Comparator *>(
+                            node.pins[Multiplexer::select]->node)
+                    != nullptr;
+            return {"(if "
+                            + (is_condition ? index.text
+                                            : inside(index, addition) + " = 1")
+                            + " then " + operands[2].text + " else "
+                            + operands[1].text + ")",
+                    atom};
+        }
+        std::string text = "(case " + index.text + " is";
+        for (std::size_t at = 1; at < operands.size(); ++at) {
+            text += std::string(at > 1 ? "," : "") + " when "
+                    + std::to_string(at - 1) + " => " + operands[at].text;
+        }
+        return {text + ")", atom};
+    }
+
+    // a product by -1 is a negation, and is written as one
+    static Text multiplied(const Node &node,
+                           const std::vector<Text> &operands) {
+        if (operands.size() == 2) {
+            for (std::size_t at = 0; at < 2; ++at) {
+                const auto *constant = dynamic_cast<const Constant *>(
+                        node.pins[Operation::sink + at]->node);
+                if (constant != nullptr && constant->type == DataType::real
+                    && constant->value == -1.0f) {
+                    return {"-" + inside(operands[1 - at], multiplication),
+                            multiplication};
+                }
+            }
+        }
+        std::string text;
+        for (std::size_t at = 0; at < operands.size(); ++at) {
+            std::string factor = inside(operands[at], multiplication);
+            if (at > 0 && factor.front() == '-') {
+                factor = "(" + factor + ")";
+            }
+            text += (at > 0 ? " * " : "") + factor;
+        }
+        return {text, multiplication};
+    }
+
+    // a term that is a negation is subtracted
+    static Text added(const std::vector<Text> &operands) {
+        std::string text;
+        for (std::size_t at = 0; at < operands.size(); ++at) {
+            const std::string term = inside(operands[at], addition);
+            if (at == 0) {
+                text = term;
+            } else if (term.front() == '-') {
+                text += " - " + term.substr(1);
+            } else {
+                text += " + " + term;
+            }
+        }
+        return {text, addition};
+    }
+
+    const Inference &inference_;
+    std::vector<Named> names_;
+    std::vector<std::string> body_;
+    std::vector<std::string> writes_;
+    std::vector<const State *> states_;
+    std::vector<const Node *> assigned_;
+};
+
+std::vector<Named> names_of(const Envelope &envelope) {
+    return {
+            {&envelope.knobs, EnvelopeKnobs::gate, "gate"},
+            {&envelope.knobs, EnvelopeKnobs::target_attack, "target_attack"},
+            {&envelope.knobs, EnvelopeKnobs::target_decay, "target_decay"},
+            {&envelope.knobs, EnvelopeKnobs::target_release, "target_release"},
+            {&envelope.knobs, EnvelopeKnobs::rate_attack, "rate_attack"},
+            {&envelope.knobs, EnvelopeKnobs::rate_decay, "rate_decay"},
+            {&envelope.knobs, EnvelopeKnobs::rate_release, "rate_release"},
+            {&envelope.level, State::source, "level"},
+            {&envelope.stage, State::source, "stage"},
+            {&envelope.target, Operation::source, "target"},
+            {&envelope.rate, Operation::source, "rate"},
+            {&envelope.reached, Operation::source, "full"},
+            {&envelope.attack_next, Operation::source, "after_attack"},
+            {&envelope.decay_next, Operation::source, "after_decay"},
+            {&envelope.release_next, Operation::source, "after_release"},
+            {&envelope.sink, GainSink::gain, "gain"},
+    };
+}
+
+std::vector<Named> names_of(const Lfo &lfo) {
+    return {
+            {&lfo.knobs, LfoKnobs::rate, "rate"},
+            {&lfo.phase, State::source, "phase"},
+            {&lfo.sink, WaveSink::wave, "wave"},
+    };
+}
+
+void show_the_programs() {
+    Envelope envelope;
+    Inference of_envelope;
+    of_envelope.of(envelope);
+    std::printf(
+            "\nthe envelope as a program, a range stopping short of its "
+            "upper end:\n\n%s\n",
+            Program(envelope, of_envelope, names_of(envelope)).text().c_str());
+
+    Lfo lfo;
+    Inference of_lfo;
+    of_lfo.of(lfo);
+    std::printf("\nthe LFO as a program:\n\n%s\n",
+                Program(lfo, of_lfo, names_of(lfo)).text().c_str());
+}
+
+bool has(const std::string &text, const std::string &line) {
+    return text.find(line) != std::string::npos;
+}
+
+void test_the_program() {
+    Lfo lfo;
+    Inference of_lfo;
+    of_lfo.of(lfo);
+    const std::string wave = Program(lfo, of_lfo, names_of(lfo)).text();
+    check(has(wave, "wave := 4.0 * abs (phase - 0.5) - 1.0;"),
+          "a sink is one assignment, its constants folded into the expression");
+    check(has(wave, "phase := wrap (phase + rate);"),
+          "a state is assigned where its sink pin says what overflow does");
+    check(has(wave, "wave  : delta 2.0**(-14) range -8.0 .. 8.0;"),
+          "a value is declared with its bound as its type");
+
+    Envelope envelope;
+    Inference of_envelope;
+    of_envelope.of(envelope);
+    const std::string gain =
+            Program(envelope, of_envelope, names_of(envelope)).text();
+    check(has(gain, "gain := level;"), "a sink that reads a state");
+    check(has(gain, "level := saturate (level + rate * (target - level));"),
+          "a named computation is called by its name");
+    check(has(gain, "full := level > 1.0;"), "a comparison is a relation");
+    check(has(gain, "after_attack := (if gate = 1 then (if full then 1 else 0) "
+                    "else 2);"),
+          "a multiplexer of two is a choice");
+    check(gain.find("gain := level;") < gain.find("level := saturate"),
+          "the states are assigned after everything that reads them");
+}
+
 // ---- the walk -------------------------------------------------------------
 
 int count_of(const Walk &walk, Step::Kind kind, const Node *node) {
@@ -972,6 +1348,8 @@ void test_a_multiplexer_of_two_sets() {
 int main() {
     show_the_listing();
     show_the_lfo();
+    show_the_programs();
+    test_the_program();
     test_the_level_closes_on_its_source();
     test_the_stage_is_the_set_it_selects();
     test_the_gate_drives_the_stage();
