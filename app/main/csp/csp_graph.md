@@ -64,7 +64,7 @@ A parameter of a real states three things:
 
 That is a real's bound. An integer's is one number, **its max**, the highest value
 its set holds, because every integer's step is one and none is signed: a switch's
-max is 1, a machine of three states has max 2, a table of 32 entries has max 31.
+max is 1 and a machine of three states has max 2.
 A real's magnitude is the extent of its range and an integer's max is the top of
 its set, so a real holds its extent divided by its step, twice that when it is
 signed, and an integer holds one more than its max; the formula below is the one
@@ -108,7 +108,7 @@ none is signed. The bits are that count's logarithm:
   unsigned;
 - a duty cycle, nought to one at 2^-8: 256 values, eight bits, and the step is the
   designer's choice rather than a hardware fact;
-- an index over 32 entries, max 31: five bits.
+- a machine of three states, max 2: two bits.
 
 The bits are arithmetic on two numbers already in hand, and it is done in
 integers, so it is exact at every power of two. How a value is laid out in a
@@ -404,12 +404,11 @@ where an unknown factor is no obstacle**:
 
 ## Data types
 
-An **integer** is a finite set of values, known when the diagram is built: a bool,
-an enumeration or an index. A count of channels, a machine's three states, the
-last position in a table. It is a set of named values, which is why a multiplexer
-of them must take all its values from one set.
+An **integer** is a finite set of values, known when the diagram is built: a bool
+or an enumeration, such as a machine's three states. It is a set of named values,
+which is why a multiplexer of them must take all its values from one set.
 
-Integers are for state machines and counters, not for arithmetic. An integer is
+Integers are for state machines, not for arithmetic. An integer is
 compared, chosen between and stored. A state machine advances by a table: the
 next state is a multiplexer whose index is the state and whose sources are what
 follows each one.
@@ -452,13 +451,11 @@ The raw form comes first, and every diagram can be written in it.
 
 ## Cards and stacks
 
-- A **card** is a graph with pins, and a **stack** is a card and a count: one box
-  standing for that many copies. A small set is individual cards: a channel's
-  LFO 1 and LFO 2.
+- A **stack** is **cards**, stacked: one box standing for many copies. A small
+  set is individual cards: a channel's LFO 1 and LFO 2.
 - A stack's pins are the same pin of every copy, and the copies are identical in
   shape, so a pin has one bound whichever copy is named.
-- Two stacks connect element for element, or a pin takes one element, chosen by a
-  value that names it.
+- Two stacks connect element for element.
 - What a stack becomes on the chip, a count of blocks, a stride, a loop over the
   elements, is the compiler's.
 
@@ -477,7 +474,6 @@ The raw form comes first, and every diagram can be written in it.
 
 - two pins joined that do not have the same data type,
 - a value that depends on itself with no state in between,
-- two stacks of different counts wired element for element,
 - a pin left without a source,
 - a boundary parameter stated without a bound,
 - a stated bound that admits one value and no more,
