@@ -27,8 +27,8 @@ float finer(float a, float b) {
 } // namespace
 
 int bits(const Bound &bound, DataType type) {
-    if (type == DataType::integer) {
-        // an integer's bound is its highest value, so its codes are one more
+    if (type == DataType::natural) {
+        // a natural's bound is its highest value, so its codes are one more
         int need = 0;
         for (int codes = bound.max + 1; codes > 1; codes = (codes + 1) / 2) {
             ++need;
@@ -71,7 +71,7 @@ std::string step_text(float step) {
 
 std::string to_text(const Bound &bound, DataType type) {
     char text[160];
-    if (type == DataType::integer) {
+    if (type == DataType::natural) {
         std::snprintf(text, sizeof text, "{max %d}", bound.max);
     } else {
         std::snprintf(text, sizeof text, "{magnitude %.4f, step %s, %s}",
@@ -86,8 +86,8 @@ std::optional<Bound> Constant::bound() const {
     if (stated) {
         return stated;
     }
-    if (type == DataType::integer) {
-        return std::nullopt; // an integer states the set it lies in
+    if (type == DataType::natural) {
+        return std::nullopt; // a natural states the set it lies in
     }
     Bound bound;
     bound.magnitude = std::fabs(value);
@@ -278,7 +278,7 @@ void Inference::of(const CspGraph &graph) {
         }
     }
 
-    // ---- the data types: a multiplexer takes its index as an integer, a
+    // ---- the data types: a multiplexer takes its index as a natural, a
     // comparator takes two of one type, and a connection carries one type
     for (const Node *node : nodes_) {
         if (const auto *parameter = dynamic_cast<const Parameter *>(node)) {
@@ -295,9 +295,9 @@ void Inference::of(const CspGraph &graph) {
             join_types(*node, State::sink, *node, State::source);
         } else if (dynamic_cast<const Comparator *>(node) != nullptr) {
             join_types(*node, Operation::sink, *node, Operation::sink + 1);
-            force_type(*node, Operation::source, DataType::integer);
+            force_type(*node, Operation::source, DataType::natural);
         } else if (dynamic_cast<const Multiplexer *>(node) != nullptr) {
-            force_type(*node, Multiplexer::select, DataType::integer);
+            force_type(*node, Multiplexer::select, DataType::natural);
             const int sources = static_cast<int>(node->pins.size()) - 2;
             for (int at = 0; at < sources; ++at) {
                 join_types(*node, Operation::source, *node,
@@ -434,9 +434,9 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
         return cache[*at];
     }
 
-    // an integer's bound is a count, and its rules are its own
+    // a natural's bound is a count, and its rules are its own
     const std::optional<DataType> kind = type(node, pin);
-    if (kind && *kind == DataType::integer) {
+    if (kind && *kind == DataType::natural) {
         std::optional<Bound> counted;
         if (dynamic_cast<const State *>(&node) != nullptr) {
             if (&node != cut) {
@@ -488,7 +488,7 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
                 }
                 const std::optional<DataType> value_type =
                         type(*held->node, held->pin);
-                if (value_type && *value_type != DataType::integer) {
+                if (value_type && *value_type != DataType::natural) {
                     mixed = true;
                 }
                 if (one_max && taken->max != *one_max) {
@@ -781,7 +781,7 @@ void Inference::check_magnitudes() {
             }
             const std::optional<DataType> kind = type(*node, pin);
             const DataType location_type       = kind ? *kind : DataType::real;
-            const bool wider = location_type == DataType::integer
+            const bool wider = location_type == DataType::natural
                                        ? received->max > room->max
                                        : received->magnitude > room->magnitude;
             if (wider && held->overflow == Overflow::refuse) {

@@ -27,7 +27,7 @@
 
 namespace csp::graph {
 
-enum class DataType { integer, real };
+enum class DataType { natural, real };
 
 struct Node;
 
@@ -45,18 +45,18 @@ struct PinRef {
 };
 
 // A real's bound: how far its range extends from zero, the finest increment it
-// moves by, and whether it can be negative. An integer's bound is its max, the
-// highest value in its set, since a step is a unit and an integer has none.
+// moves by, and whether it can be negative. A natural's bound is its max, the
+// highest value in its set, since a step is a unit and a natural has none.
 struct Bound {
     float magnitude = 0.0f;
     float step      = 0.0f;
     bool is_signed  = true;
-    // an integer's bound: the highest value in its set
+    // a natural's bound: the highest value in its set
     int max = 0;
 };
 
 // The bits a bound takes: a sign where it is signed, the magnitude's and the
-// fraction's for a real; the count's for an integer.
+// fraction's for a real; the count's for a natural.
 int bits(const Bound &bound, DataType type);
 
 // A bound written for a listing.
@@ -132,7 +132,7 @@ struct Comparator : Operation {
     Comparator() : Operation(2) {}
 };
 
-// One of its values, chosen by an integer.
+// One of its values, chosen by a natural.
 struct Multiplexer : Operation {
     enum Pin { select = 1, value = 2 };
 
@@ -142,7 +142,7 @@ struct Multiplexer : Operation {
 // A value that holds nothing: a computation with no operands, which gives the
 // number it says. It stores nothing and takes no data memory, so its bound is
 // derived from its value: a magnitude and a step of the same size, which is the
-// scale a constant is. An integer constant is the exception, since its value is
+// scale a constant is. A natural constant is the exception, since its value is
 // one member of a set, and it states that set.
 struct Constant : Node {
     enum Pin { source, count };
@@ -155,7 +155,7 @@ struct Constant : Node {
     Constant(DataType type, float value, Bound stated)
         : Node(count), type(type), value(value), stated(stated) {}
 
-    // a real's is its value; an integer's is the set it states
+    // a real's is its value; a natural's is the set it states
     std::optional<Bound> bound() const;
 
     DataType type = DataType::real;

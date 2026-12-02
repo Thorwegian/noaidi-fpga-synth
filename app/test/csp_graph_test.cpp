@@ -45,7 +45,7 @@ Bound real_bound(float magnitude, float increment, bool is_signed) {
     return bound;
 }
 
-Bound integer_max(int top) {
+Bound natural_max(int top) {
     Bound bound;
     bound.max = top;
     return bound;
@@ -99,7 +99,7 @@ struct EnvelopeKnobs : Parameter {
     EnvelopeKnobs()
         : Parameter({
                   // the key: down is 1 and up is 0, a set of two
-                  {DataType::integer, integer_max(1)},
+                  {DataType::natural, natural_max(1)},
                   // a target is a level the envelope heads for, so the three
                   // share one range, that of the level
                   {DataType::real, real_bound(2.0f, target_step, false)},
@@ -125,12 +125,12 @@ struct GainSink : Parameter {
           }) {}
 };
 
-// A sink that carries a count, where an integer's bound is its max.
+// A sink that carries a count, where a natural's bound is its max.
 struct CountSink : Parameter {
     enum Pin { number, count };
 
     explicit CountSink(int top)
-        : Parameter({{DataType::integer, integer_max(top)}}) {}
+        : Parameter({{DataType::natural, natural_max(top)}}) {}
 };
 
 // A sink with two values: one in the platform's word, one finer.
@@ -153,9 +153,9 @@ struct Envelope : CspGraph {
 
     Constant one{1.0f};        // recognised: a comparator's scale
     Constant minus_one{-1.0f}; // recognised: a negation
-    Constant attack_stage{DataType::integer, 0.0f, integer_max(2)};
-    Constant decay_stage{DataType::integer, 1.0f, integer_max(2)};
-    Constant release_stage{DataType::integer, 2.0f, integer_max(2)};
+    Constant attack_stage{DataType::natural, 0.0f, natural_max(2)};
+    Constant decay_stage{DataType::natural, 1.0f, natural_max(2)};
+    Constant release_stage{DataType::natural, 2.0f, natural_max(2)};
 
     Multiplexer target{3};
     Multiplexer rate{3};
@@ -368,18 +368,18 @@ void test_the_stage_is_the_set_it_selects() {
     Inference inference;
     inference.of(envelope);
 
-    check(inference.type(envelope.stage, State::source) == DataType::integer,
-          "a stage is an integer, so its bound is a count");
+    check(inference.type(envelope.stage, State::source) == DataType::natural,
+          "a stage is a natural, so its bound is a count");
     const std::optional<Bound> stage =
             inference.bound(envelope.stage, State::source);
     check(stage && stage->max == 2,
           "the stage's set runs from zero to two, three values");
-    check(stage && bits(*stage, DataType::integer) == 2,
+    check(stage && bits(*stage, DataType::natural) == 2,
           "and two bits hold them");
     const std::optional<Bound> reached =
             inference.bound(envelope.reached, Operation::source);
     check(reached && reached->max == 1
-                  && bits(*reached, DataType::integer) == 1,
+                  && bits(*reached, DataType::natural) == 1,
           "a comparator's set is a bit, and it takes one bit");
 }
 
@@ -390,11 +390,11 @@ void test_the_gate_drives_the_stage() {
 
     const std::optional<Bound> key =
             inference.bound(envelope.knobs, EnvelopeKnobs::gate);
-    check(key && key->max == 1 && bits(*key, DataType::integer) == 1,
+    check(key && key->max == 1 && bits(*key, DataType::natural) == 1,
           "the gate's set is a bit, and it takes one bit");
     check(inference.type(envelope.knobs, EnvelopeKnobs::gate)
-                  == DataType::integer,
-          "and an integer, since it selects");
+                  == DataType::natural,
+          "and a natural, since it selects");
 
     // an attack ends in decay at full scale, and a released stage goes back to
     // attack when the key is pressed again
@@ -425,15 +425,15 @@ void test_the_words_bits() {
 
     Bound two_values;
     two_values.max = 1;
-    check(bits(two_values, DataType::integer) == 1,
+    check(bits(two_values, DataType::natural) == 1,
           "a gate holds two values and takes one bit");
     Bound three_values;
     three_values.max = 2;
-    check(bits(three_values, DataType::integer) == 2,
+    check(bits(three_values, DataType::natural) == 2,
           "three stages take two bits");
     Bound voices;
     voices.max = 31;
-    check(bits(voices, DataType::integer) == 5,
+    check(bits(voices, DataType::natural) == 5,
           "thirty-two voices take five bits");
 }
 
@@ -547,7 +547,7 @@ void test_the_recognised_constants() {
           "a product by minus one is a negation: the same magnitude, now signed");
 }
 
-void test_an_integer_where_a_real_belongs() {
+void test_a_natural_where_a_real_belongs() {
     Envelope envelope;
     envelope.attack_next.pins[Multiplexer::select] = {&envelope.distance,
                                                       Operation::source};
@@ -574,7 +574,7 @@ void show(const char *what, const Inference &inference, const Node &node,
         return;
     }
     const int width = bits(*bound, *kind);
-    if (*kind == DataType::integer) {
+    if (*kind == DataType::natural) {
         std::printf("%-26s %12d %12s  %-9s %3d bit%s\n", what, bound->max, "",
                     "", width, width == 1 ? "" : "s");
         return;
@@ -762,7 +762,7 @@ private:
         if (!bound || !kind) {
             return "no bound";
         }
-        if (*kind == DataType::integer) {
+        if (*kind == DataType::natural) {
             return "range 0 .. " + std::to_string(bound->max);
         }
         std::string increment = step_text(bound->step);
@@ -810,7 +810,7 @@ private:
 
     Text expression(const Node &node, int pin) {
         if (const auto *constant = dynamic_cast<const Constant *>(&node)) {
-            return {constant->type == DataType::integer
+            return {constant->type == DataType::natural
                             ? std::to_string(static_cast<int>(constant->value))
                             : number(constant->value),
                     atom};
@@ -1318,9 +1318,9 @@ void test_a_stated_bound_that_admits_one_value() {
 
 void test_a_multiplexer_of_two_sets() {
     // one source of a set of two, one of a set of three: not one set
-    Constant index{DataType::integer, 0.0f, integer_max(1)};
-    Constant on{DataType::integer, 1.0f, integer_max(1)};
-    Constant running{DataType::integer, 1.0f, integer_max(2)};
+    Constant index{DataType::natural, 0.0f, natural_max(1)};
+    Constant on{DataType::natural, 1.0f, natural_max(1)};
+    Constant running{DataType::natural, 1.0f, natural_max(2)};
     Multiplexer choice{3};
     choice.pins[Multiplexer::select]    = {&index, Constant::source};
     choice.pins[Multiplexer::value]     = {&on, Constant::source};
@@ -1359,7 +1359,7 @@ int main() {
     test_a_signed_operand_makes_the_sum_signed();
     test_the_recognised_constants();
     test_a_constant_is_its_value();
-    test_an_integer_where_a_real_belongs();
+    test_a_natural_where_a_real_belongs();
     test_the_walk();
     test_the_walks_refusals();
     test_a_state_of_one_parameter();
