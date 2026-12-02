@@ -85,10 +85,6 @@ a magnitude of 1, and 1 is not one of its values. So a signed 16-bit sample is a
 magnitude of 1 at a step of 2^-15, Q4.14 is 8 at 2^-14, a phase is one turn at
 its step, and no format is written a step less than the number it is named by.
 
-A value that must be able to hold its extent itself, as a stated constant must,
-states one step through it: a half at 2^-20 is a magnitude of `2^-1 + 2^-20`.
-That is the one place a magnitude is not a round number.
-
 ## The bound, and the bits it takes
 
 A bound admits as many values as its range holds: for a real, the extent divided
@@ -118,16 +114,16 @@ word is the compiler's, as a C compiler settles what an `int` is.
 
 Three facts are known about a value, and none of them implies another:
 
-- **the value**, exactly, when it is a constant or one of the recognised forms.
-  Nothing else knows a value, and nothing in the graph computes one;
+- **the value**, exactly, when it is a constant. Nothing else knows a value, and
+  nothing in the graph computes one;
 - **the sign**, which is three-valued: the value cannot be negative, it cannot be
-  positive, or it may be either. A parameter states it, a form knows it of itself,
-  and an operation derives it from its operands' signs. It is not a bit, since
-  "may be either" and "cannot be positive" are different claims and a single bit
-  cannot carry both;
+  positive, or it may be either. A parameter states it, a constant's is its
+  value's, and an operation derives it from its operands' signs. It is not a bit,
+  since "may be either" and "cannot be positive" are different claims and a
+  single bit cannot carry both;
 - **the magnitude and the step**, which are the format and nothing else. They are
-  what the bits are counted from, and a form has none: it takes the format of the
-  operand it acts on rather than inventing one.
+  what the bits are counted from. A constant has no format of its own: both are
+  the size of its value (*The constants*).
 
 Each fact settles what it settles, and the others are silent.
 
@@ -137,8 +133,8 @@ settles a maximum with zero, which is the value itself, a minimum with zero, whi
 is zero, and an absolute value, which is the value. And it settles a difference
 whose subtracted operand cannot be positive, which adds no magnitude.
 
-The **value** alone settles the recognised forms, whose rules are their own section
-below, and it folds two constants into one.
+The **value** alone settles the forms 0, 1 and -1, whose rules are in *The
+constants*, and it folds two constants into one.
 
 The **magnitude and the step** settle the width of the value and whether it fits
 the sink it reaches.
@@ -410,7 +406,7 @@ which is why a multiplexer of them must take all its values from one set.
 
 Naturals are for state machines, not for arithmetic. A natural is
 compared, chosen between and stored. A state machine advances by a table: the
-next state is a multiplexer whose index is the state and whose sources are what
+next state is a multiplexer whose index is the state and whose values are what
 follows each one.
 
 A **real** is a number with a fractional part: hertz, octaves, cents, a ratio. A real does not select: a natural selects.
