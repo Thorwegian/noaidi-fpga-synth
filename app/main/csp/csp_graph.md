@@ -450,18 +450,16 @@ The raw form comes first, and every diagram can be written in it.
 - Nothing is hidden, and nothing needs a label. A label is optional, for what a
   person will want to find by name.
 
-## Arrays
+## Stacks
 
-- The diagram has arrays of nodes, for the big sets: the channels, the entries of
-  a table, the sinks. An array is one node with a size. A small set is individual nodes: a
-  channel's LFO 1 and LFO 2.
-- An array is wired as a whole, with one statement for each pin. A sink may be
-  the same for every element, each wired to the same source. Or it may differ,
-  each element wired to its own, and two arrays then connect element for element.
-- A pin that takes an array either takes it element for element, or selects one
-  element, the one an integer picks.
-- An array is the candidate for a vector loop, the chip's loop over elements.
-  Whether it becomes one is the compiler's.
+- A **stack** is a module and a count: one box standing for that many copies. A
+  small set is individual nodes: a channel's LFO 1 and LFO 2.
+- A stack's pins are the same pin of every copy, and the copies are identical in
+  shape, so a pin has one bound whichever copy is named.
+- Two stacks connect element for element, or a pin takes one element, chosen by a
+  value that names it.
+- What a stack becomes on the chip, a count of blocks, a stride, a loop over the
+  elements, is the compiler's.
 
 ## The ideal evaluation
 
@@ -478,7 +476,7 @@ The raw form comes first, and every diagram can be written in it.
 
 - two pins joined that do not have the same data type,
 - a value that depends on itself with no state in between,
-- two arrays of different sizes wired element for element,
+- two stacks of different counts wired element for element,
 - a pin left without a source,
 - a boundary parameter stated without a bound,
 - a stated bound that admits one value and no more,
