@@ -104,10 +104,10 @@ void Walk::refuse(Refusal::Kind kind, const Node &node, int pin,
 }
 
 void Walk::from(const Node &node, int pin) {
-    visit_pin(node, pin, node.size);
+    visit_pin(node, pin);
 }
 
-void Walk::visit_pin(const Node &node, int pin, int width) {
+void Walk::visit_pin(const Node &node, int pin) {
     if (pin < 0 || static_cast<std::size_t>(pin) >= node.pins.size()) {
         return;
     }
@@ -116,13 +116,6 @@ void Walk::visit_pin(const Node &node, int pin, int width) {
     if (!held || held->node == nullptr) {
         refuse(Refusal::Kind::open_pin, node, pin,
                "a sink pin points at no source");
-        return;
-    }
-    const int inner = held->node->size;
-    if (inner != width && inner != 1 && width != 1) {
-        refuse(Refusal::Kind::width, node, pin,
-               "a wire of " + std::to_string(inner) + " onto "
-                       + std::to_string(width));
         return;
     }
     visit(*held->node, held->pin);
@@ -145,7 +138,7 @@ void Walk::visit(const Node &node, int pin) {
             steps_.push_back(
                     Step{Step::Kind::state_read, &node, pin, node.size});
             done_.push_back(key);
-            visit_pin(node, State::sink, node.size);
+            visit_pin(node, State::sink);
             steps_.push_back(
                     Step{Step::Kind::state_write, &node, pin, node.size});
         } else {
@@ -164,7 +157,7 @@ void Walk::visit(const Node &node, int pin) {
     on_the_way_.push_back(key);
     for (int at = Operation::sink; at < static_cast<int>(node.pins.size());
          ++at) {
-        visit_pin(node, at, node.size);
+        visit_pin(node, at);
     }
     on_the_way_.pop_back();
     steps_.push_back(

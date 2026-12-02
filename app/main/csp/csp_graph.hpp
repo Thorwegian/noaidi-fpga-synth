@@ -172,11 +172,11 @@ struct Step {
     Kind kind;
     const Node *node;
     int pin;
-    int count; // how many of them, for an array
+    int count; // how many of them, for a stack
 };
 
 struct Refusal {
-    enum class Kind { open_pin, self_dependent, width };
+    enum class Kind { open_pin, self_dependent };
 
     Kind kind;
     const Node *node;
@@ -208,7 +208,7 @@ private:
     };
 
     void visit(const Node &node, int pin);
-    void visit_pin(const Node &node, int pin, int width);
+    void visit_pin(const Node &node, int pin);
     void refuse(Refusal::Kind kind, const Node &node, int pin,
                 const std::string &what);
 
