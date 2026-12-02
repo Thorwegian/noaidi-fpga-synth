@@ -445,15 +445,16 @@ The raw form comes first, and every diagram can be written in it.
   code would with `instanceof`.
 - A type's pins are one enumeration, sinks and sources together, ending in
   `count`.
-- A module is wiring. Each of its pins is wired to a source: a sink pin the one
+- A card is wiring. Each of its pins is wired to a source: a sink pin the one
   connected to it from outside, a source pin the one inside that gives it.
 - Nothing is hidden, and nothing needs a label. A label is optional, for what a
   person will want to find by name.
 
-## Stacks
+## Cards and stacks
 
-- A **stack** is a module and a count: one box standing for that many copies. A
-  small set is individual nodes: a channel's LFO 1 and LFO 2.
+- A **card** is a graph with pins, and a **stack** is a card and a count: one box
+  standing for that many copies. A small set is individual cards: a channel's
+  LFO 1 and LFO 2.
 - A stack's pins are the same pin of every copy, and the copies are identical in
   shape, so a pin has one bound whichever copy is named.
 - Two stacks connect element for element, or a pin takes one element, chosen by a
