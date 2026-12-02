@@ -9,7 +9,8 @@
 // internally consistent at ANY tick rate, and a receiver locks to the
 // actual bit rate. Only the channel-status frequency byte (CS_FREQ
 // parameter) must be told what rate that is: 0x0A = 96 kHz (default;
-// parked on pin 86), 0x02 = 48 kHz (the primary output, pin 27).
+// the listening output, pin 27), 0x02 = 48 kHz (the lab's output,
+// pin 86).
 //
 // What a receiver needs from this module — all four, not just the
 // first two: stop after two and professional interfaces refuse to
