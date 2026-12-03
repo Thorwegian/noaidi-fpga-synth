@@ -273,16 +273,27 @@ Two operands, of one data type, natural or real.
 
 ### Multiplexer
 
-Its values are its sinks, and its index is a natural.
+Its values arrive on a wide pin, and it gives one of them. It may select from a
+stack as well, and then it gives that value from one node of the stack. So what
+it selects from is a table, the nodes of a stack one way and the pins of a wide
+pin the other (*Stacks and wide pins*), and it takes a natural for each, its
+**indices**: one says which node and the other says which pin.
 
-- **gives**: one of its values, unchanged. It routes a value and changes nothing
-  about it;
+- **gives**: the value its indices select, unchanged. It routes a value and
+  changes nothing about it;
+- **an index left out**: an index with nothing to select is left out. That is
+  the pin's where there is one pin, and the node's where the values are wired as
+  any other pin's are, from one node or node for node;
+- **an index's set**: an index is one of what it selects among, so its max is
+  one less than how many there are: the nodes of the stack for one, the pins for
+  the other. An index of any other set is a violation;
 - **one set**: its values are all of one data type and their max is equal for all
   of them, which is to say they are members of one set. A mix of reals and
   naturals, or a disagreement in max, is a violation: a multiplexer that chooses
   between different kinds of thing is not choosing one of anything;
 - **bound**: the largest magnitude and the smallest step of its values, unsigned
-  only if every one of them is;
+  only if every one of them is. The nodes of a stack are alike, so which node is
+  selected changes no bound;
 - **settling**: a value whose bound is not yet known leaves the result unknown.
 
 ## What a location's bound is
@@ -335,8 +346,8 @@ which it holds them:
 
 - a **computation** reads its operands at the step of its own result, since the
   result is what the reader after it sees;
-- a **comparison** reads at no step, and so does a **selector's index**: a bit
-  and a natural are not carried at a step;
+- a **comparison** reads at no step, and so do a **multiplexer's indices**: a
+  bit and a natural are not carried at a step;
 - a **state** reads its sink at the state's own step, which *A state's step*
   settles;
 - a **sink** reads at the step it states, which is its format.
@@ -402,9 +413,10 @@ A **natural** is a finite set of values, known when the diagram is built: a bool
 or an enumeration, such as a machine's three states. A multiplexer of them must
 take all its values from one set.
 
-Naturals are for state machines, not for arithmetic. A natural is compared,
-chosen between and stored. A state machine advances by a table: the
-next state is a multiplexer whose index is the state and whose values are what
+Naturals are for state machines and for indexing, not for arithmetic. A natural
+is compared, chosen between and stored, and it says which: which node of a
+stack, which pin of a wide pin. A state machine advances by a table: the next
+state is a multiplexer whose index is the state and whose values are what
 follows each one.
 
 A **real** is a number with a fractional part: hertz, octaves, cents, a ratio. A real does not select: a natural selects.
@@ -443,15 +455,24 @@ The raw form comes first, and every diagram can be written in it.
 - Nothing is hidden, and nothing needs a label. A label is optional, for what a
   person will want to find by name.
 
-## Cards and stacks
+## Stacks and wide pins
 
-- A **stack** is **cards**, stacked: one box standing for many copies. A small
-  set is individual cards: a channel's LFO 1 and LFO 2.
+- **Nodes stack**, like cards. A **stack** is one node standing for many copies,
+  and its count is how many. A small set is individual nodes: a channel's LFO 1
+  and LFO 2.
 - A stack's pins are the same pin of every copy, and the copies are identical in
   shape, so a pin has one bound whichever copy it is.
-- Two stacks connect card for card.
-- What a stack becomes on the chip, a count of blocks, a stride, a loop over the
-  cards, is the compiler's.
+- **Pins are wide**, like a ribbon cable. A **wide pin** is several pins side by
+  side.
+- A stack is wired to a stack of the same count, node for node, and one node is
+  wired to a stack and feeds every node of it.
+- Two stacks of different counts are not wired together, since nothing would say
+  which node reads which, and a stack that feeds one node is the same case. A
+  multiplexer between them says it (*Multiplexer*): each node of one stack then
+  selects a node of the other.
+- A multiplexer selects among nodes and among pins, and the two together are a
+  table. What that becomes on the chip, a count of blocks, a stride, an address,
+  a loop over the nodes, is the compiler's.
 
 ## The ideal evaluation
 
@@ -468,10 +489,15 @@ The raw form comes first, and every diagram can be written in it.
 
 - two pins joined that do not have the same data type,
 - a value that depends on itself with no state in between,
-- a pin left without a source,
+- a pin left without a source, other than a multiplexer's index that has nothing
+  to select,
 - a boundary parameter stated without a bound,
 - a stated bound that admits one value and no more,
 - a multiplexer whose values disagree in max, or mix reals and naturals,
+- a multiplexer's index whose set is not what it selects among, or one left out
+  where there are several pins to select from,
+- two stacks of different counts wired together with no multiplexer to say which
+  node,
 - a real whose step is one or more,
 - an operand or a result whose bound the walk never settles,
 - a value whose magnitude is wider than the location it is written into, at a
