@@ -4,11 +4,9 @@ Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 License: CERN-OHL-S v2
 
 The diagram a control program is written as, in `csp_graph.hpp` beside this
-file, and the model it stands for. The diagram's author is the sound engine
-(`../sound_engine.cpp`), which decides which diagram is constructed: a person
-writes none by hand. How the CSP computes what the diagram means is the
-compiler's, and [csp2_isa.md](../../../docs/csp2_isa.md) is the instruction set
-it compiles to.
+file, and the model it stands for. How the CSP computes what the diagram means
+is the compiler's, and [csp2_isa.md](../../../docs/csp2_isa.md) is the
+instruction set it compiles to.
 
 **The diagram may say what a value is and what happens when it leaves its range;
 it may not say how the machine computes it, stores it or tests it.** That rule is
@@ -38,8 +36,8 @@ which compute one and store nothing. A location is one of two things:
 
 - a **parameter**, a value at the diagram's boundary. The graph is given
   parameters through its sources and gives parameters through its sinks. An
-  event outside the graph reports is a parameter too: a button's press is one, and
-  so is a setpoint handed to a controller.
+  event reported from outside the graph is a parameter too: a button's press is
+  one, and so is a setpoint handed to a controller.
 - a **state**, which is z⁻¹: the pass writes it and the next pass reads it, so
   what it gives is last pass's value. Nothing else writes it, and its value is
   **live** into the next pass, which is what makes it a state. Nothing outside
@@ -338,7 +336,7 @@ which it holds them:
 - a **computation** reads its operands at the step of its own result, since the
   result is what the reader after it sees;
 - a **comparison** reads at no step, and so does a **selector's index**: a bit
-  and a count are not carried at a step;
+  and a natural are not carried at a step;
 - a **state** reads its sink at the state's own step, which *A state's step*
   settles;
 - a **sink** reads at the step it states, which is its format.
@@ -401,11 +399,11 @@ where an unknown factor is no obstacle**:
 ## Data types
 
 A **natural** is a finite set of values, known when the diagram is built: a bool
-or an enumeration, such as a machine's three states. It is a set of named values,
-which is why a multiplexer of them must take all its values from one set.
+or an enumeration, such as a machine's three states. A multiplexer of them must
+take all its values from one set.
 
-Naturals are for state machines, not for arithmetic. A natural is
-compared, chosen between and stored. A state machine advances by a table: the
+Naturals are for state machines, not for arithmetic. A natural is compared,
+chosen between and stored. A state machine advances by a table: the
 next state is a multiplexer whose index is the state and whose values are what
 follows each one.
 
@@ -450,10 +448,10 @@ The raw form comes first, and every diagram can be written in it.
 - A **stack** is **cards**, stacked: one box standing for many copies. A small
   set is individual cards: a channel's LFO 1 and LFO 2.
 - A stack's pins are the same pin of every copy, and the copies are identical in
-  shape, so a pin has one bound whichever copy is named.
-- Two stacks connect element for element.
+  shape, so a pin has one bound whichever copy it is.
+- Two stacks connect card for card.
 - What a stack becomes on the chip, a count of blocks, a stride, a loop over the
-  elements, is the compiler's.
+  cards, is the compiler's.
 
 ## The ideal evaluation
 
