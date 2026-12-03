@@ -71,6 +71,7 @@ struct Node {
 
     std::vector<std::optional<PinRef>> pins;
 
+    // how many copies it stands for: a stack where there is more than one
     int size = 1;
 };
 
@@ -132,11 +133,32 @@ struct Comparator : Operation {
     Comparator() : Operation(2) {}
 };
 
-// One of its values, chosen by a natural.
+// One value out of a table: the nodes of a stack one way and the pins of a wide
+// pin the other. A natural says which node and another says which pin, and an
+// index with nothing to select is left out.
 struct Multiplexer : Operation {
-    enum Pin { select = 1, value = 2 };
+    enum Pin { node_index = 1, pin_index = 2, value = 3 };
 
-    explicit Multiplexer(int sources) : Operation(1 + sources) {}
+    explicit Multiplexer(int values) : Operation(2 + values) {}
+
+    // how many pins its values arrive on
+    int value_count() const {
+        return static_cast<int>(pins.size()) - value;
+    }
+
+    bool selects_node() const {
+        return has(node_index);
+    }
+
+    bool selects_pin() const {
+        return has(pin_index);
+    }
+
+private:
+    bool has(Pin index) const {
+        const std::optional<PinRef> &held = pins[index];
+        return held && held->node != nullptr;
+    }
 };
 
 // A value that holds nothing: a computation with no operands, which gives the
@@ -278,6 +300,8 @@ private:
     void carry(const Node &node, int pin);
     void coarsen_steps();
     void check_magnitudes();
+    void check_selections();
+    void check_index(const Multiplexer &multiplexer, int pin, int among);
     float reading_step(const Node &node, int pin,
                        const std::vector<float> &carried) const;
     std::optional<Bound> of_pin(const Node &node, int pin, const State *cut,

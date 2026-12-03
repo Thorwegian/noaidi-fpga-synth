@@ -171,7 +171,7 @@ struct Envelope : CspGraph {
     Multiplexer next_stage{3};
 
     Envelope() {
-        target.pins[Multiplexer::select]    = {&stage, State::source};
+        target.pins[Multiplexer::pin_index] = {&stage, State::source};
         target.pins[Multiplexer::value]     = {&knobs,
                                                EnvelopeKnobs::target_attack};
         target.pins[Multiplexer::value + 1] = {&knobs,
@@ -179,8 +179,8 @@ struct Envelope : CspGraph {
         target.pins[Multiplexer::value + 2] = {&knobs,
                                                EnvelopeKnobs::target_release};
 
-        rate.pins[Multiplexer::select] = {&stage, State::source};
-        rate.pins[Multiplexer::value]  = {&knobs, EnvelopeKnobs::rate_attack};
+        rate.pins[Multiplexer::pin_index] = {&stage, State::source};
+        rate.pins[Multiplexer::value] = {&knobs, EnvelopeKnobs::rate_attack};
         rate.pins[Multiplexer::value + 1] = {&knobs, EnvelopeKnobs::rate_decay};
         rate.pins[Multiplexer::value + 2] = {&knobs,
                                              EnvelopeKnobs::rate_release};
@@ -204,32 +204,35 @@ struct Envelope : CspGraph {
 
         // attack: the gate up is release, and pressed it is decay once the
         // level is full scale and attack until then
-        attack_down.pins[Multiplexer::select] = {&reached, Operation::source};
-        attack_down.pins[Multiplexer::value]  = {&attack_stage,
-                                                 Constant::source};
+        attack_down.pins[Multiplexer::pin_index] = {&reached,
+                                                    Operation::source};
+        attack_down.pins[Multiplexer::value]     = {&attack_stage,
+                                                    Constant::source};
         attack_down.pins[Multiplexer::value + 1] = {&decay_stage,
                                                     Constant::source};
-        attack_next.pins[Multiplexer::select] = {&knobs, EnvelopeKnobs::gate};
-        attack_next.pins[Multiplexer::value]  = {&release_stage,
-                                                 Constant::source};
+        attack_next.pins[Multiplexer::pin_index] = {&knobs,
+                                                    EnvelopeKnobs::gate};
+        attack_next.pins[Multiplexer::value]     = {&release_stage,
+                                                    Constant::source};
         attack_next.pins[Multiplexer::value + 1] = {&attack_down,
                                                     Operation::source};
 
         // decay: the gate up is release, and pressed it stays
-        decay_next.pins[Multiplexer::select]    = {&knobs, EnvelopeKnobs::gate};
+        decay_next.pins[Multiplexer::pin_index] = {&knobs, EnvelopeKnobs::gate};
         decay_next.pins[Multiplexer::value]     = {&release_stage,
                                                    Constant::source};
         decay_next.pins[Multiplexer::value + 1] = {&decay_stage,
                                                    Constant::source};
 
         // release: the gate up is release, and pressed again it is attack
-        release_next.pins[Multiplexer::select] = {&knobs, EnvelopeKnobs::gate};
-        release_next.pins[Multiplexer::value]  = {&release_stage,
-                                                  Constant::source};
+        release_next.pins[Multiplexer::pin_index] = {&knobs,
+                                                     EnvelopeKnobs::gate};
+        release_next.pins[Multiplexer::value]     = {&release_stage,
+                                                     Constant::source};
         release_next.pins[Multiplexer::value + 1] = {&attack_stage,
                                                      Constant::source};
 
-        next_stage.pins[Multiplexer::select] = {&stage, State::source};
+        next_stage.pins[Multiplexer::pin_index] = {&stage, State::source};
         next_stage.pins[Multiplexer::value] = {&attack_next, Operation::source};
         next_stage.pins[Multiplexer::value + 1] = {&decay_next,
                                                    Operation::source};
@@ -340,6 +343,91 @@ struct Lfo : CspGraph {
         add(scaled);
         add(negated_one);
         add(wave);
+    }
+};
+
+// ---- voices and channels: a stack that selects from a stack ---------------
+
+// The instrument's own counts, so that the example is about something.
+constexpr int channel_count = 16;
+constexpr int voice_count   = 32;
+
+// What every channel provides: its cutoff, and the three targets of its
+// envelope side by side, a wide pin.
+struct ChannelKnobs : Parameter {
+    enum Pin { cutoff, target_attack, target_decay, target_release, count };
+
+    ChannelKnobs()
+        : Parameter({
+                  {DataType::real, real_bound(8.0f, step, true)},
+                  {DataType::real, real_bound(2.0f, target_step, false)},
+                  {DataType::real, real_bound(2.0f, target_step, false)},
+                  {DataType::real, real_bound(2.0f, target_step, false)},
+          }) {
+        size = channel_count;
+    }
+};
+
+// What every voice is given: the channel it plays on, and the stage its
+// envelope is in, which is a parameter here to keep the example to the
+// selection.
+struct VoiceKnobs : Parameter {
+    enum Pin { channel, stage, count };
+
+    VoiceKnobs()
+        : Parameter({
+                  {DataType::natural, natural_max(channel_count - 1)},
+                  {DataType::natural, natural_max(2)},
+          }) {
+        size = voice_count;
+    }
+};
+
+// What every voice gives: its channel's cutoff, and the target its envelope
+// heads for.
+struct VoiceSink : Parameter {
+    enum Pin { cutoff, target, count };
+
+    VoiceSink()
+        : Parameter({
+                  {DataType::real, real_bound(8.0f, step, true)},
+                  {DataType::real, real_bound(2.0f, target_step, false)},
+          }) {
+        size = voice_count;
+    }
+};
+
+struct Voices : CspGraph {
+    ChannelKnobs channels;
+    VoiceKnobs knobs;
+    VoiceSink sink;
+
+    Multiplexer cutoff{1}; // one pin, of the channel the voice plays on
+    Multiplexer target{3}; // of that channel, the pin the stage says
+
+    Voices() {
+        cutoff.size                          = voice_count;
+        cutoff.pins[Multiplexer::node_index] = {&knobs, VoiceKnobs::channel};
+        cutoff.pins[Multiplexer::value] = {&channels, ChannelKnobs::cutoff};
+
+        target.size                          = voice_count;
+        target.pins[Multiplexer::node_index] = {&knobs, VoiceKnobs::channel};
+        target.pins[Multiplexer::pin_index]  = {&knobs, VoiceKnobs::stage};
+        target.pins[Multiplexer::value]      = {&channels,
+                                                ChannelKnobs::target_attack};
+        target.pins[Multiplexer::value + 1]  = {&channels,
+                                                ChannelKnobs::target_decay};
+        target.pins[Multiplexer::value + 2]  = {&channels,
+                                                ChannelKnobs::target_release};
+
+        sink.pins[VoiceSink::cutoff] = {&cutoff, Operation::source};
+        sink.pins[VoiceSink::target] = {&target, Operation::source};
+
+        add(channels);
+        add(knobs);
+        add(sink);
+        add(cutoff);
+        add(target);
     }
 };
 
@@ -549,8 +637,8 @@ void test_the_recognised_constants() {
 
 void test_a_natural_where_a_real_belongs() {
     Envelope envelope;
-    envelope.attack_next.pins[Multiplexer::select] = {&envelope.distance,
-                                                      Operation::source};
+    envelope.attack_next.pins[Multiplexer::pin_index] = {&envelope.distance,
+                                                         Operation::source};
 
     Inference inference;
     inference.of(envelope);
@@ -674,7 +762,10 @@ std::string number(float value) {
 // value is declared with its bound as its type, and then there is one
 // assignment for each boundary sink and one for each state the sinks read. A
 // state that is read gives last pass's value, so the states are assigned last,
-// together. A named computation is a value of its own, assigned once.
+// together. A named computation is a value of its own, assigned once. A stack
+// is declared as an array, an assignment between stacks stands for every node
+// of them, and a value selected from a stack is indexed by the natural that
+// says which node.
 class Program {
 public:
     Program(const CspGraph &graph, const Inference &inference,
@@ -719,7 +810,9 @@ public:
         for (const std::string &line : body_) {
             out += "   " + line + "\n";
         }
-        out += "   -- the states, each from last pass's values\n";
+        if (!writes_.empty()) {
+            out += "   -- the states, each from last pass's values\n";
+        }
         for (const std::string &line : writes_) {
             out += "   " + line + "\n";
         }
@@ -762,15 +855,20 @@ private:
         if (!bound || !kind) {
             return "no bound";
         }
+        const std::string stack =
+                named.node->size > 1
+                        ? "array (0 .. " + std::to_string(named.node->size - 1)
+                                  + ") of "
+                        : "";
         if (*kind == DataType::natural) {
-            return "range 0 .. " + std::to_string(bound->max);
+            return stack + "range 0 .. " + std::to_string(bound->max);
         }
         std::string increment = step_text(bound->step);
         if (increment.rfind("2^", 0) == 0) {
             increment = "2.0**(" + increment.substr(2) + ")";
         }
         const std::string extent = number(bound->magnitude);
-        return "delta " + increment + " range "
+        return stack + "delta " + increment + " range "
                + (bound->is_signed ? "-" + extent : "0.0") + " .. " + extent;
     }
 
@@ -839,13 +937,14 @@ private:
     }
 
     Text computed(const Node &node) {
+        if (const auto *multiplexer =
+                    dynamic_cast<const Multiplexer *>(&node)) {
+            return chosen(*multiplexer);
+        }
         std::vector<Text> operands;
         for (std::size_t at = Operation::sink; at < node.pins.size(); ++at) {
             const PinRef &held = *node.pins[at];
             operands.push_back(expression(*held.node, held.pin));
-        }
-        if (dynamic_cast<const Multiplexer *>(&node) != nullptr) {
-            return chosen(node, operands);
         }
         if (dynamic_cast<const Comparator *>(&node) != nullptr) {
             return {inside(operands[0], addition) + " > "
@@ -875,25 +974,50 @@ private:
         return text;
     }
 
-    // a multiplexer of two is a choice by a condition; of more, a case
-    static Text chosen(const Node &node, const std::vector<Text> &operands) {
-        const Text &index = operands[0];
-        if (operands.size() == 3) {
+    // a multiplexer of two pins is a choice by a condition and of more, a
+    // case; a value selected from a stack is indexed by the natural that says
+    // which node
+    Text chosen(const Multiplexer &multiplexer) {
+        Text pin_index{"", atom};
+        if (multiplexer.selects_pin()) {
+            const PinRef &held = *multiplexer.pins[Multiplexer::pin_index];
+            pin_index          = expression(*held.node, held.pin);
+        }
+        std::string node_index;
+        if (multiplexer.selects_node()) {
+            const PinRef &held = *multiplexer.pins[Multiplexer::node_index];
+            node_index = " (" + expression(*held.node, held.pin).text + ")";
+        }
+        std::vector<Text> values;
+        for (int at = 0; at < multiplexer.value_count(); ++at) {
+            const PinRef &held = *multiplexer.pins[static_cast<std::size_t>(
+                    Multiplexer::value + at)];
+            const Text value   = expression(*held.node, held.pin);
+            values.push_back(
+                    node_index.empty()
+                            ? value
+                            : Text{inside(value, atom) + node_index, atom});
+        }
+        if (!multiplexer.selects_pin()) {
+            return values.front();
+        }
+        if (values.size() == 2) {
             const bool is_condition =
                     dynamic_cast<const Comparator *>(
-                            node.pins[Multiplexer::select]->node)
+                            multiplexer.pins[Multiplexer::pin_index]->node)
                     != nullptr;
             return {"(if "
-                            + (is_condition ? index.text
-                                            : inside(index, addition) + " = 1")
-                            + " then " + operands[2].text + " else "
-                            + operands[1].text + ")",
+                            + (is_condition
+                                       ? pin_index.text
+                                       : inside(pin_index, addition) + " = 1")
+                            + " then " + values[1].text + " else "
+                            + values[0].text + ")",
                     atom};
         }
-        std::string text = "(case " + index.text + " is";
-        for (std::size_t at = 1; at < operands.size(); ++at) {
-            text += std::string(at > 1 ? "," : "") + " when "
-                    + std::to_string(at - 1) + " => " + operands[at].text;
+        std::string text = "(case " + pin_index.text + " is";
+        for (std::size_t at = 0; at < values.size(); ++at) {
+            text += std::string(at > 0 ? "," : "") + " when "
+                    + std::to_string(at) + " => " + values[at].text;
         }
         return {text + ")", atom};
     }
@@ -1022,6 +1146,166 @@ void test_the_program() {
           "a multiplexer of two is a choice");
     check(gain.find("gain := level;") < gain.find("level := saturate"),
           "the states are assigned after everything that reads them");
+}
+
+// ---- stacks, and what selects among them ----------------------------------
+
+std::vector<Named> names_of(const Voices &voices) {
+    return {
+            {&voices.knobs, VoiceKnobs::channel, "channel"},
+            {&voices.knobs, VoiceKnobs::stage, "stage"},
+            {&voices.channels, ChannelKnobs::cutoff, "channel_cutoff"},
+            {&voices.channels, ChannelKnobs::target_attack, "target_attack"},
+            {&voices.channels, ChannelKnobs::target_decay, "target_decay"},
+            {&voices.channels, ChannelKnobs::target_release, "target_release"},
+            {&voices.sink, VoiceSink::cutoff, "cutoff"},
+            {&voices.sink, VoiceSink::target, "target"},
+    };
+}
+
+// A parameter of one real, standing for a stack of that many nodes.
+struct Stacked : Parameter {
+    enum Pin { value, count };
+
+    explicit Stacked(int copies)
+        : Parameter({{DataType::real, real_bound(8.0f, step, true)}}) {
+        size = copies;
+    }
+};
+
+bool says(const Inference &inference, const std::string &what) {
+    for (const std::string &note : inference.notes()) {
+        if (note.find(what) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void show_the_selection() {
+    Voices voices;
+    Inference inference;
+    inference.of(voices);
+
+    std::printf(
+            "\nthirty-two voices, each selecting from sixteen channels:\n\n");
+    std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
+                "bits");
+    show("a voice's channel", inference, voices.knobs, VoiceKnobs::channel);
+    show("a voice's stage", inference, voices.knobs, VoiceKnobs::stage);
+    show("a channel's cutoff", inference, voices.channels,
+         ChannelKnobs::cutoff);
+    show("the cutoff a voice reads", inference, voices.cutoff,
+         Operation::source);
+    show("a channel's target", inference, voices.channels,
+         ChannelKnobs::target_attack);
+    show("the target a voice reads", inference, voices.target,
+         Operation::source);
+    for (const std::string &note : inference.notes()) {
+        std::printf("NOTE %s\n", note.c_str());
+    }
+    std::printf("\nthe same as a program:\n\n%s\n",
+                Program(voices, inference, names_of(voices)).text().c_str());
+
+    Stacked channels{channel_count};
+    Stacked sink{voice_count};
+    sink.pins[Stacked::value] = {&channels, Stacked::value};
+    std::printf("and the channels wired straight to the voices:\n\n");
+    const Inference straight = walk({&sink});
+    for (const std::string &note : straight.notes()) {
+        std::printf("NOTE %s\n", note.c_str());
+    }
+    std::printf("\n");
+}
+
+void test_a_voice_selects_from_its_channel() {
+    Voices voices;
+    Inference inference;
+    inference.of(voices);
+
+    check(inference.notes().empty(),
+          "a stack that selects from a stack of another count is a diagram");
+    check(is(inference.bound(voices.cutoff, Operation::source), 8.0f, step,
+             true),
+          "what is selected has the pin's bound, whichever node it is");
+    check(is(inference.bound(voices.target, Operation::source), 2.0f,
+             target_step, false),
+          "and so has a pin selected out of a node selected");
+    const std::optional<Bound> channel =
+            inference.bound(voices.knobs, VoiceKnobs::channel);
+    check(channel && bits(*channel, DataType::natural) == 4,
+          "one of sixteen channels is an index of four bits");
+
+    const std::string program =
+            Program(voices, inference, names_of(voices)).text();
+    check(has(program, "cutoff := channel_cutoff (channel);"),
+          "a value selected from a stack is indexed by the natural");
+    check(has(program,
+              "target := (case stage is when 0 => target_attack (channel), "
+              "when 1 => target_decay (channel), "
+              "when 2 => target_release (channel));"),
+          "a node and a pin are selected together");
+    check(has(program, "channel        : array (0 .. 31) of range 0 .. 15;"),
+          "a stack is declared as an array");
+}
+
+void test_stacks_of_two_counts() {
+    const char *refused = "no multiplexer says which node";
+    {
+        Stacked channels{channel_count};
+        Stacked sink{voice_count};
+        sink.pins[Stacked::value] = {&channels, Stacked::value};
+        check(says(walk({&sink}), refused),
+              "a stack wired to a stack of another count is refused");
+    }
+    {
+        Stacked voices{voice_count};
+        Stacked sink{1};
+        sink.pins[Stacked::value] = {&voices, Stacked::value};
+        check(says(walk({&sink}), refused),
+              "and so is a stack that feeds one node");
+    }
+    {
+        Stacked knob{1};
+        Stacked sink{voice_count};
+        sink.pins[Stacked::value] = {&knob, Stacked::value};
+        check(walk({&sink}).notes().empty(),
+              "one node feeds every node of a stack");
+    }
+    {
+        Stacked knobs{voice_count};
+        Stacked sink{voice_count};
+        sink.pins[Stacked::value] = {&knobs, Stacked::value};
+        check(walk({&sink}).notes().empty(),
+              "two stacks of one count are wired node for node");
+    }
+}
+
+void test_an_index_is_one_of_what_it_selects_among() {
+    {
+        Voices voices;
+        voices.knobs.stated[VoiceKnobs::channel].bound = natural_max(7);
+        Inference inference;
+        inference.of(voices);
+        check(says(inference, "its max is 7 and there are 16"),
+              "an index of eight does not select among sixteen nodes");
+    }
+    {
+        Voices voices;
+        voices.knobs.stated[VoiceKnobs::stage].bound = natural_max(1);
+        Inference inference;
+        inference.of(voices);
+        check(says(inference, "its max is 1 and there are 3"),
+              "an index of two does not select among three pins");
+    }
+    {
+        Voices voices;
+        voices.target.pins[Multiplexer::pin_index].reset();
+        Inference inference;
+        inference.of(voices);
+        check(says(inference, "no index to say which"),
+              "several pins with no index to select among them are refused");
+    }
 }
 
 // ---- the walk -------------------------------------------------------------
@@ -1321,8 +1605,8 @@ void test_a_multiplexer_of_two_sets() {
     Constant index{DataType::natural, 0.0f, natural_max(1)};
     Constant on{DataType::natural, 1.0f, natural_max(1)};
     Constant running{DataType::natural, 1.0f, natural_max(2)};
-    Multiplexer choice{3};
-    choice.pins[Multiplexer::select]    = {&index, Constant::source};
+    Multiplexer choice{2};
+    choice.pins[Multiplexer::pin_index] = {&index, Constant::source};
     choice.pins[Multiplexer::value]     = {&on, Constant::source};
     choice.pins[Multiplexer::value + 1] = {&running, Constant::source};
 
@@ -1349,7 +1633,11 @@ int main() {
     show_the_listing();
     show_the_lfo();
     show_the_programs();
+    show_the_selection();
     test_the_program();
+    test_a_voice_selects_from_its_channel();
+    test_stacks_of_two_counts();
+    test_an_index_is_one_of_what_it_selects_among();
     test_the_level_closes_on_its_source();
     test_the_stage_is_the_set_it_selects();
     test_the_gate_drives_the_stage();

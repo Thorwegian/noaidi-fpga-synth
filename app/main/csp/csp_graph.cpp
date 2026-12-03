@@ -24,6 +24,17 @@ float finer(float a, float b) {
     return std::min(a, b);
 }
 
+// A multiplexer's index with nothing wired to it: there is nothing to select
+// that way, so it is no open pin and it carries no value.
+bool is_index_left_out(const Node &node, int pin) {
+    const auto *multiplexer = dynamic_cast<const Multiplexer *>(&node);
+    if (multiplexer == nullptr) {
+        return false;
+    }
+    return (pin == Multiplexer::node_index && !multiplexer->selects_node())
+           || (pin == Multiplexer::pin_index && !multiplexer->selects_pin());
+}
+
 } // namespace
 
 int bits(const Bound &bound, DataType type) {
@@ -157,6 +168,9 @@ void Walk::visit(const Node &node, int pin) {
     on_the_way_.push_back(key);
     for (int at = Operation::sink; at < static_cast<int>(node.pins.size());
          ++at) {
+        if (is_index_left_out(node, at)) {
+            continue;
+        }
         visit_pin(node, at);
     }
     on_the_way_.pop_back();
@@ -278,7 +292,7 @@ void Inference::of(const CspGraph &graph) {
         }
     }
 
-    // ---- the data types: a multiplexer takes its index as a natural, a
+    // ---- the data types: a multiplexer takes its indices as naturals, a
     // comparator takes two of one type, and a connection carries one type
     for (const Node *node : nodes_) {
         if (const auto *parameter = dynamic_cast<const Parameter *>(node)) {
@@ -296,10 +310,11 @@ void Inference::of(const CspGraph &graph) {
         } else if (dynamic_cast<const Comparator *>(node) != nullptr) {
             join_types(*node, Operation::sink, *node, Operation::sink + 1);
             force_type(*node, Operation::source, DataType::natural);
-        } else if (dynamic_cast<const Multiplexer *>(node) != nullptr) {
-            force_type(*node, Multiplexer::select, DataType::natural);
-            const int sources = static_cast<int>(node->pins.size()) - 2;
-            for (int at = 0; at < sources; ++at) {
+        } else if (const auto *multiplexer =
+                           dynamic_cast<const Multiplexer *>(node)) {
+            force_type(*node, Multiplexer::node_index, DataType::natural);
+            force_type(*node, Multiplexer::pin_index, DataType::natural);
+            for (int at = 0; at < multiplexer->value_count(); ++at) {
                 join_types(*node, Operation::source, *node,
                            Multiplexer::value + at);
             }
@@ -341,10 +356,13 @@ void Inference::of(const CspGraph &graph) {
     // ---- what reaches a location must fit it
     check_magnitudes();
 
+    // ---- what selects is one of what it selects among
+    check_selections();
+
     // ---- the walk is done: every value it saw has a bound, or the diagram is
     // refused
     for (std::size_t at = 0; at < keys_.size(); ++at) {
-        if (bounds_[at]) {
+        if (bounds_[at] || is_index_left_out(*keys_[at].node, keys_[at].pin)) {
             continue;
         }
         note("the walk never settles a bound for a value the diagram uses");
@@ -548,13 +566,14 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
         if (pin == Operation::source) {
             const int operands = static_cast<int>(node.pins.size()) - 1;
             std::vector<Bound> known;
-            int unknown = 0;
-            const bool is_multiplexer =
-                    dynamic_cast<const Multiplexer *>(&node) != nullptr;
-            const int first = is_multiplexer
-                                      ? static_cast<int>(Multiplexer::value)
-                                      : static_cast<int>(Operation::sink);
-            const int count = is_multiplexer ? operands - 1 : operands;
+            int unknown             = 0;
+            const auto *multiplexer = dynamic_cast<const Multiplexer *>(&node);
+            const int first         = multiplexer != nullptr
+                                              ? static_cast<int>(Multiplexer::value)
+                                              : static_cast<int>(Operation::sink);
+            const int count         = multiplexer != nullptr
+                                              ? multiplexer->value_count()
+                                              : operands;
             for (int at_operand = 0; at_operand < count; ++at_operand) {
                 const int operand_pin = first + at_operand;
                 const std::optional<PinRef> &held =
@@ -581,7 +600,7 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
                     dynamic_cast<const Sum *>(&node) != nullptr
                     || dynamic_cast<const Minimum *>(&node) != nullptr
                     || dynamic_cast<const Maximum *>(&node) != nullptr
-                    || dynamic_cast<const Multiplexer *>(&node) != nullptr;
+                    || multiplexer != nullptr;
             if (dynamic_cast<const Comparator *>(&node) != nullptr) {
                 // whatever it compares, it gives one bit: 0 or 1
                 Bound bit;
@@ -789,6 +808,63 @@ void Inference::check_magnitudes() {
     }
 }
 
+// A natural that selects is one of what it selects among, and two stacks of
+// different counts need a multiplexer between them to say which node.
+void Inference::check_selections() {
+    for (const Node *node : nodes_) {
+        const auto *multiplexer = dynamic_cast<const Multiplexer *>(node);
+        const bool selects_node =
+                multiplexer != nullptr && multiplexer->selects_node();
+        std::vector<int> selected_among; // each count is judged once
+        for (int pin = 0; pin < static_cast<int>(node->pins.size()); ++pin) {
+            const std::optional<PinRef> &held =
+                    node->pins[static_cast<std::size_t>(pin)];
+            if (!held || held->node == nullptr) {
+                continue;
+            }
+            const int feeding = held->node->size;
+            if (selects_node && pin >= Multiplexer::value) {
+                if (std::find(selected_among.begin(), selected_among.end(),
+                              feeding)
+                    == selected_among.end()) {
+                    selected_among.push_back(feeding);
+                    check_index(*multiplexer, Multiplexer::node_index, feeding);
+                }
+            } else if (feeding != node->size && feeding != 1) {
+                note("two stacks of different counts are wired together, and "
+                     "no multiplexer says which node: "
+                     + std::to_string(feeding) + " into "
+                     + std::to_string(node->size));
+            }
+        }
+        if (multiplexer == nullptr) {
+            continue;
+        }
+        if (multiplexer->selects_pin()) {
+            check_index(*multiplexer, Multiplexer::pin_index,
+                        multiplexer->value_count());
+        } else if (multiplexer->value_count() > 1) {
+            note("a multiplexer of several pins has no index to say which");
+        }
+    }
+}
+
+void Inference::check_index(const Multiplexer &multiplexer, int pin,
+                            int among) {
+    const PinRef &held = *multiplexer.pins[static_cast<std::size_t>(pin)];
+    const std::optional<DataType> kind = type(*held.node, held.pin);
+    const std::optional<Bound> index   = bound(*held.node, held.pin);
+    if (!kind || *kind != DataType::natural || !index) {
+        return; // what is wrong with it is another refusal's to say
+    }
+    if (index->max != among - 1) {
+        note("a multiplexer's index is not one of what it selects among: its "
+             "max is "
+             + std::to_string(index->max) + " and there are "
+             + std::to_string(among));
+    }
+}
+
 // A value is never carried with a step finer than the finest step of what reads
 // it: a reader rounds it to that step anyway, so the finer bits would be
 // computed and thrown away. The magnitude and the sign are untouched, and a
@@ -874,7 +950,7 @@ void Inference::coarsen_steps() {
 
 // The step at which a reader holds its operands: a computation at the step of
 // its own result, a state at its own step, a sink at the step it states. A
-// comparison is held at no step, and so is a selector's index.
+// comparison is held at no step, and so are a multiplexer's indices.
 float Inference::reading_step(const Node &node, int pin,
                               const std::vector<float> &carried) const {
     if (dynamic_cast<const Parameter *>(&node) != nullptr) {
@@ -886,7 +962,7 @@ float Inference::reading_step(const Node &node, int pin,
         return 0.0f;
     }
     if (dynamic_cast<const Multiplexer *>(&node) != nullptr
-        && pin == Multiplexer::select) {
+        && (pin == Multiplexer::node_index || pin == Multiplexer::pin_index)) {
         return 0.0f;
     }
     if (dynamic_cast<const State *>(&node) != nullptr) {
