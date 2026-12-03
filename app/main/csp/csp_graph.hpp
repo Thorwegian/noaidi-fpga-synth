@@ -218,12 +218,8 @@ private:
     std::vector<Key> on_the_way_;
 };
 
-// ---- the bound each value gets --------------------------------------------
+// ---- the diagram ----------------------------------------------------------
 
-// Reads the parameters' bounds, carries them through the computations, and
-// closes every loop on the bound of the state's source with the state itself
-// taken as unknown: what is left out of a state's own step is the state, and
-// nothing else.
 // A diagram: the nodes it holds, and where the walk starts. A diagram is a
 // subclass of this, registering the nodes it holds; the walk starts from the
 // graph's sinks, the parameters it writes.
@@ -249,6 +245,12 @@ private:
     std::vector<Node *> nodes_;
 };
 
+// ---- the bound each value gets --------------------------------------------
+
+// Reads the parameters' bounds, carries them through the computations, and
+// closes every loop on the bound of the state's source with the state itself
+// taken as unknown: what is left out of a state's own step is the state, and
+// nothing else.
 class Inference {
 public:
     void of(const CspGraph &graph);

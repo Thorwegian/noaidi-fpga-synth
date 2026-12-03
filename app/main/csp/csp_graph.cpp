@@ -760,10 +760,6 @@ void Inference::carry(const Node &node, int pin) {
     }
 }
 
-// A value is never carried with a step finer than the finest step of what reads
-// it: a reader rounds it to that step anyway, so the finer bits would be
-// computed and thrown away. The magnitude and the sign are untouched, and a
-// place's step is its own.
 void Inference::check_magnitudes() {
     // a sink pin answers for the location it is on, and the value written into
     // it is the bound of the pin it points at
@@ -793,6 +789,10 @@ void Inference::check_magnitudes() {
     }
 }
 
+// A value is never carried with a step finer than the finest step of what reads
+// it: a reader rounds it to that step anyway, so the finer bits would be
+// computed and thrown away. The magnitude and the sign are untouched, and a
+// location's step is its own.
 void Inference::coarsen_steps() {
     // a value at (node, pin) is read by every pin that holds it
     std::vector<std::vector<std::size_t>> readers(keys_.size());
@@ -819,7 +819,7 @@ void Inference::coarsen_steps() {
 
     // coarsening a result coarsens what it reads, so the walk repeats until no
     // value moves. Steps only coarsen, and a value is bounded above by the
-    // coarsest place it reaches, so it settles.
+    // coarsest location it reaches, so it settles.
     bool moved = true;
     while (moved) {
         moved = false;
@@ -828,7 +828,7 @@ void Inference::coarsen_steps() {
                 continue;
             }
             const Node &node = *keys_[at].node;
-            // a place states its own step, and a constant its own value
+            // a location states its own step, and a constant its own value
             if (dynamic_cast<const Parameter *>(&node) != nullptr
                 || dynamic_cast<const Constant *>(&node) != nullptr) {
                 continue;
