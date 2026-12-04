@@ -499,6 +499,9 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
                 if (!held || held->node == nullptr) {
                     continue;
                 }
+                if (held->node == cut && held->pin == State::source) {
+                    continue; // a state that keeps its value adds no member
+                }
                 const auto taken = of_pin(*held->node, held->pin, cut, cache);
                 if (!taken) {
                     unknown_source = true;
@@ -580,9 +583,14 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
                         node.pins[static_cast<std::size_t>(operand_pin)];
                 // the state being closed is the one value a change does not
                 // read: it is what the change is added to, and its own term is
-                // left out of its smallest change
+                // left out of its smallest change. A multiplexer that keeps
+                // the state's value changes nothing either
                 if (dynamic_cast<const Sum *>(&node) != nullptr && held
                     && is_cut_term(*held, cut)) {
+                    continue;
+                }
+                if (multiplexer != nullptr && held && held->node == cut
+                    && held->pin == State::source) {
                     continue;
                 }
                 std::optional<Bound> bound;

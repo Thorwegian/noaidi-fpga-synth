@@ -148,8 +148,9 @@ struct Envelope : CspGraph {
     EnvelopeKnobs knobs;
     GainSink sink;
 
-    State level; // a state, and nothing states its bound
-    State stage; // a state of its own: the diagram drives the machine
+    State level;     // a state, and nothing states its bound
+    State stage;     // a state of its own: the diagram drives the machine
+    State last_gate; // the gate a pass ago, to tell a key going down
 
     Constant one{1.0f};        // recognised: a comparator's scale
     Constant minus_one{-1.0f}; // recognised: a negation
@@ -164,11 +165,10 @@ struct Envelope : CspGraph {
     Product step_product{2};
     Sum raised{2};
     Comparator reached;
-    Multiplexer attack_down{2}; // pressed: at full scale is decay, else attack
-    Multiplexer attack_next{2}; // and the gate decides whether it is pressed
-    Multiplexer decay_next{2};
-    Multiplexer release_next{2};
-    Multiplexer next_stage{3};
+    Comparator pressed;             // the pass in which the key goes down
+    Multiplexer while_held{2};      // at full scale it is decay, else it stays
+    Multiplexer unless_released{2}; // the gate up is release
+    Multiplexer next_stage{2};      // and a key going down is attack
 
     Envelope() {
         target.pins[Multiplexer::pin_index] = {&stage, State::source};
@@ -202,42 +202,31 @@ struct Envelope : CspGraph {
         reached.pins[Operation::sink]     = {&level, State::source};
         reached.pins[Operation::sink + 1] = {&one, Constant::source};
 
-        // attack: the gate up is release, and pressed it is decay once the
-        // level is full scale and attack until then
-        attack_down.pins[Multiplexer::pin_index] = {&reached,
-                                                    Operation::source};
-        attack_down.pins[Multiplexer::value]     = {&attack_stage,
-                                                    Constant::source};
-        attack_down.pins[Multiplexer::value + 1] = {&decay_stage,
-                                                    Constant::source};
-        attack_next.pins[Multiplexer::pin_index] = {&knobs,
-                                                    EnvelopeKnobs::gate};
-        attack_next.pins[Multiplexer::value]     = {&release_stage,
-                                                    Constant::source};
-        attack_next.pins[Multiplexer::value + 1] = {&attack_down,
-                                                    Operation::source};
+        // the key goes down in the pass where the gate is above its last value
+        last_gate.pins[State::sink]       = {&knobs, EnvelopeKnobs::gate};
+        pressed.pins[Operation::sink]     = {&knobs, EnvelopeKnobs::gate};
+        pressed.pins[Operation::sink + 1] = {&last_gate, State::source};
 
-        // decay: the gate up is release, and pressed it stays
-        decay_next.pins[Multiplexer::pin_index] = {&knobs, EnvelopeKnobs::gate};
-        decay_next.pins[Multiplexer::value]     = {&release_stage,
-                                                   Constant::source};
-        decay_next.pins[Multiplexer::value + 1] = {&decay_stage,
+        // the stage is not looked up to find what follows it: a key going down
+        // is attack, the gate up is release, and a held key goes on to decay at
+        // full scale and otherwise stays where it is
+        while_held.pins[Multiplexer::pin_index] = {&reached, Operation::source};
+        while_held.pins[Multiplexer::value]     = {&stage, State::source};
+        while_held.pins[Multiplexer::value + 1] = {&decay_stage,
                                                    Constant::source};
 
-        // release: the gate up is release, and pressed again it is attack
-        release_next.pins[Multiplexer::pin_index] = {&knobs,
-                                                     EnvelopeKnobs::gate};
-        release_next.pins[Multiplexer::value]     = {&release_stage,
-                                                     Constant::source};
-        release_next.pins[Multiplexer::value + 1] = {&attack_stage,
-                                                     Constant::source};
+        unless_released.pins[Multiplexer::pin_index] = {&knobs,
+                                                        EnvelopeKnobs::gate};
+        unless_released.pins[Multiplexer::value]     = {&release_stage,
+                                                        Constant::source};
+        unless_released.pins[Multiplexer::value + 1] = {&while_held,
+                                                        Operation::source};
 
-        next_stage.pins[Multiplexer::pin_index] = {&stage, State::source};
-        next_stage.pins[Multiplexer::value] = {&attack_next, Operation::source};
-        next_stage.pins[Multiplexer::value + 1] = {&decay_next,
+        next_stage.pins[Multiplexer::pin_index] = {&pressed, Operation::source};
+        next_stage.pins[Multiplexer::value]     = {&unless_released,
                                                    Operation::source};
-        next_stage.pins[Multiplexer::value + 2] = {&release_next,
-                                                   Operation::source};
+        next_stage.pins[Multiplexer::value + 1] = {&attack_stage,
+                                                   Constant::source};
         stage.pins[State::sink] = {&next_stage, Operation::source};
 
         sink.pins[GainSink::gain] = {&level, State::source};
@@ -246,6 +235,7 @@ struct Envelope : CspGraph {
         add(sink);
         add(level);
         add(stage);
+        add(last_gate);
         add(one);
         add(minus_one);
         add(attack_stage);
@@ -258,10 +248,9 @@ struct Envelope : CspGraph {
         add(step_product);
         add(raised);
         add(reached);
-        add(attack_down);
-        add(attack_next);
-        add(decay_next);
-        add(release_next);
+        add(pressed);
+        add(while_held);
+        add(unless_released);
         add(next_stage);
     }
 };
@@ -484,20 +473,27 @@ void test_the_gate_drives_the_stage() {
                   == DataType::natural,
           "and a natural, since it selects");
 
-    // an attack ends in decay at full scale, and a released stage goes back to
-    // attack when the key is pressed again
-    const std::optional<Bound> attack_next =
-            inference.bound(envelope.attack_next, Operation::source);
-    check(attack_next && attack_next->max == 2,
-          "an attack's next stage runs over all three stages");
-    const std::optional<Bound> decay_next =
-            inference.bound(envelope.decay_next, Operation::source);
-    check(decay_next && decay_next->max == 2,
-          "a decay's holds decay and release");
-    const std::optional<Bound> release_next =
-            inference.bound(envelope.release_next, Operation::source);
-    check(release_next && release_next->max == 2,
-          "a release's holds release and attack");
+    // a key going down is told from the gate and its last value, and the stage
+    // keeps its own value where nothing moves it
+    const std::optional<Bound> last_gate =
+            inference.bound(envelope.last_gate, State::source);
+    check(last_gate && last_gate->max == 1,
+          "the gate a pass ago is the gate's set");
+    const std::optional<Bound> pressed =
+            inference.bound(envelope.pressed, Operation::source);
+    check(pressed && pressed->max == 1
+                  && bits(*pressed, DataType::natural) == 1,
+          "a key going down is a truth, and it takes one bit");
+    const std::optional<Bound> while_held =
+            inference.bound(envelope.while_held, Operation::source);
+    check(while_held && while_held->max == 2,
+          "a stage that stays or goes on to decay is one of the three stages");
+    const std::optional<Bound> next_stage =
+            inference.bound(envelope.next_stage, Operation::source);
+    check(next_stage && next_stage->max == 2,
+          "and so is the stage's next value");
+    check(inference.notes().empty(),
+          "a state that keeps its own value closes, and nothing is refused");
 }
 
 void test_the_words_bits() {
@@ -637,8 +633,8 @@ void test_the_recognised_constants() {
 
 void test_a_natural_where_a_real_belongs() {
     Envelope envelope;
-    envelope.attack_next.pins[Multiplexer::pin_index] = {&envelope.distance,
-                                                         Operation::source};
+    envelope.unless_released.pins[Multiplexer::pin_index] = {&envelope.distance,
+                                                             Operation::source};
 
     Inference inference;
     inference.of(envelope);
@@ -709,6 +705,8 @@ void show_the_listing() {
     show("the stage, a state", inference, envelope.stage, State::source);
     show("at or above full scale", inference, envelope.reached,
          Operation::source);
+    show("the gate a pass ago", inference, envelope.last_gate, State::source);
+    show("the key going down", inference, envelope.pressed, Operation::source);
     show("the gain, a parameter", inference, envelope.sink, GainSink::gain);
     for (const std::string &note : inference.notes()) {
         std::printf("NOTE %s\n", note.c_str());
@@ -1082,12 +1080,11 @@ std::vector<Named> names_of(const Envelope &envelope) {
             {&envelope.knobs, EnvelopeKnobs::rate_release, "rate_release"},
             {&envelope.level, State::source, "level"},
             {&envelope.stage, State::source, "stage"},
+            {&envelope.last_gate, State::source, "last_gate"},
             {&envelope.target, Operation::source, "target"},
             {&envelope.rate, Operation::source, "rate"},
             {&envelope.reached, Operation::source, "full"},
-            {&envelope.attack_next, Operation::source, "after_attack"},
-            {&envelope.decay_next, Operation::source, "after_decay"},
-            {&envelope.release_next, Operation::source, "after_release"},
+            {&envelope.pressed, Operation::source, "pressed"},
             {&envelope.sink, GainSink::gain, "gain"},
     };
 }
@@ -1141,9 +1138,13 @@ void test_the_program() {
     check(has(gain, "level := saturate (level + rate * (target - level));"),
           "a named computation is called by its name");
     check(has(gain, "full := level > 1.0;"), "a comparison is a relation");
-    check(has(gain, "after_attack := (if gate = 1 then (if full then 1 else 0) "
-                    "else 2);"),
-          "a multiplexer of two is a choice");
+    check(has(gain, "pressed := gate > last_gate;"),
+          "a key going down is the gate above its last value");
+    check(has(gain, "stage := (if pressed then 0 else (if gate = 1 then (if "
+                    "full then 1 else stage) else 2));"),
+          "a multiplexer of two is a choice, and a state may keep its value");
+    check(has(gain, "last_gate := gate;"),
+          "a parameter's last value is a state assigned from it");
     check(gain.find("gain := level;") < gain.find("level := saturate"),
           "the states are assigned after everything that reads them");
 }
@@ -1373,6 +1374,27 @@ void test_a_state_of_one_parameter() {
     const Inference inference = walk({&sink});
     check(is(inference.bound(held, State::source), 8.0f, step, false),
           "a state written by one parameter takes that parameter's bound");
+}
+
+void test_a_state_that_keeps_its_value() {
+    // a sample and hold: the state takes the knob when the trigger says so and
+    // keeps its own value otherwise
+    TwoKnobs knobs{8.0f, false, 2.0f, true};
+    Constant trigger{DataType::natural, 1.0f, natural_max(1)};
+    State held;
+    Multiplexer taken{2};
+    taken.pins[Multiplexer::pin_index] = {&trigger, Constant::source};
+    taken.pins[Multiplexer::value]     = {&held, State::source};
+    taken.pins[Multiplexer::value + 1] = {&knobs, TwoKnobs::a};
+    held.pins[State::sink]             = {&taken, Operation::source};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&held, State::source};
+
+    const Inference inference = walk({&sink});
+    check(is(inference.bound(held, State::source), 8.0f, step, false),
+          "a state that keeps its value or takes a parameter's has the "
+          "parameter's bound");
+    check(inference.notes().empty(), "and nothing is refused");
 }
 
 void test_a_state_of_a_chain() {
@@ -1651,6 +1673,7 @@ int main() {
     test_the_walk();
     test_the_walks_refusals();
     test_a_state_of_one_parameter();
+    test_a_state_that_keeps_its_value();
     test_a_state_of_a_chain();
     test_a_change_reads_another_state_first();
     test_a_cycle_of_states();
