@@ -70,10 +70,16 @@ struct Node {
     virtual ~Node() = default;
 
     std::vector<std::optional<PinRef>> pins;
-
-    // how many copies it stands for: a stack where there is more than one
-    int size = 1;
 };
+
+// A card is a type of node that holds other nodes as its members, an envelope
+// or a voice, and it is wiring: it is no location and no computation, so any
+// node that is neither is one.
+bool is_card(const Node &node);
+
+// What a wire ends at, through any cards on the way: a card's pin is the pin it
+// is wired to. A card's pin wired to nothing is where it stops.
+PinRef through_cards(PinRef held);
 
 // ---- locations ------------------------------------------------------------
 
@@ -90,6 +96,10 @@ struct Parameter : Node {
         : Node(static_cast<int>(bounds.size())), stated(std::move(bounds)) {}
 
     std::vector<Stated> stated;
+
+    // how many of it there are, a stack where there is more than one: the
+    // boundary is where a stack enters and leaves, so only a parameter says
+    int size = 1;
 };
 
 // A value the graph keeps between passes: z^-1. The pass writes it and the next
@@ -194,7 +204,6 @@ struct Step {
     Kind kind;
     const Node *node;
     int pin;
-    int count; // how many of them, for a stack
 };
 
 struct Refusal {
@@ -283,6 +292,9 @@ public:
 
     std::optional<Bound> bound(const Node &node, int pin) const;
     std::optional<DataType> type(const Node &node, int pin) const;
+    // how many of a value there are: a parameter states it, and everything
+    // else has it from the wiring
+    int count(const Node &node, int pin) const;
 
 private:
     struct Key {
@@ -300,6 +312,7 @@ private:
     void carry(const Node &node, int pin);
     void coarsen_steps();
     void check_magnitudes();
+    void infer_counts();
     void check_selections();
     void check_index(const Multiplexer &multiplexer, int pin, int among);
     float reading_step(const Node &node, int pin,
@@ -321,6 +334,7 @@ private:
     std::vector<bool> settled_;
     std::vector<const State *> settling_;
     std::vector<std::optional<DataType>> types_;
+    std::vector<int> counts_;
     std::vector<std::string> notes_;
 };
 

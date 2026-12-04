@@ -144,9 +144,22 @@ struct WideSink : Parameter {
           }) {}
 };
 
-struct Envelope : CspGraph {
-    EnvelopeKnobs knobs;
-    GainSink sink;
+// An envelope, which is a card: a type of node that holds its states and its
+// computations as members. Its sink pins are what it is given and its source
+// pin is the level. It knows nothing of what is wired to it, or of how many of
+// it there are.
+struct EnvelopeCard : Node {
+    enum Pin {
+        gate,
+        target_attack,
+        target_decay,
+        target_release,
+        rate_attack,
+        rate_decay,
+        rate_release,
+        output,
+        count
+    };
 
     State level;     // a state, and nothing states its bound
     State stage;     // a state of its own: the diagram drives the machine
@@ -170,20 +183,16 @@ struct Envelope : CspGraph {
     Multiplexer unless_released{2}; // the gate up is release
     Multiplexer next_stage{2};      // and a key going down is attack
 
-    Envelope() {
+    EnvelopeCard() : Node(count) {
         target.pins[Multiplexer::pin_index] = {&stage, State::source};
-        target.pins[Multiplexer::value]     = {&knobs,
-                                               EnvelopeKnobs::target_attack};
-        target.pins[Multiplexer::value + 1] = {&knobs,
-                                               EnvelopeKnobs::target_decay};
-        target.pins[Multiplexer::value + 2] = {&knobs,
-                                               EnvelopeKnobs::target_release};
+        target.pins[Multiplexer::value]     = {this, target_attack};
+        target.pins[Multiplexer::value + 1] = {this, target_decay};
+        target.pins[Multiplexer::value + 2] = {this, target_release};
 
         rate.pins[Multiplexer::pin_index] = {&stage, State::source};
-        rate.pins[Multiplexer::value] = {&knobs, EnvelopeKnobs::rate_attack};
-        rate.pins[Multiplexer::value + 1] = {&knobs, EnvelopeKnobs::rate_decay};
-        rate.pins[Multiplexer::value + 2] = {&knobs,
-                                             EnvelopeKnobs::rate_release};
+        rate.pins[Multiplexer::value]     = {this, rate_attack};
+        rate.pins[Multiplexer::value + 1] = {this, rate_decay};
+        rate.pins[Multiplexer::value + 2] = {this, rate_release};
 
         negated.pins[Operation::sink]     = {&level, State::source};
         negated.pins[Operation::sink + 1] = {&minus_one, Constant::source};
@@ -203,8 +212,8 @@ struct Envelope : CspGraph {
         reached.pins[Operation::sink + 1] = {&one, Constant::source};
 
         // the key goes down in the pass where the gate is above its last value
-        last_gate.pins[State::sink]       = {&knobs, EnvelopeKnobs::gate};
-        pressed.pins[Operation::sink]     = {&knobs, EnvelopeKnobs::gate};
+        last_gate.pins[State::sink]       = {this, gate};
+        pressed.pins[Operation::sink]     = {this, gate};
         pressed.pins[Operation::sink + 1] = {&last_gate, State::source};
 
         // the stage is not looked up to find what follows it: a key going down
@@ -215,8 +224,7 @@ struct Envelope : CspGraph {
         while_held.pins[Multiplexer::value + 1] = {&decay_stage,
                                                    Constant::source};
 
-        unless_released.pins[Multiplexer::pin_index] = {&knobs,
-                                                        EnvelopeKnobs::gate};
+        unless_released.pins[Multiplexer::pin_index] = {this, gate};
         unless_released.pins[Multiplexer::value]     = {&release_stage,
                                                         Constant::source};
         unless_released.pins[Multiplexer::value + 1] = {&while_held,
@@ -229,29 +237,38 @@ struct Envelope : CspGraph {
                                                    Constant::source};
         stage.pins[State::sink] = {&next_stage, Operation::source};
 
-        sink.pins[GainSink::gain] = {&level, State::source};
+        pins[output] = PinRef{&level, State::source};
+    }
+};
+
+// An envelope given its knobs, pin for pin.
+void connect(EnvelopeCard &card, EnvelopeKnobs &knobs) {
+    card.pins[EnvelopeCard::gate]           = {&knobs, EnvelopeKnobs::gate};
+    card.pins[EnvelopeCard::target_attack]  = {&knobs,
+                                               EnvelopeKnobs::target_attack};
+    card.pins[EnvelopeCard::target_decay]   = {&knobs,
+                                               EnvelopeKnobs::target_decay};
+    card.pins[EnvelopeCard::target_release] = {&knobs,
+                                               EnvelopeKnobs::target_release};
+    card.pins[EnvelopeCard::rate_attack] = {&knobs, EnvelopeKnobs::rate_attack};
+    card.pins[EnvelopeCard::rate_decay]  = {&knobs, EnvelopeKnobs::rate_decay};
+    card.pins[EnvelopeCard::rate_release] = {&knobs,
+                                             EnvelopeKnobs::rate_release};
+}
+
+// The envelope as a diagram of its own: the knobs, one card and the sink.
+struct Envelope : CspGraph {
+    EnvelopeKnobs knobs;
+    GainSink sink;
+    EnvelopeCard card;
+
+    Envelope() {
+        connect(card, knobs);
+        sink.pins[GainSink::gain] = {&card, EnvelopeCard::output};
 
         add(knobs);
         add(sink);
-        add(level);
-        add(stage);
-        add(last_gate);
-        add(one);
-        add(minus_one);
-        add(attack_stage);
-        add(decay_stage);
-        add(release_stage);
-        add(target);
-        add(rate);
-        add(distance);
-        add(negated);
-        add(step_product);
-        add(raised);
-        add(reached);
-        add(pressed);
-        add(while_held);
-        add(unless_released);
-        add(next_stage);
+        add(card);
     }
 };
 
@@ -395,11 +412,9 @@ struct Voices : CspGraph {
     Multiplexer target{3}; // of that channel, the pin the stage says
 
     Voices() {
-        cutoff.size                          = voice_count;
         cutoff.pins[Multiplexer::node_index] = {&knobs, VoiceKnobs::channel};
         cutoff.pins[Multiplexer::value] = {&channels, ChannelKnobs::cutoff};
 
-        target.size                          = voice_count;
         target.pins[Multiplexer::node_index] = {&knobs, VoiceKnobs::channel};
         target.pins[Multiplexer::pin_index]  = {&knobs, VoiceKnobs::stage};
         target.pins[Multiplexer::value]      = {&channels,
@@ -428,7 +443,7 @@ void test_the_level_closes_on_its_source() {
     inference.of(envelope);
 
     const std::optional<Bound> bound =
-            inference.bound(envelope.level, State::source);
+            inference.bound(envelope.card.level, State::source);
     check(is(bound, 2.0f, rate_step * target_step, false),
           "the level's bound is the aim, and its step is the rates' multiplied");
     check(bits(*bound, DataType::real) == 1 + 30,
@@ -436,7 +451,7 @@ void test_the_level_closes_on_its_source() {
     check(inference.notes().empty(),
           "the level's write is four where the level holds two, and the level "
           "saturates rather than refusing it");
-    check(envelope.level.pins[State::sink]->overflow == Overflow::saturate,
+    check(envelope.card.level.pins[State::sink]->overflow == Overflow::saturate,
           "a level takes the edge");
 }
 
@@ -445,16 +460,17 @@ void test_the_stage_is_the_set_it_selects() {
     Inference inference;
     inference.of(envelope);
 
-    check(inference.type(envelope.stage, State::source) == DataType::natural,
+    check(inference.type(envelope.card.stage, State::source)
+                  == DataType::natural,
           "a stage is a natural, so its bound is a count");
     const std::optional<Bound> stage =
-            inference.bound(envelope.stage, State::source);
+            inference.bound(envelope.card.stage, State::source);
     check(stage && stage->max == 2,
           "the stage's set runs from zero to two, three values");
     check(stage && bits(*stage, DataType::natural) == 2,
           "and two bits hold them");
     const std::optional<Bound> reached =
-            inference.bound(envelope.reached, Operation::source);
+            inference.bound(envelope.card.reached, Operation::source);
     check(reached && reached->max == 1
                   && bits(*reached, DataType::natural) == 1,
           "a comparator's set is a bit, and it takes one bit");
@@ -476,20 +492,20 @@ void test_the_gate_drives_the_stage() {
     // a key going down is told from the gate and its last value, and the stage
     // keeps its own value where nothing moves it
     const std::optional<Bound> last_gate =
-            inference.bound(envelope.last_gate, State::source);
+            inference.bound(envelope.card.last_gate, State::source);
     check(last_gate && last_gate->max == 1,
           "the gate a pass ago is the gate's set");
     const std::optional<Bound> pressed =
-            inference.bound(envelope.pressed, Operation::source);
+            inference.bound(envelope.card.pressed, Operation::source);
     check(pressed && pressed->max == 1
                   && bits(*pressed, DataType::natural) == 1,
           "a key going down is a truth, and it takes one bit");
     const std::optional<Bound> while_held =
-            inference.bound(envelope.while_held, Operation::source);
+            inference.bound(envelope.card.while_held, Operation::source);
     check(while_held && while_held->max == 2,
           "a stage that stays or goes on to decay is one of the three stages");
     const std::optional<Bound> next_stage =
-            inference.bound(envelope.next_stage, Operation::source);
+            inference.bound(envelope.card.next_stage, Operation::source);
     check(next_stage && next_stage->max == 2,
           "and so is the stage's next value");
     check(inference.notes().empty(),
@@ -633,8 +649,8 @@ void test_the_recognised_constants() {
 
 void test_a_natural_where_a_real_belongs() {
     Envelope envelope;
-    envelope.unless_released.pins[Multiplexer::pin_index] = {&envelope.distance,
-                                                             Operation::source};
+    envelope.card.unless_released.pins[Multiplexer::pin_index] = {
+            &envelope.card.distance, Operation::source};
 
     Inference inference;
     inference.of(envelope);
@@ -689,24 +705,26 @@ void show_the_listing() {
     show("rate decay", inference, envelope.knobs, EnvelopeKnobs::rate_decay);
     show("rate release", inference, envelope.knobs,
          EnvelopeKnobs::rate_release);
-    show("the target the stage picks", inference, envelope.target,
+    show("the target the stage picks", inference, envelope.card.target,
          Operation::source);
-    show("the rate the stage picks", inference, envelope.rate,
+    show("the rate the stage picks", inference, envelope.card.rate,
          Operation::source);
-    show("the distance to the target", inference, envelope.distance,
+    show("the distance to the target", inference, envelope.card.distance,
          Operation::source);
-    show("the change each pass", inference, envelope.step_product,
+    show("the change each pass", inference, envelope.card.step_product,
          Operation::source);
-    show("the level's next value", inference, envelope.raised,
+    show("the level's next value", inference, envelope.card.raised,
          Operation::source);
-    show("the level, a state", inference, envelope.level, State::source);
-    show("the stage's next value", inference, envelope.next_stage,
+    show("the level, a state", inference, envelope.card.level, State::source);
+    show("the stage's next value", inference, envelope.card.next_stage,
          Operation::source);
-    show("the stage, a state", inference, envelope.stage, State::source);
-    show("at or above full scale", inference, envelope.reached,
+    show("the stage, a state", inference, envelope.card.stage, State::source);
+    show("at or above full scale", inference, envelope.card.reached,
          Operation::source);
-    show("the gate a pass ago", inference, envelope.last_gate, State::source);
-    show("the key going down", inference, envelope.pressed, Operation::source);
+    show("the gate a pass ago", inference, envelope.card.last_gate,
+         State::source);
+    show("the key going down", inference, envelope.card.pressed,
+         Operation::source);
     show("the gain, a parameter", inference, envelope.sink, GainSink::gain);
     for (const std::string &note : inference.notes()) {
         std::printf("NOTE %s\n", note.c_str());
@@ -853,10 +871,10 @@ private:
         if (!bound || !kind) {
             return "no bound";
         }
+        const int copies = inference_.count(*named.node, named.pin);
         const std::string stack =
-                named.node->size > 1
-                        ? "array (0 .. " + std::to_string(named.node->size - 1)
-                                  + ") of "
+                copies > 1
+                        ? "array (0 .. " + std::to_string(copies - 1) + ") of "
                         : "";
         if (*kind == DataType::natural) {
             return stack + "range 0 .. " + std::to_string(bound->max);
@@ -905,6 +923,11 @@ private:
     }
 
     Text expression(const Node &node, int pin) {
+        if (is_card(node)) {
+            // a card's pin is the pin it is wired to
+            const PinRef behind = through_cards(PinRef{&node, pin});
+            return expression(*behind.node, behind.pin);
+        }
         if (const auto *constant = dynamic_cast<const Constant *>(&node)) {
             return {constant->type == DataType::natural
                             ? std::to_string(static_cast<int>(constant->value))
@@ -1002,7 +1025,9 @@ private:
         if (values.size() == 2) {
             const bool is_condition =
                     dynamic_cast<const Comparator *>(
-                            multiplexer.pins[Multiplexer::pin_index]->node)
+                            through_cards(
+                                    *multiplexer.pins[Multiplexer::pin_index])
+                                    .node)
                     != nullptr;
             return {"(if "
                             + (is_condition
@@ -1026,7 +1051,7 @@ private:
         if (operands.size() == 2) {
             for (std::size_t at = 0; at < 2; ++at) {
                 const auto *constant = dynamic_cast<const Constant *>(
-                        node.pins[Operation::sink + at]->node);
+                        through_cards(*node.pins[Operation::sink + at]).node);
                 if (constant != nullptr && constant->type == DataType::real
                     && constant->value == -1.0f) {
                     return {"-" + inside(operands[1 - at], multiplication),
@@ -1078,13 +1103,13 @@ std::vector<Named> names_of(const Envelope &envelope) {
             {&envelope.knobs, EnvelopeKnobs::rate_attack, "rate_attack"},
             {&envelope.knobs, EnvelopeKnobs::rate_decay, "rate_decay"},
             {&envelope.knobs, EnvelopeKnobs::rate_release, "rate_release"},
-            {&envelope.level, State::source, "level"},
-            {&envelope.stage, State::source, "stage"},
-            {&envelope.last_gate, State::source, "last_gate"},
-            {&envelope.target, Operation::source, "target"},
-            {&envelope.rate, Operation::source, "rate"},
-            {&envelope.reached, Operation::source, "full"},
-            {&envelope.pressed, Operation::source, "pressed"},
+            {&envelope.card.level, State::source, "level"},
+            {&envelope.card.stage, State::source, "stage"},
+            {&envelope.card.last_gate, State::source, "last_gate"},
+            {&envelope.card.target, Operation::source, "target"},
+            {&envelope.card.rate, Operation::source, "rate"},
+            {&envelope.card.reached, Operation::source, "full"},
+            {&envelope.card.pressed, Operation::source, "pressed"},
             {&envelope.sink, GainSink::gain, "gain"},
     };
 }
@@ -1236,6 +1261,11 @@ void test_a_voice_selects_from_its_channel() {
             inference.bound(voices.knobs, VoiceKnobs::channel);
     check(channel && bits(*channel, DataType::natural) == 4,
           "one of sixteen channels is an index of four bits");
+    check(inference.count(voices.cutoff, Operation::source) == voice_count
+                  && inference.count(voices.channels, ChannelKnobs::cutoff)
+                             == channel_count,
+          "what a voice selects is as many as the voices, and what it selects "
+          "from as many as the channels");
 
     const std::string program =
             Program(voices, inference, names_of(voices)).text();
@@ -1327,9 +1357,9 @@ void test_the_walk() {
     walk.from(envelope.sink, GainSink::gain);
 
     check(walk.refusals().empty(), "the envelope walks");
-    check(count_of(walk, Step::Kind::state_read, &envelope.level) == 1,
+    check(count_of(walk, Step::Kind::state_read, &envelope.card.level) == 1,
           "the level is read once");
-    check(count_of(walk, Step::Kind::state_write, &envelope.level) == 1,
+    check(count_of(walk, Step::Kind::state_write, &envelope.card.level) == 1,
           "and written once, after what it depends on");
 
     const std::size_t before = walk.steps().size();
@@ -1515,13 +1545,13 @@ void test_the_change_takes_the_level_step() {
     inference.of(envelope);
 
     const std::optional<Bound> change =
-            inference.bound(envelope.step_product, Operation::source);
+            inference.bound(envelope.card.step_product, Operation::source);
     check(is(change, 2.0f, rate_step * target_step, true),
           "the change each pass takes the level's step, 2^-20 times 2^-10");
     check(change && bits(*change, DataType::real) == 32,
           "and it takes 32 bits, one more than the unsigned level's 31, since "
           "it carries a sign");
-    check(is(inference.bound(envelope.level, State::source), 2.0f,
+    check(is(inference.bound(envelope.card.level, State::source), 2.0f,
              rate_step * target_step, false),
           "and the level it is written into keeps its own step");
 }
@@ -1530,7 +1560,7 @@ void test_the_strip_to_a_sink_takes_the_sink_step() {
     Envelope envelope;
     Constant zero{0.0f};
     Sum shown{2};
-    shown.pins[Operation::sink]        = {&envelope.level, State::source};
+    shown.pins[Operation::sink]        = {&envelope.card.level, State::source};
     shown.pins[Operation::sink + 1]    = {&zero, Constant::source};
     envelope.sink.pins[GainSink::gain] = {&shown, Operation::source};
 
@@ -1538,7 +1568,7 @@ void test_the_strip_to_a_sink_takes_the_sink_step() {
     inference.of(envelope);
     check(is(inference.bound(shown, Operation::source), 2.0f, step, false),
           "a value on a stateless path to a sink takes the sink's step");
-    check(is(inference.bound(envelope.level, State::source), 2.0f,
+    check(is(inference.bound(envelope.card.level, State::source), 2.0f,
              rate_step * target_step, false),
           "and the state it is read from is not narrowed");
 }
@@ -1651,11 +1681,207 @@ void test_a_multiplexer_of_two_sets() {
     check(unsettled, "the walk refuses a value it never settles");
 }
 
+// ---- cards ----------------------------------------------------------------
+
+// Thirty-two voices, each holding two envelopes: one type of card, twice. How
+// many there are is said at the parameters and nowhere else.
+struct TwoEnvelopes : CspGraph {
+    EnvelopeKnobs amp_knobs;
+    EnvelopeKnobs mod_knobs;
+    GainSink amp_sink;
+    GainSink mod_sink;
+    EnvelopeCard amp;
+    EnvelopeCard mod;
+
+    TwoEnvelopes() {
+        for (Parameter *stack : std::initializer_list<Parameter *>{
+                     &amp_knobs, &mod_knobs, &amp_sink, &mod_sink}) {
+            stack->size = voice_count;
+            add(*stack);
+        }
+        connect(amp, amp_knobs);
+        connect(mod, mod_knobs);
+        amp_sink.pins[GainSink::gain] = {&amp, EnvelopeCard::output};
+        mod_sink.pins[GainSink::gain] = {&mod, EnvelopeCard::output};
+
+        add(amp);
+        add(mod);
+    }
+};
+
+// A card that computes and holds nothing: what it is given, and a change added.
+struct Adder : Node {
+    enum Pin { value, change, sum, count };
+
+    Sum added{2};
+
+    Adder() : Node(count) {
+        added.pins[Operation::sink]     = {this, value};
+        added.pins[Operation::sink + 1] = {this, change};
+        pins[sum]                       = PinRef{&added, Operation::source};
+    }
+};
+
+constexpr float level_step = 1.0f / 1073741824.0f; // 2^-30
+
+void show_the_cards() {
+    TwoEnvelopes voices;
+    Inference inference;
+    inference.of(voices);
+
+    std::printf(
+            "\nthirty-two voices, each holding two envelopes of one type:\n\n");
+    std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
+                "bits");
+    show("the amp envelope's level", inference, voices.amp.level,
+         State::source);
+    show("the amp envelope's stage", inference, voices.amp.stage,
+         State::source);
+    show("the mod envelope's level", inference, voices.mod.level,
+         State::source);
+    show("the mod envelope's stage", inference, voices.mod.stage,
+         State::source);
+    show("the amp gain, a parameter", inference, voices.amp_sink,
+         GainSink::gain);
+    std::printf("\n%-26s %10d\n", "of the amp level there are",
+                inference.count(voices.amp.level, State::source));
+    std::printf("%-26s %10d\n", "of the mod stage there are",
+                inference.count(voices.mod.stage, State::source));
+    for (const std::string &note : inference.notes()) {
+        std::printf("NOTE %s\n", note.c_str());
+    }
+    std::printf("\n");
+}
+
+void test_an_envelope_is_a_card() {
+    Envelope envelope;
+    Inference inference;
+    inference.of(envelope);
+
+    check(is(inference.bound(envelope.card, EnvelopeCard::output), 2.0f,
+             level_step, false),
+          "a card's source pin has the bound of what gives it");
+    check(is(inference.bound(envelope.card, EnvelopeCard::rate_attack), 1.0f,
+             rate_step, false),
+          "and its sink pin the bound of what it is given");
+    check(inference.type(envelope.card, EnvelopeCard::gate)
+                  == DataType::natural,
+          "a card's pin has the data type of what it is wired to");
+    check(inference.count(envelope.card.level, State::source) == 1,
+          "an envelope nothing stacked feeds is one");
+}
+
+void test_two_cards_of_one_type() {
+    TwoEnvelopes voices;
+    Inference inference;
+    inference.of(voices);
+
+    check(inference.notes().empty(),
+          "a stack of voices that each hold two envelopes is a diagram");
+    check(inference.count(voices.amp.level, State::source) == voice_count
+                  && inference.count(voices.mod.stage, State::source)
+                             == voice_count,
+          "what a stack feeds is as many as the stack, a state in a card too");
+    check(is(inference.bound(voices.mod.level, State::source), 2.0f, level_step,
+             false),
+          "each card's state has the bound it has alone");
+
+    Walk walk;
+    walk.from(voices.amp_sink, GainSink::gain);
+    walk.from(voices.mod_sink, GainSink::gain);
+    check(walk.refusals().empty(), "the walk passes through a card's pins");
+    check(count_of(walk, Step::Kind::state_write, &voices.amp.level) == 1
+                  && count_of(walk, Step::Kind::state_write, &voices.mod.level)
+                             == 1,
+          "and each card's state is written once");
+}
+
+void test_a_state_closed_through_a_card() {
+    LfoKnobs knobs;
+    WaveSink sink;
+    State phase;
+    Adder advance;
+    advance.pins[Adder::value]  = {&phase, State::source};
+    advance.pins[Adder::change] = {&knobs, LfoKnobs::rate};
+    phase.pins[State::sink]     = {&advance, Adder::sum, Overflow::wrap};
+    sink.pins[WaveSink::wave]   = {&phase, State::source};
+
+    const Inference inference = walk({&sink});
+    check(inference.notes().empty(),
+          "a state whose change is computed in a card is a diagram");
+    check(is(inference.bound(phase, State::source), 1.0f, rate_step, false),
+          "a state's own term is left out through a card's pin");
+}
+
+void test_a_step_through_a_card() {
+    Parameter knobs({{DataType::real, real_bound(2.0f, step, true)},
+                     {DataType::real, real_bound(1.0f, step, false)}});
+    GainSink sink;
+    Product product{2};
+    product.pins[Operation::sink]     = {&knobs, 0};
+    product.pins[Operation::sink + 1] = {&knobs, 1};
+    Adder card;
+    card.pins[Adder::value]   = {&knobs, 0};
+    card.pins[Adder::change]  = {&product, Operation::source};
+    sink.pins[GainSink::gain] = {&card, Adder::sum};
+
+    const Inference inference = walk({&sink});
+    check(inference.notes().empty(), "a product read through a card fits");
+    check(is(inference.bound(product, Operation::source), 2.0f, step, true),
+          "a value read through a card's pin is carried at its reader's step");
+    check(is(inference.bound(card, Adder::change), 2.0f, step, true),
+          "and the card's pin carries what the value does");
+}
+
+void test_the_counts_a_card_is_given() {
+    {
+        Stacked channels{channel_count};
+        Stacked voices{voice_count};
+        Stacked sink{voice_count};
+        Adder card;
+        card.pins[Adder::value]   = {&channels, Stacked::value};
+        card.pins[Adder::change]  = {&voices, Stacked::value};
+        sink.pins[Stacked::value] = {&card, Adder::sum, Overflow::saturate};
+        check(says(walk({&sink}), "16 into 32"),
+              "two stacks of different counts are refused in a card as well");
+    }
+    {
+        Stacked knob{1};
+        Stacked sink{voice_count};
+        Adder card;
+        card.pins[Adder::value]   = {&knob, Stacked::value};
+        card.pins[Adder::change]  = {&knob, Stacked::value};
+        sink.pins[Stacked::value] = {&card, Adder::sum, Overflow::saturate};
+        const Inference inference = walk({&sink});
+        check(inference.notes().empty()
+                      && inference.count(card, Adder::sum) == 1,
+              "what nothing stacked feeds is one value, whatever reads it");
+    }
+    {
+        EnvelopeCard card;
+        GainSink sink;
+        sink.pins[GainSink::gain] = {&card, EnvelopeCard::output};
+        Walk walk;
+        walk.from(sink, GainSink::gain);
+        bool all_open = !walk.refusals().empty();
+        for (const Refusal &refusal : walk.refusals()) {
+            all_open = all_open && refusal.kind == Refusal::Kind::open_pin;
+        }
+        check(all_open, "a card's pin wired to nothing is an open pin");
+    }
+}
+
 int main() {
     show_the_listing();
     show_the_lfo();
     show_the_programs();
     show_the_selection();
+    show_the_cards();
+    test_an_envelope_is_a_card();
+    test_two_cards_of_one_type();
+    test_a_state_closed_through_a_card();
+    test_a_step_through_a_card();
+    test_the_counts_a_card_is_given();
     test_the_program();
     test_a_voice_selects_from_its_channel();
     test_stacks_of_two_counts();

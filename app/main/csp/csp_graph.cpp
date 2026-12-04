@@ -35,6 +35,12 @@ bool is_index_left_out(const Node &node, int pin) {
            || (pin == Multiplexer::pin_index && !multiplexer->selects_pin());
 }
 
+// The state being closed, read where it is or through a card's pin.
+bool is_the_state(const PinRef &pin, const State *cut) {
+    const PinRef value = through_cards(pin);
+    return cut != nullptr && value.node == cut && value.pin == State::source;
+}
+
 } // namespace
 
 int bits(const Bound &bound, DataType type) {
@@ -107,6 +113,26 @@ std::optional<Bound> Constant::bound() const {
     return bound;
 }
 
+bool is_card(const Node &node) {
+    return dynamic_cast<const Parameter *>(&node) == nullptr
+           && dynamic_cast<const State *>(&node) == nullptr
+           && dynamic_cast<const Constant *>(&node) == nullptr
+           && dynamic_cast<const Operation *>(&node) == nullptr;
+}
+
+PinRef through_cards(PinRef held) {
+    while (held.node != nullptr && is_card(*held.node)) {
+        const std::optional<PinRef> &behind =
+                held.node->pins[static_cast<std::size_t>(held.pin)];
+        if (!behind || behind->node == nullptr) {
+            break;
+        }
+        held.node = behind->node;
+        held.pin  = behind->pin;
+    }
+    return held;
+}
+
 // ---- walking it -----------------------------------------------------------
 
 void Walk::refuse(Refusal::Kind kind, const Node &node, int pin,
@@ -146,12 +172,10 @@ void Walk::visit(const Node &node, int pin) {
 
     if (dynamic_cast<const State *>(&node) != nullptr) {
         if (pin == State::source) {
-            steps_.push_back(
-                    Step{Step::Kind::state_read, &node, pin, node.size});
+            steps_.push_back(Step{Step::Kind::state_read, &node, pin});
             done_.push_back(key);
             visit_pin(node, State::sink);
-            steps_.push_back(
-                    Step{Step::Kind::state_write, &node, pin, node.size});
+            steps_.push_back(Step{Step::Kind::state_write, &node, pin});
         } else {
             done_.push_back(key);
         }
@@ -160,8 +184,16 @@ void Walk::visit(const Node &node, int pin) {
 
     if (dynamic_cast<const Parameter *>(&node) != nullptr
         || dynamic_cast<const Constant *>(&node) != nullptr) {
-        steps_.push_back(Step{Step::Kind::parameter, &node, pin, node.size});
+        steps_.push_back(Step{Step::Kind::parameter, &node, pin});
         done_.push_back(key);
+        return;
+    }
+
+    if (is_card(node)) {
+        // a card's pin is the pin it is wired to, and is no step of its own
+        on_the_way_.push_back(key);
+        visit_pin(node, pin);
+        on_the_way_.pop_back();
         return;
     }
 
@@ -174,8 +206,7 @@ void Walk::visit(const Node &node, int pin) {
         visit_pin(node, at);
     }
     on_the_way_.pop_back();
-    steps_.push_back(
-            Step{Step::Kind::operation, &node, Operation::source, node.size});
+    steps_.push_back(Step{Step::Kind::operation, &node, Operation::source});
     done_.push_back(key);
 }
 
@@ -356,7 +387,9 @@ void Inference::of(const CspGraph &graph) {
     // ---- what reaches a location must fit it
     check_magnitudes();
 
-    // ---- what selects is one of what it selects among
+    // ---- how many of each value there are, and what selects is one of what
+    // it selects among
+    infer_counts();
     check_selections();
 
     // ---- the walk is done: every value it saw has a bound, or the diagram is
@@ -406,16 +439,15 @@ void Inference::settle(const State &state) {
 }
 
 // The state's own term, and only it: the state itself, or its negation, which
-// is one of the forms the compiler recognises.
+// is one of the forms the compiler recognises. A card's pin is the pin it is
+// wired to, so the term is the state's own through a card as well.
 bool Inference::is_cut_term(const PinRef &pin, const State *cut) const {
-    if (cut == nullptr || pin.node == nullptr) {
-        return false;
+    if (is_the_state(pin, cut)) {
+        return true;
     }
-    if (pin.node == cut) {
-        return pin.pin == State::source;
-    }
-    const auto *product = dynamic_cast<const Product *>(pin.node);
-    if (product == nullptr) {
+    const auto *product =
+            dynamic_cast<const Product *>(through_cards(pin).node);
+    if (cut == nullptr || product == nullptr) {
         return false;
     }
     bool has_cut       = false;
@@ -427,11 +459,12 @@ bool Inference::is_cut_term(const PinRef &pin, const State *cut) const {
         if (!held || held->node == nullptr) {
             return false;
         }
-        if (held->node == cut && held->pin == State::source) {
+        if (is_the_state(*held, cut)) {
             has_cut = true;
             continue;
         }
-        const auto *constant = dynamic_cast<const Constant *>(held->node);
+        const auto *constant =
+                dynamic_cast<const Constant *>(through_cards(*held).node);
         if (constant != nullptr && constant->value == -1.0f) {
             has_minus_one = true;
             continue;
@@ -499,7 +532,7 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
                 if (!held || held->node == nullptr) {
                     continue;
                 }
-                if (held->node == cut && held->pin == State::source) {
+                if (is_the_state(*held, cut)) {
                     continue; // a state that keeps its value adds no member
                 }
                 const auto taken = of_pin(*held->node, held->pin, cut, cache);
@@ -589,8 +622,8 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
                     && is_cut_term(*held, cut)) {
                     continue;
                 }
-                if (multiplexer != nullptr && held && held->node == cut
-                    && held->pin == State::source) {
+                if (multiplexer != nullptr && held
+                    && is_the_state(*held, cut)) {
                     continue;
                 }
                 std::optional<Bound> bound;
@@ -652,7 +685,7 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
                             const auto *negation =
                                     held && held->node != nullptr
                                             ? dynamic_cast<const Product *>(
-                                                      held->node)
+                                                      through_cards(*held).node)
                                             : nullptr;
                             if (negation == nullptr) {
                                 continue;
@@ -669,7 +702,8 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
                                         inner && inner->node != nullptr
                                                 ? dynamic_cast<
                                                           const Constant *>(
-                                                          inner->node)
+                                                          through_cards(*inner)
+                                                                  .node)
                                                 : nullptr;
                                 if (factor != nullptr
                                     && factor->value == -1.0f) {
@@ -816,6 +850,53 @@ void Inference::check_magnitudes() {
     }
 }
 
+// How many of each value there are. A parameter states its count and a constant
+// is one; a pin that is wired has the count of what it is wired to, which is a
+// card's pin as much as a computation's operand; a state has the count of what
+// is written into it; a computation has the count of its operands, and a
+// multiplexer that selects a node the count of its index, since each node that
+// reads selects for itself. One feeds many, so a count only rises, and the walk
+// repeats until none does.
+void Inference::infer_counts() {
+    counts_.assign(keys_.size(), 1);
+    bool moved = true;
+    while (moved) {
+        moved = false;
+        for (std::size_t at = 0; at < keys_.size(); ++at) {
+            const Node &node = *keys_[at].node;
+            const int pin    = keys_[at].pin;
+            const std::optional<PinRef> &held =
+                    node.pins[static_cast<std::size_t>(pin)];
+            int counted = 1;
+            if (const auto *parameter =
+                        dynamic_cast<const Parameter *>(&node)) {
+                counted = parameter->size;
+            } else if (held && held->node != nullptr) {
+                counted = count(*held->node, held->pin);
+            } else if (dynamic_cast<const State *>(&node) != nullptr) {
+                counted = count(node, State::sink);
+            } else if (dynamic_cast<const Operation *>(&node) != nullptr
+                       && pin == Operation::source) {
+                const auto *multiplexer =
+                        dynamic_cast<const Multiplexer *>(&node);
+                const bool selects_node =
+                        multiplexer != nullptr && multiplexer->selects_node();
+                for (int operand = Operation::sink;
+                     operand < static_cast<int>(node.pins.size()); ++operand) {
+                    if (selects_node && operand >= Multiplexer::value) {
+                        continue; // what it selects from, not what selects
+                    }
+                    counted = std::max(counted, count(node, operand));
+                }
+            }
+            if (counted > counts_[at]) {
+                counts_[at] = counted;
+                moved       = true;
+            }
+        }
+    }
+}
+
 // A natural that selects is one of what it selects among, and two stacks of
 // different counts need a multiplexer between them to say which node.
 void Inference::check_selections() {
@@ -830,7 +911,7 @@ void Inference::check_selections() {
             if (!held || held->node == nullptr) {
                 continue;
             }
-            const int feeding = held->node->size;
+            const int feeding = count(*held->node, held->pin);
             if (selects_node && pin >= Multiplexer::value) {
                 if (std::find(selected_among.begin(), selected_among.end(),
                               feeding)
@@ -838,11 +919,22 @@ void Inference::check_selections() {
                     selected_among.push_back(feeding);
                     check_index(*multiplexer, Multiplexer::node_index, feeding);
                 }
-            } else if (feeding != node->size && feeding != 1) {
+                continue;
+            }
+            // how many the pin's own node is: a parameter states it and a
+            // computation has its result's. A state and a card's pin take
+            // what arrives, so nothing can disagree there
+            int reading = feeding;
+            if (const auto *parameter = dynamic_cast<const Parameter *>(node)) {
+                reading = parameter->size;
+            } else if (dynamic_cast<const Operation *>(node) != nullptr) {
+                reading = count(*node, Operation::source);
+            }
+            if (feeding != reading && feeding != 1) {
                 note("two stacks of different counts are wired together, and "
                      "no multiplexer says which node: "
                      + std::to_string(feeding) + " into "
-                     + std::to_string(node->size));
+                     + std::to_string(reading));
             }
         }
         if (multiplexer == nullptr) {
@@ -878,17 +970,18 @@ void Inference::check_index(const Multiplexer &multiplexer, int pin,
 // computed and thrown away. The magnitude and the sign are untouched, and a
 // location's step is its own.
 void Inference::coarsen_steps() {
-    // a value at (node, pin) is read by every pin that holds it
+    // a value at (node, pin) is read by every pin that holds it. A card's pin
+    // is wiring and reads nothing: what holds it reads the value behind it
     std::vector<std::vector<std::size_t>> readers(keys_.size());
     for (std::size_t at = 0; at < keys_.size(); ++at) {
         const Node &node = *keys_[at].node;
         const std::optional<PinRef> &held =
                 node.pins[static_cast<std::size_t>(keys_[at].pin)];
-        if (!held || held->node == nullptr) {
+        if (!held || held->node == nullptr || is_card(node)) {
             continue;
         }
-        const std::optional<std::size_t> from =
-                index_of(*held->node, held->pin);
+        const PinRef read                     = through_cards(*held);
+        const std::optional<std::size_t> from = index_of(*read.node, read.pin);
         if (from) {
             readers[*from].push_back(at);
         }
@@ -954,6 +1047,19 @@ void Inference::coarsen_steps() {
             }
         }
     }
+
+    // a card's pin is the pin it is wired to, and carries what that pin does
+    for (std::size_t at = 0; at < keys_.size(); ++at) {
+        const Node &node = *keys_[at].node;
+        if (!is_card(node) || !bounds_[at]) {
+            continue;
+        }
+        const PinRef read = through_cards(PinRef{&node, keys_[at].pin});
+        const std::optional<std::size_t> from = index_of(*read.node, read.pin);
+        if (from && bounds_[*from]) {
+            bounds_[at]->step = bounds_[*from]->step;
+        }
+    }
 }
 
 // The step at which a reader holds its operands: a computation at the step of
@@ -999,6 +1105,11 @@ std::optional<DataType> Inference::type(const Node &node, int pin) const {
         root = static_cast<std::size_t>(parent_[root]);
     }
     return types_[root];
+}
+
+int Inference::count(const Node &node, int pin) const {
+    const std::optional<std::size_t> at = index_of(node, pin);
+    return at ? counts_[*at] : 1;
 }
 
 } // namespace csp::graph
