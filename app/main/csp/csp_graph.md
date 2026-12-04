@@ -361,6 +361,9 @@ which it holds them:
   settles;
 - a **sink** reads at the step it states, which is its format.
 
+A card's pin is not a reader. It is wiring, so what holds a card's pin reads the
+value behind it.
+
 The finest of them governs: a value read by a state at 2^-30 and by a sink at
 2^-14 is carried at 2^-30, since the sink takes a finer value and the state would
 lose the bits.
@@ -460,8 +463,15 @@ The raw form comes first, and every diagram can be written in it.
   code would with `instanceof`.
 - A type's pins are one enumeration, sinks and sources together, ending in
   `count`.
+- A **card** is a type of node that holds other nodes as its members: an
+  envelope is one, and a voice that holds two envelopes is another. It is no
+  location and no computation, so it derives from the base type alone.
 - A card is wiring. Each of its pins is wired to a source: a sink pin the one
   connected to it from outside, a source pin the one inside that gives it.
+- A card's pin is the pin it is wired to. Its data type, its bound, its step and
+  its count are that pin's, and the walk passes through it. What is recognised
+  in a diagram is recognised through a card's pin as well: a state's own term, a
+  negation, a constant.
 - Nothing is hidden, and nothing needs a label. A label is optional, for what a
   person will want to find by name.
 
@@ -472,6 +482,17 @@ The raw form comes first, and every diagram can be written in it.
   and LFO 2.
 - A stack's pins are the same pin of every copy, and the copies are identical in
   shape, so a pin has one bound whichever copy it is.
+- **A parameter states its count**, as it states its bound, since the boundary
+  is where a stack enters the diagram and where it leaves. Every other count
+  follows from the wiring: a computation has the count of what feeds it, a state
+  the count of what is written into it, a card's pin the count of the pin it is
+  wired to, and a constant is one. A multiplexer that selects a node has the
+  count of its index, since each node that reads selects for itself.
+- So a card is written as one of itself: one voice, which selects among the
+  channels and knows nothing of the voices beside it. How many there are is said
+  at the parameters and never inside the card.
+- A value that nothing stacked feeds is one value, whatever reads it. The copies
+  of a stack differ only in what they are given.
 - **Pins are wide**, like a ribbon cable. A **wide pin** is several pins side by
   side.
 - A stack is wired to a stack of the same count, node for node, and one node is
