@@ -144,6 +144,11 @@ struct WideSink : Parameter {
           }) {}
 };
 
+// The pin of a multiplexer that holds one entry of its table.
+int entry(int index) {
+    return Multiplexer::value + index;
+}
+
 // An envelope, which is a card: a type of node that holds its states and its
 // computations as members. Its sink pins are what it is given and its source
 // pin is the level. It knows nothing of what is wired to it, or of how many of
@@ -161,15 +166,19 @@ struct EnvelopeCard : Node {
         count
     };
 
+    // The stages, by name: the constant that stands for one and the entry the
+    // tables of targets and rates hold for it are both written with it.
+    enum Stage { attack, decay, release };
+
     State level;     // a state, and nothing states its bound
     State stage;     // a state of its own: the diagram drives the machine
     State last_gate; // the gate a pass ago, to tell a key going down
 
     Constant one{1.0f};        // recognised: a comparator's scale
     Constant minus_one{-1.0f}; // recognised: a negation
-    Constant attack_stage{DataType::natural, 0.0f, natural_max(2)};
-    Constant decay_stage{DataType::natural, 1.0f, natural_max(2)};
-    Constant release_stage{DataType::natural, 2.0f, natural_max(2)};
+    Constant attack_stage{DataType::natural, attack, natural_max(release)};
+    Constant decay_stage{DataType::natural, decay, natural_max(release)};
+    Constant release_stage{DataType::natural, release, natural_max(release)};
 
     Multiplexer target{3};
     Multiplexer rate{3};
@@ -185,14 +194,14 @@ struct EnvelopeCard : Node {
 
     EnvelopeCard() : Node(count) {
         target.pins[Multiplexer::pin_index] = {&stage, State::source};
-        target.pins[Multiplexer::value]     = {this, target_attack};
-        target.pins[Multiplexer::value + 1] = {this, target_decay};
-        target.pins[Multiplexer::value + 2] = {this, target_release};
+        target.pins[entry(attack)]          = {this, target_attack};
+        target.pins[entry(decay)]           = {this, target_decay};
+        target.pins[entry(release)]         = {this, target_release};
 
         rate.pins[Multiplexer::pin_index] = {&stage, State::source};
-        rate.pins[Multiplexer::value]     = {this, rate_attack};
-        rate.pins[Multiplexer::value + 1] = {this, rate_decay};
-        rate.pins[Multiplexer::value + 2] = {this, rate_release};
+        rate.pins[entry(attack)]          = {this, rate_attack};
+        rate.pins[entry(decay)]           = {this, rate_decay};
+        rate.pins[entry(release)]         = {this, rate_release};
 
         negated.pins[Operation::sink]     = {&level, State::source};
         negated.pins[Operation::sink + 1] = {&minus_one, Constant::source};
