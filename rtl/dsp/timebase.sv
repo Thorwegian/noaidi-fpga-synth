@@ -25,7 +25,7 @@
 //   sample_tick24 : the sample tick at QUARTER rate, the CSP's pass (#268):
 //                 one pass every four samples, 3072 cycles.
 //   sample_tick48 / cell_tick48 : the same pair at HALF rate for the
-//                 48 kHz (primary) S/PDIF output: sample boundary
+//                 48 kHz S/PDIF output, the lab's: sample boundary
 //                 every second wrap (1536 sysclk), cell boundary every
 //                 second cell (12 sysclk). Derived from the same
 //                 counters, so 1536 = 128 cells × 12 and sample_tick48

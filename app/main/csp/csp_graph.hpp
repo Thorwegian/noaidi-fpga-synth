@@ -27,7 +27,7 @@
 
 namespace csp::graph {
 
-enum class DataType { integer, real };
+enum class DataType { natural, real };
 
 struct Node;
 
@@ -45,18 +45,18 @@ struct PinRef {
 };
 
 // A real's bound: how far its range extends from zero, the finest increment it
-// moves by, and whether it can be negative. An integer's bound is its max, the
-// highest value in its set, since a step is a unit and an integer has none.
+// moves by, and whether it can be negative. A natural's bound is its max, the
+// highest value in its set, since a step is a unit and a natural has none.
 struct Bound {
     float magnitude = 0.0f;
     float step      = 0.0f;
     bool is_signed  = true;
-    // an integer's bound: the highest value in its set
+    // a natural's bound: the highest value in its set
     int max = 0;
 };
 
 // The bits a bound takes: a sign where it is signed, the magnitude's and the
-// fraction's for a real; the count's for an integer.
+// fraction's for a real; the count's for a natural.
 int bits(const Bound &bound, DataType type);
 
 // A bound written for a listing.
@@ -70,9 +70,16 @@ struct Node {
     virtual ~Node() = default;
 
     std::vector<std::optional<PinRef>> pins;
-
-    int size = 1;
 };
+
+// A card is a type of node that holds other nodes as its members, an envelope
+// or a voice, and it is wiring: it is no location and no computation, so any
+// node that is neither is one.
+bool is_card(const Node &node);
+
+// What a wire ends at, through any cards on the way: a card's pin is the pin it
+// is wired to. A card's pin wired to nothing is where it stops.
+PinRef through_cards(PinRef held);
 
 // ---- locations ------------------------------------------------------------
 
@@ -89,6 +96,10 @@ struct Parameter : Node {
         : Node(static_cast<int>(bounds.size())), stated(std::move(bounds)) {}
 
     std::vector<Stated> stated;
+
+    // how many of it there are, a stack where there is more than one: the
+    // boundary is where a stack enters and leaves, so only a parameter says
+    int size = 1;
 };
 
 // A value the graph keeps between passes: z^-1. The pass writes it and the next
@@ -132,17 +143,38 @@ struct Comparator : Operation {
     Comparator() : Operation(2) {}
 };
 
-// One of its values, chosen by an integer.
+// One value out of a table: the nodes of a stack one way and the pins of a wide
+// pin the other. A natural says which node and another says which pin, and an
+// index with nothing to select is left out.
 struct Multiplexer : Operation {
-    enum Pin { select = 1, value = 2 };
+    enum Pin { node_index = 1, pin_index = 2, value = 3 };
 
-    explicit Multiplexer(int sources) : Operation(1 + sources) {}
+    explicit Multiplexer(int values) : Operation(2 + values) {}
+
+    // how many pins its values arrive on
+    int value_count() const {
+        return static_cast<int>(pins.size()) - value;
+    }
+
+    bool selects_node() const {
+        return has(node_index);
+    }
+
+    bool selects_pin() const {
+        return has(pin_index);
+    }
+
+private:
+    bool has(Pin index) const {
+        const std::optional<PinRef> &held = pins[index];
+        return held && held->node != nullptr;
+    }
 };
 
 // A value that holds nothing: a computation with no operands, which gives the
 // number it says. It stores nothing and takes no data memory, so its bound is
 // derived from its value: a magnitude and a step of the same size, which is the
-// scale a constant is. An integer constant is the exception, since its value is
+// scale a constant is. A natural constant is the exception, since its value is
 // one member of a set, and it states that set.
 struct Constant : Node {
     enum Pin { source, count };
@@ -155,7 +187,7 @@ struct Constant : Node {
     Constant(DataType type, float value, Bound stated)
         : Node(count), type(type), value(value), stated(stated) {}
 
-    // a real's is its value; an integer's is the set it states
+    // a real's is its value; a natural's is the set it states
     std::optional<Bound> bound() const;
 
     DataType type = DataType::real;
@@ -172,11 +204,10 @@ struct Step {
     Kind kind;
     const Node *node;
     int pin;
-    int count; // how many of them, for an array
 };
 
 struct Refusal {
-    enum class Kind { open_pin, self_dependent, width };
+    enum class Kind { open_pin, self_dependent };
 
     Kind kind;
     const Node *node;
@@ -208,7 +239,7 @@ private:
     };
 
     void visit(const Node &node, int pin);
-    void visit_pin(const Node &node, int pin, int width);
+    void visit_pin(const Node &node, int pin);
     void refuse(Refusal::Kind kind, const Node &node, int pin,
                 const std::string &what);
 
@@ -216,6 +247,33 @@ private:
     std::vector<Refusal> refusals_;
     std::vector<Key> done_;
     std::vector<Key> on_the_way_;
+};
+
+// ---- the diagram ----------------------------------------------------------
+
+// A diagram: the nodes it holds, and where the walk starts. A diagram is a
+// subclass of this, registering the nodes it holds; the walk starts from the
+// graph's sinks, the parameters it writes.
+class CspGraph {
+public:
+    CspGraph() = default;
+    // a diagram holds pointers to its own nodes, so it is not copied
+    CspGraph(const CspGraph &)            = delete;
+    CspGraph &operator=(const CspGraph &) = delete;
+
+    void add(Node &node) {
+        nodes_.push_back(&node);
+    }
+
+    const std::vector<Node *> &nodes() const {
+        return nodes_;
+    }
+
+    // a sink: a parameter with a pin the graph writes
+    std::vector<const Node *> sinks() const;
+
+private:
+    std::vector<Node *> nodes_;
 };
 
 // ---- the bound each value gets --------------------------------------------
@@ -226,7 +284,7 @@ private:
 // nothing else.
 class Inference {
 public:
-    void of(const Node &root);
+    void of(const CspGraph &graph);
 
     const std::vector<std::string> &notes() const {
         return notes_;
@@ -234,6 +292,9 @@ public:
 
     std::optional<Bound> bound(const Node &node, int pin) const;
     std::optional<DataType> type(const Node &node, int pin) const;
+    // how many of a value there are: a parameter states it, and everything
+    // else has it from the wiring
+    int count(const Node &node, int pin) const;
 
 private:
     struct Key {
@@ -251,6 +312,9 @@ private:
     void carry(const Node &node, int pin);
     void coarsen_steps();
     void check_magnitudes();
+    void infer_counts();
+    void check_selections();
+    void check_index(const Multiplexer &multiplexer, int pin, int among);
     float reading_step(const Node &node, int pin,
                        const std::vector<float> &carried) const;
     std::optional<Bound> of_pin(const Node &node, int pin, const State *cut,
@@ -270,6 +334,7 @@ private:
     std::vector<bool> settled_;
     std::vector<const State *> settling_;
     std::vector<std::optional<DataType>> types_;
+    std::vector<int> counts_;
     std::vector<std::string> notes_;
 };
 
