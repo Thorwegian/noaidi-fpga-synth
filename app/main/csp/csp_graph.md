@@ -44,6 +44,11 @@ which compute one and store nothing. A location is one of two things:
   the graph reaches the program's state except through its parameters, so no part
   of the state is written behind the program's back.
 
+A change in a parameter is detected inside the graph, not reported to it: a
+state keeps the parameter's last value, and a comparator says which of the two
+is higher. For a key that is the pass in which it goes down, and with the two
+swapped, the pass in which it comes up.
+
 ## What a parameter states
 
 **Every parameter states its bound, and a diagram that leaves one out is not a
@@ -294,6 +299,9 @@ pin the other (*Stacks and wide pins*), and it takes a natural for each, its
 - **bound**: the largest magnitude and the smallest step of its values, unsigned
   only if every one of them is. The nodes of a stack are alike, so which node is
   selected changes no bound;
+- **the state being closed**: where a state is closed, a multiplexer leaves that
+  state's own value out, since a state that keeps its value adds nothing to what
+  it can be (*A state's step*);
 - **settling**: a value whose bound is not yet known leaves the result unknown.
 
 ## What a location's bound is
@@ -323,7 +331,8 @@ out, the distance's step is the target's, 2^-10, and the change's step is
 the loop closes on; only its step is the change's.
 
 **The only value left out is the state's own**, and only from the sums it appears
-in, negated or not. Every other operand must have a bound: a computation whose
+in, negated or not, and from the multiplexers it is a value of. Every other
+operand must have a bound: a computation whose
 bound is not settled is not settled, and the walk does not approximate it by the
 operands it happens to know.
 
@@ -415,9 +424,10 @@ take all its values from one set.
 
 Naturals are for state machines and for indexing, not for arithmetic. A natural
 is compared, chosen between and stored, and it says which: which node of a
-stack, which pin of a wide pin. A state machine advances by a table: the next
-state is a multiplexer whose index is the state and whose values are what
-follows each one.
+stack, which pin of a wide pin. A state machine's next state is a multiplexer's
+value. Its index may be the state, with what follows each state as its values,
+which is a table; or a truth, with the state itself as the value where nothing
+moves it.
 
 A **real** is a number with a fractional part: hertz, octaves, cents, a ratio. A real does not select: a natural selects.
 
