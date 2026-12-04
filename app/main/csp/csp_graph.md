@@ -463,6 +463,9 @@ The raw form comes first, and every diagram can be written in it.
   code would with `instanceof`.
 - A type's pins are one enumeration, sinks and sources together, ending in
   `count`.
+- A natural's members are named by a C++ enumeration where they have names, as
+  a machine's states do. The constant that stands for a state and the entry a
+  table holds for it are then written with one name, and cannot disagree.
 - A **card** is a type of node that holds other nodes as its members: an
   envelope is one, and a voice that holds two envelopes is another. It is no
   location and no computation, so it derives from the base type alone.
