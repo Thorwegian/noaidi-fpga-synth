@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace csp::graph {
@@ -268,9 +269,16 @@ private:
 
 // ---- the diagram ----------------------------------------------------------
 
-// A diagram: the nodes it holds, and where the walk starts. A diagram is a
-// subclass of this, registering the nodes it holds; the walk starts from the
-// graph's sinks, the parameters it writes.
+// A name the diagram gives one of its values, for the program to call it by.
+struct Label {
+    const Node *node;
+    int pin;
+    std::string name;
+};
+
+// A diagram: the nodes it holds, the labels it gives, and where the walk
+// starts. A diagram is a subclass of this, registering the nodes it holds; the
+// walk starts from the graph's sinks, the parameters it writes.
 class CspGraph {
 public:
     CspGraph() = default;
@@ -289,8 +297,24 @@ public:
     // a sink: a parameter with a pin the graph writes
     std::vector<const Node *> sinks() const;
 
+    // a label is optional, for what a person will want to find by name
+    void label(const Node &node, int pin, std::string name) {
+        labels_.push_back(Label{&node, pin, std::move(name)});
+    }
+
+    const std::vector<Label> &labels() const {
+        return labels_;
+    }
+
+    // The diagram written as a program, in the manner of Pascal and Ada: what
+    // the backward walk ends in. Every labelled value is declared with its
+    // bound as its type, and there is one assignment for each sink and each
+    // state.
+    std::string program() const;
+
 private:
     std::vector<Node *> nodes_;
+    std::vector<Label> labels_;
 };
 
 // ---- the bound each value gets --------------------------------------------

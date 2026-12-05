@@ -1215,4 +1215,359 @@ std::optional<float> Inference::value(const Node &node, int pin) const {
     return values_[*at];
 }
 
+
+// ---- the program the backward walk ends in --------------------------------
+
+namespace {
+
+// A number as a program writes it: a real keeps its point.
+std::string number(float value) {
+    char text[32];
+    std::snprintf(text, sizeof text, "%g", static_cast<double>(value));
+    std::string out = text;
+    if (out.find_first_of(".e") == std::string::npos) {
+        out += ".0";
+    }
+    return out;
+}
+
+// A diagram written as a program, in the manner of Pascal and Ada: every named
+// value is declared with its bound as its type, and then there is one
+// assignment for each boundary sink and one for each state the sinks read. A
+// state that is read gives last pass's value, so the states are assigned last,
+// together. A named computation is a value of its own, assigned once. A stack
+// is declared as an array, an assignment between stacks stands for every node
+// of them, and a value selected from a stack is indexed by the natural that
+// says which node.
+class Program {
+public:
+    Program(const CspGraph &graph, const Inference &inference)
+        : inference_(inference), names_(graph.labels()) {
+        for (const Node *sink : graph.sinks()) {
+            for (std::size_t pin = 0; pin < sink->pins.size(); ++pin) {
+                const std::optional<PinRef> &held = sink->pins[pin];
+                if (held && held->node != nullptr) {
+                    assign(body_, name_of(*sink, static_cast<int>(pin)), *held);
+                }
+            }
+        }
+        // a state's assignment may read a state no sink reads
+        for (std::size_t at = 0; at < states_.size(); ++at) {
+            const State &state = *states_[at];
+            assign(writes_, name_of(state, State::source),
+                   *state.pins[State::sink]);
+        }
+    }
+
+    std::string text() const {
+        std::size_t widest = 0;
+        for (const Label &named : names_) {
+            widest = std::max(widest, named.name.size());
+        }
+        std::vector<std::string> declared;
+        std::size_t longest = 0;
+        for (const Label &named : names_) {
+            declared.push_back(named.name
+                               + std::string(widest - named.name.size(), ' ')
+                               + " : " + type_of(named) + ";");
+            longest = std::max(longest, declared.back().size());
+        }
+        std::string out;
+        for (std::size_t at = 0; at < names_.size(); ++at) {
+            out += "   " + declared[at]
+                   + std::string(longest - declared[at].size(), ' ') + "  -- "
+                   + role_of(names_[at]) + "\n";
+        }
+        out += "begin\n";
+        for (const std::string &line : body_) {
+            out += "   " + line + "\n";
+        }
+        if (!writes_.empty()) {
+            out += "   -- the states, each from last pass's values\n";
+        }
+        for (const std::string &line : writes_) {
+            out += "   " + line + "\n";
+        }
+        return out + "end;\n";
+    }
+
+private:
+    // how tightly an expression binds, loosest first
+    enum Binding { relation, addition, multiplication, atom };
+
+    struct Text {
+        std::string text;
+        Binding binding;
+    };
+
+    static std::string inside(const Text &operand, Binding outer) {
+        return operand.binding < outer ? "(" + operand.text + ")"
+                                       : operand.text;
+    }
+
+    const std::string *find(const Node &node, int pin) const {
+        for (const Label &named : names_) {
+            if (named.node == &node && named.pin == pin) {
+                return &named.name;
+            }
+        }
+        return nullptr;
+    }
+
+    std::string name_of(const Node &node, int pin) const {
+        const std::string *name = find(node, pin);
+        return name != nullptr ? *name : "unnamed";
+    }
+
+    std::string type_of(const Label &named) const {
+        const std::optional<Bound> bound =
+                inference_.bound(*named.node, named.pin);
+        const std::optional<DataType> kind =
+                inference_.type(*named.node, named.pin);
+        if (!bound || !kind) {
+            return "no bound";
+        }
+        const int copies = inference_.count(*named.node, named.pin);
+        const std::string stack =
+                copies > 1
+                        ? "array (0 .. " + std::to_string(copies - 1) + ") of "
+                        : "";
+        if (*kind == DataType::natural) {
+            return stack + "range 0 .. " + std::to_string(bound->max);
+        }
+        std::string increment = step_text(bound->step);
+        if (increment.rfind("2^", 0) == 0) {
+            increment = "2.0**(" + increment.substr(2) + ")";
+        }
+        const std::string extent = number(bound->magnitude);
+        return stack + "delta " + increment + " range "
+               + (bound->can_be_negative() ? "-" + extent : "0.0") + " .. "
+               + (bound->can_be_positive() ? extent : "0.0");
+    }
+
+    std::string role_of(const Label &named) const {
+        const std::optional<Bound> bound =
+                inference_.bound(*named.node, named.pin);
+        const std::optional<DataType> kind =
+                inference_.type(*named.node, named.pin);
+        std::string role = "inferred";
+        if (dynamic_cast<const State *>(named.node) != nullptr) {
+            role = "state";
+        } else if (dynamic_cast<const Parameter *>(named.node) != nullptr) {
+            const std::optional<PinRef> &held =
+                    named.node->pins[static_cast<std::size_t>(named.pin)];
+            role = held && held->node != nullptr ? "sink" : "source";
+        }
+        if (!bound || !kind) {
+            return role;
+        }
+        const int width = bits(*bound, *kind);
+        return role + ", " + std::to_string(width)
+               + (width == 1 ? " bit" : " bits");
+    }
+
+    // what a sink pin does with a value too wide for it is said where the value
+    // is assigned
+    void assign(std::vector<std::string> &lines, const std::string &target,
+                const PinRef &from) {
+        std::string value = expression(*from.node, from.pin).text;
+        if (from.overflow == Overflow::saturate) {
+            value = "saturate (" + value + ")";
+        } else if (from.overflow == Overflow::wrap) {
+            value = "wrap (" + value + ")";
+        }
+        lines.push_back(target + " := " + value + ";");
+    }
+
+    Text expression(const Node &node, int pin) {
+        if (is_card(node)) {
+            // a card's pin is the pin it is wired to
+            const PinRef behind = through_cards(PinRef{&node, pin});
+            return expression(*behind.node, behind.pin);
+        }
+        if (const auto *constant = dynamic_cast<const Constant *>(&node)) {
+            return {constant->type == DataType::natural
+                            ? std::to_string(static_cast<int>(constant->value))
+                            : number(constant->value),
+                    atom};
+        }
+        if (const auto *state = dynamic_cast<const State *>(&node)) {
+            if (std::find(states_.begin(), states_.end(), state)
+                == states_.end()) {
+                states_.push_back(state);
+            }
+            return {name_of(node, State::source), atom};
+        }
+        if (dynamic_cast<const Parameter *>(&node) != nullptr) {
+            return {name_of(node, pin), atom};
+        }
+        const std::string *name = find(node, Operation::source);
+        if (name == nullptr) {
+            return computed(node);
+        }
+        if (std::find(assigned_.begin(), assigned_.end(), &node)
+            == assigned_.end()) {
+            const std::string value = computed(node).text;
+            body_.push_back(*name + " := " + value + ";");
+            assigned_.push_back(&node);
+        }
+        return {*name, atom};
+    }
+
+    Text computed(const Node &node) {
+        // what the signs settle is written as what it is: an operand, or 0
+        if (const std::optional<PinRef> same =
+                    inference_.same_as(node, Operation::source)) {
+            return expression(*same->node, same->pin);
+        }
+        if (dynamic_cast<const Comparator *>(&node) != nullptr) {
+            if (const std::optional<float> known =
+                        inference_.value(node, Operation::source)) {
+                return {std::to_string(static_cast<int>(*known)), atom};
+            }
+        }
+        if (const auto *multiplexer =
+                    dynamic_cast<const Multiplexer *>(&node)) {
+            return chosen(*multiplexer);
+        }
+        std::vector<Text> operands;
+        for (std::size_t at = Operation::sink; at < node.pins.size(); ++at) {
+            const PinRef &held = *node.pins[at];
+            operands.push_back(expression(*held.node, held.pin));
+        }
+        if (dynamic_cast<const Comparator *>(&node) != nullptr) {
+            return {inside(operands[0], addition) + " > "
+                            + inside(operands[1], addition),
+                    relation};
+        }
+        if (dynamic_cast<const AbsoluteValue *>(&node) != nullptr) {
+            return {"abs (" + operands[0].text + ")", atom};
+        }
+        if (dynamic_cast<const Minimum *>(&node) != nullptr) {
+            return {"min (" + listed(operands) + ")", atom};
+        }
+        if (dynamic_cast<const Maximum *>(&node) != nullptr) {
+            return {"max (" + listed(operands) + ")", atom};
+        }
+        if (dynamic_cast<const Product *>(&node) != nullptr) {
+            return multiplied(node, operands);
+        }
+        return added(operands);
+    }
+
+    static std::string listed(const std::vector<Text> &operands) {
+        std::string text;
+        for (std::size_t at = 0; at < operands.size(); ++at) {
+            text += (at > 0 ? ", " : "") + operands[at].text;
+        }
+        return text;
+    }
+
+    // a multiplexer of two pins is a choice by a condition and of more, a
+    // case; a value selected from a stack is indexed by the natural that says
+    // which node
+    Text chosen(const Multiplexer &multiplexer) {
+        Text pin_index{"", atom};
+        if (multiplexer.selects_pin()) {
+            const PinRef &held = *multiplexer.pins[Multiplexer::pin_index];
+            pin_index          = expression(*held.node, held.pin);
+        }
+        std::string node_index;
+        if (multiplexer.selects_node()) {
+            const PinRef &held = *multiplexer.pins[Multiplexer::node_index];
+            node_index = " (" + expression(*held.node, held.pin).text + ")";
+        }
+        std::vector<Text> values;
+        for (int at = 0; at < multiplexer.value_count(); ++at) {
+            const PinRef &held = *multiplexer.pins[static_cast<std::size_t>(
+                    Multiplexer::value + at)];
+            const Text value   = expression(*held.node, held.pin);
+            values.push_back(
+                    node_index.empty()
+                            ? value
+                            : Text{inside(value, atom) + node_index, atom});
+        }
+        if (!multiplexer.selects_pin()) {
+            return values.front();
+        }
+        if (values.size() == 2) {
+            const bool is_condition =
+                    dynamic_cast<const Comparator *>(
+                            through_cards(
+                                    *multiplexer.pins[Multiplexer::pin_index])
+                                    .node)
+                    != nullptr;
+            return {"(if "
+                            + (is_condition
+                                       ? pin_index.text
+                                       : inside(pin_index, addition) + " = 1")
+                            + " then " + values[1].text + " else "
+                            + values[0].text + ")",
+                    atom};
+        }
+        std::string text = "(case " + pin_index.text + " is";
+        for (std::size_t at = 0; at < values.size(); ++at) {
+            text += std::string(at > 0 ? "," : "") + " when "
+                    + std::to_string(at) + " => " + values[at].text;
+        }
+        return {text + ")", atom};
+    }
+
+    // a product by -1 is a negation, and is written as one
+    static Text multiplied(const Node &node,
+                           const std::vector<Text> &operands) {
+        if (operands.size() == 2) {
+            for (std::size_t at = 0; at < 2; ++at) {
+                const auto *constant = dynamic_cast<const Constant *>(
+                        through_cards(*node.pins[Operation::sink + at]).node);
+                if (constant != nullptr && constant->type == DataType::real
+                    && constant->value == -1.0f) {
+                    return {"-" + inside(operands[1 - at], multiplication),
+                            multiplication};
+                }
+            }
+        }
+        std::string text;
+        for (std::size_t at = 0; at < operands.size(); ++at) {
+            std::string factor = inside(operands[at], multiplication);
+            if (at > 0 && factor.front() == '-') {
+                factor = "(" + factor + ")";
+            }
+            text += (at > 0 ? " * " : "") + factor;
+        }
+        return {text, multiplication};
+    }
+
+    // a term that is a negation is subtracted
+    static Text added(const std::vector<Text> &operands) {
+        std::string text;
+        for (std::size_t at = 0; at < operands.size(); ++at) {
+            const std::string term = inside(operands[at], addition);
+            if (at == 0) {
+                text = term;
+            } else if (term.front() == '-') {
+                text += " - " + term.substr(1);
+            } else {
+                text += " + " + term;
+            }
+        }
+        return {text, addition};
+    }
+
+    const Inference &inference_;
+    const std::vector<Label> &names_;
+    std::vector<std::string> body_;
+    std::vector<std::string> writes_;
+    std::vector<const State *> states_;
+    std::vector<const Node *> assigned_;
+};
+
+} // namespace
+
+std::string CspGraph::program() const {
+    Inference inference;
+    inference.of(*this);
+    return Program(*this, inference).text();
+}
+
 } // namespace csp::graph
