@@ -117,8 +117,9 @@ word is the compiler's, as a C compiler settles what an `int` is.
 
 Three facts are known about a value, and none of them implies another:
 
-- **the value**, exactly, when it is a constant. Nothing else knows a value, and
-  nothing in the graph computes one;
+- **the value**, exactly, when it is a constant, or when the signs of what it
+  reads settle it (below). Nothing else knows a value, and nothing in the graph
+  computes one;
 - **the sign**, which is three-valued: the value cannot be negative, it cannot be
   positive, or it may be either. A parameter states it, a constant's is its
   value's, and an operation derives it from its operands' signs. It is not a bit,
@@ -130,11 +131,22 @@ Three facts are known about a value, and none of them implies another:
 
 Each fact settles what it settles, and the others are silent.
 
-The **sign** alone settles a comparison whose operand it decides, so that
-comparator folds to a bit: an unsigned value against zero is always above it. It
-settles a maximum with zero, which is the value itself, a minimum with zero, which
-is zero, and an absolute value, which is the value. And it settles a difference
-whose subtracted operand cannot be positive, which adds no magnitude.
+The **sign** alone settles what it decides, and what it settles is **folded**:
+the result is then one of its operands, or a number, and nothing is computed for
+it.
+
+- a comparison whose first operand cannot be positive and whose second cannot be
+  negative is never true, and folds to 0. Zero against an unsigned value is the
+  case: zero is never the higher. The other way round is not settled, since the
+  two may both be zero;
+- a maximum of a value that cannot be negative and one that cannot be positive
+  is the first of them, and a minimum is the second. So a maximum of an unsigned
+  value with zero is the value itself, and a minimum is zero;
+- an absolute value of a value that cannot be negative is the value.
+
+Zero is both: it cannot be negative and it cannot be positive. The sign settles
+a difference as well, whose subtracted operand cannot be positive and so adds no
+magnitude above zero (*Sum*).
 
 The **value** alone settles the forms 0, 1 and -1, whose rules are in *The
 constants*, and it folds two constants into one.
@@ -188,8 +200,10 @@ A sink pin answers for the location it is on: its bound is the location's, and t
 value written into it is the bound of the pin it points at. So a boundary sink and a
 register are asked the same question, and answered the same way.
 
-Where a value arrives at a location and its magnitude is wider than the
-location's bound, **the diagram is refused**: a sink's bound is the limit of what the graph
+Where a value arrives at a location and reaches further from zero than the
+location's bound does, on either side, **the diagram is refused**: the value is
+wider than the location, or it can be negative where the location is unsigned. A
+sink's bound is the limit of what the graph
 delivers and a state's is what its register holds, so neither is the walk's to
 widen, and the walk does not cut the value down to size to hide it. The wire
 shrinks at that spot, and where it shrinks is where the diagram has to say what
@@ -260,7 +274,8 @@ Any number of operands.
 One operand.
 
 - **type**: a real;
-- **bound**: unsigned, and its magnitude is the operand's.
+- **bound**: unsigned, and its magnitude is the operand's;
+- **folded**: of a value that cannot be negative, it is the value.
 
 ### Minimum and maximum
 
@@ -274,6 +289,9 @@ Two operands.
   when both can. So a minimum of two unsigned values keeps the smaller
   magnitude, a maximum of them the larger, a maximum with zero cannot be
   negative and a minimum with zero cannot be positive;
+- **folded**: where one operand cannot be negative and the other cannot be
+  positive, a maximum is the first of them and a minimum the second, at that
+  operand's bound;
 - **settling**: an operand whose bound is not yet known leaves the result
   unknown.
 
@@ -281,9 +299,12 @@ Two operands.
 
 Two operands, of one data type, natural or real.
 
-- **gives**: a bit, which of the two is higher. It is the one computation whose
-  result is not of its operands' type;
-- **bound**: a set of two, max 1 and unsigned.
+- **gives**: a bit: 1 where the first operand is higher than the second, and 0
+  where it is not, which is also where the two are equal. It is the one
+  computation whose result is not of its operands' type;
+- **bound**: a set of two, max 1 and unsigned;
+- **folded**: where the first operand cannot be positive and the second cannot
+  be negative, it is 0 (*What is known about a value*).
 
 ### Multiplexer
 
@@ -543,8 +564,8 @@ The raw form comes first, and every diagram can be written in it.
   node,
 - a real whose step is one or more,
 - an operand or a result whose bound the walk never settles,
-- a value whose magnitude is wider than the location it is written into, at a
-  sink pin that refuses the shrink.
+- a value that reaches further on either side of zero than the location it is
+  written into, at a sink pin that refuses the shrink.
 
 ## What is not the diagram's
 
