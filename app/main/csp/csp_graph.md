@@ -224,6 +224,28 @@ permission to arrive outside it.
 nothing in it computes a node's value at a pass. What it computes is a bound, a
 width and an order.
 
+## The program
+
+What the backward walk ends in is the diagram written as a program, and the
+graph gives it as text. It is in the manner of Pascal and Ada, for a person to
+read and for a compiler to be handed, and it is not meant to compile as either.
+
+- every labelled value is declared, with its bound as its type and what it is
+  beside it: a source, a sink, a state, or inferred;
+- there is one assignment for each boundary sink and one for each state the
+  sinks read. A labelled computation is a value of its own, assigned once, and a
+  value with no label is written where it is read;
+- a state that is read gives last pass's value, so the states are assigned last,
+  together;
+- what a sink pin does with a value too wide for it is written where the value
+  is assigned, as `saturate` or `wrap`;
+- a multiplexer of two pins is a choice by a condition, and of more a case. A
+  stack is declared as an array, an assignment between stacks stands for every
+  node of them, and a value selected from a stack is indexed by the natural that
+  says which node;
+- what the signs settle is written folded, and a product by -1 as a negation;
+- a card is not written. Its pins are wiring, so the program is flat.
+
 ## The computations
 
 Everything between locations is a computation, and computations are exact: they
@@ -506,7 +528,8 @@ The raw form comes first, and every diagram can be written in it.
   in a diagram is recognised through a card's pin as well: a state's own term, a
   negation, a constant.
 - Nothing is hidden, and nothing needs a label. A label is optional, for what a
-  person will want to find by name.
+  person will want to find by name. The graph keeps the labels, since a node
+  knows nothing about where it sits, and the program calls a value by its label.
 
 ## Stacks and wide pins
 
