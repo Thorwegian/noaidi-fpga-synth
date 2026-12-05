@@ -222,15 +222,18 @@ takes, what it gives, the bound that follows, and what makes it a violation.
 Any number of operands.
 
 - **type**: a real, since a natural is not arithmetic;
-- **bound**: the magnitudes added and the finer of the steps, signed if any
-  operand is signed. A mixing bus of sixteen channels of magnitude 8 claiming 128
-  is correct: a console is built to take it;
+- **bound**: the finer of the steps, and a magnitude counted on each side of
+  zero. The operands that can be positive add up on one side, those that can be
+  negative add up on the other, and the magnitude is the larger of the two
+  sides. A mixing bus of sixteen channels of magnitude 8 claiming 128 is
+  correct: a console is built to take it;
+- **sign**: it can be negative if any operand can, and positive if any can;
 - **zero**: a sum with zero is the other operand;
-- **difference**: a sum where one operand is the negation of an unsigned value
-  adds no magnitude on that side, since that operand cannot be positive and the
-  result cannot reach past zero on it. The magnitude is the larger of the two, not
-  the sum. Where either operand can be negative the magnitudes add, because then
-  nothing bounds the far side;
+- **difference**: a sum with the negation of an unsigned value is a case of the
+  same counting. The negation cannot be positive, so it adds nothing above
+  zero, and where the other operand cannot be negative the magnitude is the
+  larger of the two, not the sum. Where the other operand can be negative the
+  two add below zero, because then nothing bounds the far side;
 - **the state being closed**: a sum that writes a state leaves that state's own
   term out of it, since the term is the one value a change does not read
   (*A state's step*). Nothing else is left out.
@@ -241,11 +244,13 @@ Any number of operands.
 
 - **type**: a real;
 - **bound**: the magnitudes multiplied and the steps multiplied, which is what
-  makes a product of two values at 2^-14 deliver 2^-28, and signed if any operand
-  is signed, since one signed factor lets the product change sign. It is the one
+  makes a product of two values at 2^-14 deliver 2^-28. It is the one
   computation that refines a step rather than inheriting one, and what the product
   is carried at is the step of what reads it, like every other value
   (*A value's step*);
+- **sign**: the product of its operands' signs. One operand that may be either
+  lets the product change sign, and two that cannot be positive give a product
+  that cannot be negative;
 - **settling**: an operand whose bound is not yet known leaves the product
   unknown, except that a product by zero is zero whatever the other factor is
   (*The constants*).
@@ -262,9 +267,13 @@ One operand.
 Two operands.
 
 - **type**: a real;
-- **bound**: the finer of the steps and the larger of the magnitudes, signed only
-  when both operands are, except that a minimum of two unsigned values keeps the
-  smaller magnitude, since it can only be less than either of them;
+- **bound**: the finer of the steps, and a reach on each side of zero. A maximum
+  reaches as far above zero as the operand that reaches furthest, and below zero
+  only as far as the one that reaches least, so it can be negative only when
+  both operands can. A minimum is the mirror image, and can be positive only
+  when both can. So a minimum of two unsigned values keeps the smaller
+  magnitude, a maximum of them the larger, a maximum with zero cannot be
+  negative and a minimum with zero cannot be positive;
 - **settling**: an operand whose bound is not yet known leaves the result
   unknown.
 
@@ -296,9 +305,9 @@ pin the other (*Stacks and wide pins*), and it takes a natural for each, its
   of them, which is to say they are members of one set. A mix of reals and
   naturals, or a disagreement in max, is a violation: a multiplexer that chooses
   between different kinds of thing is not choosing one of anything;
-- **bound**: the largest magnitude and the smallest step of its values, unsigned
-  only if every one of them is. The nodes of a stack are alike, so which node is
-  selected changes no bound;
+- **bound**: the largest magnitude and the smallest step of its values. It can
+  be negative if any of them can, and positive if any can. The nodes of a stack
+  are alike, so which node is selected changes no bound;
 - **the state being closed**: where a state is closed, a multiplexer leaves that
   state's own value out, since a state that keeps its value adds nothing to what
   it can be (*A state's step*);
@@ -451,8 +460,8 @@ it is the step of the smallest change, which is the step of what the change read
 The raw form comes first, and every diagram can be written in it.
 
 - A diagram is a **graph object**: it holds its nodes, the programmer subclasses
-  it, and the walk starts from its sinks, the parameters it writes. A node knows
-  nothing about where it sits, so the graph is where that knowledge lives.
+  it, and both walks start from its sinks, the parameters it writes. A node
+  knows nothing about where it sits, so the graph is where that knowledge lives.
 - A type is a struct with one enumeration of its pins, its instances as members,
   and its connections as assignments: this pin holds that node's pin.
 - A sink pin is wired to a source pin, and a pin is a node and which of its pins
