@@ -41,6 +41,97 @@ bool is_the_state(const PinRef &pin, const State *cut) {
     return cut != nullptr && value.node == cut && value.pin == State::source;
 }
 
+// How far a bound reaches above zero, and how far below.
+float above(const Bound &bound) {
+    return bound.can_be_positive() ? bound.magnitude : 0.0f;
+}
+
+float below(const Bound &bound) {
+    return bound.can_be_negative() ? bound.magnitude : 0.0f;
+}
+
+// The bound that reaches this far on each side of zero. One that reaches
+// neither way is zero, which cannot be negative.
+Bound reaching(float above, float below, float step) {
+    Bound bound;
+    bound.magnitude = std::max(above, below);
+    bound.step      = step;
+    bound.sign      = below <= 0.0f   ? Sign::non_negative
+                      : above <= 0.0f ? Sign::non_positive
+                                      : Sign::either;
+    return bound;
+}
+
+// What a product gives: the magnitudes and the steps multiplied, and the
+// product of the signs.
+Bound multiplied(const std::vector<Bound> &operands) {
+    float magnitude = 1.0f;
+    float step      = 1.0f;
+    bool negative   = false;
+    bool positive   = true;
+    for (const Bound &operand : operands) {
+        magnitude *= operand.magnitude;
+        step *= operand.step;
+        const bool was_negative = negative;
+        negative                = (negative && operand.can_be_positive())
+                   || (positive && operand.can_be_negative());
+        positive = (positive && operand.can_be_positive())
+                   || (was_negative && operand.can_be_negative());
+    }
+    return reaching(positive ? magnitude : 0.0f, negative ? magnitude : 0.0f,
+                    step);
+}
+
+// What a computation gives, from the bounds of the operands it reads. A
+// computation is not approximated by the operands it happens to know: an
+// unknown operand leaves its bound unknown, except that a product by zero is
+// zero whatever the other factor is.
+std::optional<Bound> computed(const Node &node, const std::vector<Bound> &known,
+                              int unknown) {
+    if (dynamic_cast<const Comparator *>(&node) != nullptr) {
+        return reaching(1.0f, 0.0f, 1.0f); // whatever it compares, one bit
+    }
+    const bool is_product = dynamic_cast<const Product *>(&node) != nullptr;
+    if (is_product) {
+        for (const Bound &operand : known) {
+            if (operand.magnitude == 0.0f) {
+                return reaching(0.0f, 0.0f, 1.0f);
+            }
+        }
+    }
+    if (known.empty() || unknown > 0) {
+        return std::nullopt;
+    }
+    if (is_product) {
+        return multiplied(known);
+    }
+    if (dynamic_cast<const AbsoluteValue *>(&node) != nullptr) {
+        return reaching(known.front().magnitude, 0.0f, known.front().step);
+    }
+
+    // the others reach differently on each side of zero: a sum adds its
+    // operands up, a maximum reaches up as far as any and down only as far as
+    // the least, a minimum is its mirror image, and a multiplexer gives any
+    const bool is_sum = dynamic_cast<const Sum *>(&node) != nullptr;
+    const bool is_max = dynamic_cast<const Maximum *>(&node) != nullptr;
+    const bool is_min = dynamic_cast<const Minimum *>(&node) != nullptr;
+    float up          = above(known.front());
+    float down        = below(known.front());
+    float step        = known.front().step;
+    for (std::size_t at = 1; at < known.size(); ++at) {
+        const float over  = above(known[at]);
+        const float under = below(known[at]);
+        up                = is_sum   ? up + over
+                            : is_min ? std::min(up, over)
+                                     : std::max(up, over);
+        down              = is_sum   ? down + under
+                            : is_max ? std::min(down, under)
+                                     : std::max(down, under);
+        step              = finer(step, known[at].step);
+    }
+    return reaching(up, down, step);
+}
+
 } // namespace
 
 int bits(const Bound &bound, DataType type) {
@@ -54,7 +145,7 @@ int bits(const Bound &bound, DataType type) {
     }
     // a real's magnitude is the extent of a half-open range, so it holds as
     // many values as steps fit in it, and the sign bit counts the other half
-    int count = bound.is_signed ? 1 : 0;
+    int count = bound.can_be_negative() ? 1 : 0;
     if (bound.step <= 0.0f) {
         return count;
     }
@@ -86,6 +177,18 @@ std::string step_text(float step) {
     return text;
 }
 
+std::string to_text(Sign sign) {
+    switch (sign) {
+    case Sign::non_negative:
+        return "unsigned";
+    case Sign::non_positive:
+        return "negative";
+    case Sign::either:
+        break;
+    }
+    return "signed";
+}
+
 std::string to_text(const Bound &bound, DataType type) {
     char text[160];
     if (type == DataType::natural) {
@@ -94,7 +197,7 @@ std::string to_text(const Bound &bound, DataType type) {
         std::snprintf(text, sizeof text, "{magnitude %.4f, step %s, %s}",
                       static_cast<double>(bound.magnitude),
                       step_text(bound.step).c_str(),
-                      bound.is_signed ? "signed" : "unsigned");
+                      to_text(bound.sign).c_str());
     }
     return text;
 }
@@ -109,7 +212,7 @@ std::optional<Bound> Constant::bound() const {
     Bound bound;
     bound.magnitude = std::fabs(value);
     bound.step      = bound.magnitude;
-    bound.is_signed = value < 0.0f;
+    bound.sign      = value < 0.0f ? Sign::non_positive : Sign::non_negative;
     return bound;
 }
 
@@ -121,6 +224,12 @@ bool is_card(const Node &node) {
 }
 
 PinRef through_cards(PinRef held) {
+    // cards' pins wired in a ring end nowhere, so the wire is followed only
+    // until it comes back to a pin it has passed: the pin remembered moves on
+    // at every doubling of the way gone, which finds a ring of any length
+    PinRef passed = held;
+    int taken     = 0;
+    int until     = 1;
     while (held.node != nullptr && is_card(*held.node)) {
         const std::optional<PinRef> &behind =
                 held.node->pins[static_cast<std::size_t>(held.pin)];
@@ -129,6 +238,14 @@ PinRef through_cards(PinRef held) {
         }
         held.node = behind->node;
         held.pin  = behind->pin;
+        if (held.node == passed.node && held.pin == passed.pin) {
+            break;
+        }
+        if (++taken == until) {
+            passed = held;
+            taken  = 0;
+            until *= 2;
+        }
     }
     return held;
 }
@@ -142,6 +259,18 @@ void Walk::refuse(Refusal::Kind kind, const Node &node, int pin,
 
 void Walk::from(const Node &node, int pin) {
     visit_pin(node, pin);
+}
+
+void Walk::of(const CspGraph &graph) {
+    for (const Node *sink : graph.sinks()) {
+        for (int pin = 0; pin < static_cast<int>(sink->pins.size()); ++pin) {
+            const std::optional<PinRef> &held =
+                    sink->pins[static_cast<std::size_t>(pin)];
+            if (held && held->node != nullptr) {
+                visit_pin(*sink, pin);
+            }
+        }
+    }
 }
 
 void Walk::visit_pin(const Node &node, int pin) {
@@ -212,8 +341,11 @@ void Walk::visit(const Node &node, int pin) {
 
 // ---- the bound each value gets --------------------------------------------
 
+// A refusal is said once, however many times the walk comes upon it.
 void Inference::note(const std::string &what) {
-    notes_.push_back(what);
+    if (std::find(notes_.begin(), notes_.end(), what) == notes_.end()) {
+        notes_.push_back(what);
+    }
 }
 
 void Inference::collect(const Node &node) {
@@ -485,6 +617,26 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
         return cache[*at];
     }
 
+    // a value that depends on itself with no state between: the walk is back at
+    // a value it is still working out. A state is never that, since reading it
+    // is reading a register
+    const OnTheWay here{*at, cut};
+    if (dynamic_cast<const State *>(&node) == nullptr
+        && std::find(on_the_way_.begin(), on_the_way_.end(), here)
+                   != on_the_way_.end()) {
+        note("a value that depends on itself with no state between");
+        return std::nullopt;
+    }
+    struct Leaving {
+        std::vector<OnTheWay> &way;
+
+        ~Leaving() {
+            way.pop_back();
+        }
+    };
+    on_the_way_.push_back(here);
+    const Leaving leaving{on_the_way_};
+
     // a natural's bound is a count, and its rules are its own
     const std::optional<DataType> kind = type(node, pin);
     if (kind && *kind == DataType::natural) {
@@ -592,6 +744,10 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
                            < 2.0) {
                 note("a stated bound admits one value, and a parameter states "
                      "a range");
+            } else if (said.step >= 1.0f) {
+                note("a real whose step is one or more: it is measured in too "
+                     "coarse a unit, or it is an enumeration, which is a "
+                     "natural");
             } else {
                 result = said;
             }
@@ -637,161 +793,7 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
                 }
             }
 
-            const bool sum_like =
-                    dynamic_cast<const Sum *>(&node) != nullptr
-                    || dynamic_cast<const Minimum *>(&node) != nullptr
-                    || dynamic_cast<const Maximum *>(&node) != nullptr
-                    || multiplexer != nullptr;
-            if (dynamic_cast<const Comparator *>(&node) != nullptr) {
-                // whatever it compares, it gives one bit: 0 or 1
-                Bound bit;
-                bit.magnitude = 1.0f;
-                bit.step      = 1.0f;
-                bit.is_signed = false;
-                result        = bit;
-            } else if (sum_like) {
-                // a computation is not approximated by the operands it happens
-                // to know: an unknown operand leaves the bound unknown
-                if (!known.empty() && unknown == 0) {
-                    Bound bound;
-                    const bool is_sum =
-                            dynamic_cast<const Sum *>(&node) != nullptr;
-                    const bool is_min =
-                            dynamic_cast<const Minimum *>(&node) != nullptr;
-                    const bool is_max =
-                            dynamic_cast<const Maximum *>(&node) != nullptr;
-                    if (is_sum) {
-                        float largest          = 0.0f;
-                        float added            = 0.0f;
-                        bool any_signed        = false;
-                        bool any_negative_side = false;
-                        float step             = known.front().step;
-                        for (const Bound &operand : known) {
-                            added += operand.magnitude;
-                            largest    = std::max(largest, operand.magnitude);
-                            step       = finer(step, operand.step);
-                            any_signed = any_signed || operand.is_signed;
-                        }
-                        // an operand that is a negation of an unsigned value cannot
-                        // be positive, so nothing is added on that side of zero
-                        for (int at_operand = 0; at_operand < count;
-                             ++at_operand) {
-                            const std::optional<PinRef> &held =
-                                    node.pins[static_cast<std::size_t>(
-                                            first + at_operand)];
-                            if (held && is_cut_term(*held, cut)) {
-                                continue;
-                            }
-                            const auto *negation =
-                                    held && held->node != nullptr
-                                            ? dynamic_cast<const Product *>(
-                                                      through_cards(*held).node)
-                                            : nullptr;
-                            if (negation == nullptr) {
-                                continue;
-                            }
-                            bool has_minus_one  = false;
-                            bool other_unsigned = false;
-                            for (int pin = 0;
-                                 pin < static_cast<int>(negation->pins.size());
-                                 ++pin) {
-                                const std::optional<PinRef> &inner =
-                                        negation->pins[static_cast<std::size_t>(
-                                                pin)];
-                                const auto *factor =
-                                        inner && inner->node != nullptr
-                                                ? dynamic_cast<
-                                                          const Constant *>(
-                                                          through_cards(*inner)
-                                                                  .node)
-                                                : nullptr;
-                                if (factor != nullptr
-                                    && factor->value == -1.0f) {
-                                    has_minus_one = true;
-                                    continue;
-                                }
-                                if (inner && inner->node != nullptr) {
-                                    const auto bound =
-                                            of_pin(*inner->node, inner->pin,
-                                                   cut, cache);
-                                    other_unsigned = bound && !bound->is_signed;
-                                }
-                            }
-                            any_negative_side =
-                                    any_negative_side
-                                    || (has_minus_one && other_unsigned);
-                        }
-                        bound.magnitude = any_negative_side ? largest : added;
-                        bound.step      = step;
-                        bound.is_signed = any_signed;
-                    } else if (is_min || is_max) {
-                        bool all_unsigned = true;
-                        float largest     = 0.0f;
-                        float smallest    = known.front().magnitude;
-                        float step        = known.front().step;
-                        bool any_signed   = false;
-                        for (const Bound &operand : known) {
-                            largest    = std::max(largest, operand.magnitude);
-                            smallest   = std::min(smallest, operand.magnitude);
-                            step       = finer(step, operand.step);
-                            any_signed = any_signed || operand.is_signed;
-                            all_unsigned = all_unsigned && !operand.is_signed;
-                        }
-                        bound.magnitude =
-                                (is_min && all_unsigned) ? smallest : largest;
-                        bound.step      = step;
-                        bound.is_signed = any_signed;
-                    } else {
-                        // a multiplexer: the largest magnitude and the finest step
-                        float largest   = 0.0f;
-                        float step      = known.front().step;
-                        bool any_signed = false;
-                        for (const Bound &operand : known) {
-                            largest    = std::max(largest, operand.magnitude);
-                            step       = finer(step, operand.step);
-                            any_signed = any_signed || operand.is_signed;
-                        }
-                        bound.magnitude = largest;
-                        bound.step      = step;
-                        bound.is_signed = any_signed;
-                    }
-                    result = bound;
-                }
-            } else if (dynamic_cast<const AbsoluteValue *>(&node) != nullptr) {
-                if (unknown == 0 && !known.empty()) {
-                    Bound bound     = known.front();
-                    bound.is_signed = false;
-                    result          = bound;
-                }
-            } else {
-                // a product by zero is zero even where another factor has no
-                // bound; every other product needs all of its factors
-                bool annihilation = false;
-                for (const Bound &operand : known) {
-                    annihilation = annihilation || operand.magnitude == 0.0f;
-                }
-                if (annihilation) {
-                    Bound bound;
-                    bound.magnitude = 0.0f;
-                    bound.step      = 1.0f;
-                    bound.is_signed = false;
-                    result          = bound;
-                } else if (unknown == 0 && !known.empty()) {
-                    Bound bound;
-                    float magnitude = 1.0f;
-                    float step      = 1.0f;
-                    bool any_signed = false;
-                    for (const Bound &operand : known) {
-                        magnitude *= operand.magnitude;
-                        step *= operand.step;
-                        any_signed = any_signed || operand.is_signed;
-                    }
-                    bound.magnitude = magnitude;
-                    bound.step      = step;
-                    bound.is_signed = any_signed;
-                    result          = bound;
-                }
-            }
+            result = computed(node, known, unknown);
         } else {
             const std::optional<PinRef> &held =
                     node.pins[static_cast<std::size_t>(pin)];

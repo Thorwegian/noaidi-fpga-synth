@@ -44,22 +44,35 @@ struct PinRef {
     Overflow overflow = Overflow::refuse;
 };
 
+// Which side of zero a value can be on. It is not a bit: that a value cannot be
+// positive and that it may be either are different claims.
+enum class Sign { non_negative, non_positive, either };
+
 // A real's bound: how far its range extends from zero, the finest increment it
-// moves by, and whether it can be negative. A natural's bound is its max, the
-// highest value in its set, since a step is a unit and a natural has none.
+// moves by, and which side of zero it can be on. A natural's bound is its max,
+// the highest value in its set, since a step is a unit and a natural has none.
 struct Bound {
     float magnitude = 0.0f;
     float step      = 0.0f;
-    bool is_signed  = true;
+    Sign sign       = Sign::either;
     // a natural's bound: the highest value in its set
     int max = 0;
+
+    bool can_be_negative() const {
+        return sign != Sign::non_negative;
+    }
+
+    bool can_be_positive() const {
+        return sign != Sign::non_positive;
+    }
 };
 
-// The bits a bound takes: a sign where it is signed, the magnitude's and the
-// fraction's for a real; the count's for a natural.
+// The bits a bound takes: a sign where it can be negative, the magnitude's and
+// the fraction's for a real; the count's for a natural.
 int bits(const Bound &bound, DataType type);
 
-// A bound written for a listing.
+// A sign and a bound written for a listing.
+std::string to_text(Sign sign);
 std::string to_text(const Bound &bound, DataType type);
 
 // A step written as the power of two it usually is: 2^-14, not 0.0000610352.
@@ -215,10 +228,14 @@ struct Refusal {
     std::string what;
 };
 
+class CspGraph;
+
 // Backward, from what the program must write: the order of the program, and
 // what cannot be walked. A state is cut in two, so a loop is legal.
 class Walk {
 public:
+    // from every sink the graph has, or from one sink pin
+    void of(const CspGraph &graph);
     void from(const Node &node, int pin);
 
     const std::vector<Step> &steps() const {
@@ -306,6 +323,16 @@ private:
         }
     };
 
+    // a value the walk is working out, and the state it is closing meanwhile
+    struct OnTheWay {
+        std::size_t at;
+        const State *cut;
+
+        bool operator==(const OnTheWay &other) const {
+            return at == other.at && cut == other.cut;
+        }
+    };
+
     void collect(const Node &node);
     void derive_state_bounds();
     void settle(const State &state);
@@ -333,6 +360,7 @@ private:
     std::vector<std::optional<Bound>> state_bounds_;
     std::vector<bool> settled_;
     std::vector<const State *> settling_;
+    std::vector<OnTheWay> on_the_way_;
     std::vector<std::optional<DataType>> types_;
     std::vector<int> counts_;
     std::vector<std::string> notes_;

@@ -41,7 +41,7 @@ Bound real_bound(float magnitude, float increment, bool is_signed) {
     Bound bound;
     bound.magnitude = magnitude;
     bound.step      = increment;
-    bound.is_signed = is_signed;
+    bound.sign      = is_signed ? Sign::either : Sign::non_negative;
     return bound;
 }
 
@@ -59,7 +59,7 @@ bool is(const std::optional<Bound> &bound, float magnitude, float increment,
         bool is_signed, float tolerance = 1e-6f) {
     return bound && close(bound->magnitude, magnitude, tolerance)
            && close(bound->step, increment, increment * 1e-3f)
-           && bound->is_signed == is_signed;
+           && bound->can_be_negative() == is_signed;
 }
 
 // A graph of the nodes a test builds, so the small diagrams stay short; the two
@@ -525,8 +525,8 @@ void test_the_words_bits() {
     const Bound gain = real_bound(8.0f, step, true);
     check(bits(gain, DataType::real) == 18,
           "Q4.14: a sign, three magnitude bits and fourteen of fraction");
-    Bound unsigned_gain     = gain;
-    unsigned_gain.is_signed = false;
+    Bound unsigned_gain = gain;
+    unsigned_gain.sign  = Sign::non_negative;
     check(bits(unsigned_gain, DataType::real) == 17,
           "and unsigned, it is one bit shorter");
     check(bits(real_bound(1.3f, step * step, false), DataType::real) == 29,
@@ -650,7 +650,7 @@ void test_the_recognised_constants() {
     const Inference inference = walk({&sink});
     const std::optional<Bound> none =
             inference.bound(annihilated, Operation::source);
-    check(none && none->magnitude == 0.0f && !none->is_signed,
+    check(none && none->magnitude == 0.0f && !none->can_be_negative(),
           "a product by zero is zero, whatever the other factor's bound");
     check(is(inference.bound(negated, Operation::source), 8.0f, step, true),
           "a product by minus one is a negation: the same magnitude, now signed");
@@ -690,9 +690,8 @@ void show(const char *what, const Inference &inference, const Node &node,
     }
     std::printf("%-26s %10.4f %12s  %-9s %3d bit%s\n", what,
                 static_cast<double>(bound->magnitude),
-                step_text(bound->step).c_str(),
-                bound->is_signed ? "signed" : "unsigned", width,
-                width == 1 ? "" : "s");
+                step_text(bound->step).c_str(), to_text(bound->sign).c_str(),
+                width, width == 1 ? "" : "s");
 }
 
 void show_the_listing() {
@@ -894,7 +893,8 @@ private:
         }
         const std::string extent = number(bound->magnitude);
         return stack + "delta " + increment + " range "
-               + (bound->is_signed ? "-" + extent : "0.0") + " .. " + extent;
+               + (bound->can_be_negative() ? "-" + extent : "0.0") + " .. "
+               + (bound->can_be_positive() ? extent : "0.0");
     }
 
     std::string role_of(const Named &named) const {
@@ -1880,12 +1880,469 @@ void test_the_counts_a_card_is_given() {
     }
 }
 
+// ---- which side of zero a value can be on ---------------------------------
+
+// The negation of a value: a product by minus one.
+struct Negated : Product {
+    Constant minus_one{-1.0f};
+
+    Negated(const Node &node, int pin) : Product(2) {
+        pins[Operation::sink]     = PinRef{&node, pin};
+        pins[Operation::sink + 1] = PinRef{&minus_one, Constant::source};
+    }
+};
+
+// A sink with room for whatever a test adds up.
+struct RoomySink : Parameter {
+    enum Pin { value, count };
+
+    RoomySink()
+        : Parameter({{DataType::real, real_bound(64.0f, step, true)}}) {}
+};
+
+bool reaches(const std::optional<Bound> &bound, float magnitude, Sign sign) {
+    return bound && close(bound->magnitude, magnitude, 1e-6f)
+           && bound->sign == sign;
+}
+
+void test_a_sum_is_counted_on_each_side_of_zero() {
+    TwoKnobs knobs{2.0f, false, 3.0f, false};
+    TwoKnobs more{2.0f, true, 3.0f, false};
+    Negated minus_b{knobs, TwoKnobs::b};
+    Negated minus_c{more, TwoKnobs::b};
+
+    Sum difference{2};
+    difference.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+    difference.pins[Operation::sink + 1] = {&minus_b, Operation::source};
+    Sum from_signed{2};
+    from_signed.pins[Operation::sink]     = {&more, TwoKnobs::a};
+    from_signed.pins[Operation::sink + 1] = {&minus_b, Operation::source};
+    Sum less_two{3};
+    less_two.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+    less_two.pins[Operation::sink + 1] = {&minus_b, Operation::source};
+    less_two.pins[Operation::sink + 2] = {&minus_c, Operation::source};
+    Sum both_negative{2};
+    both_negative.pins[Operation::sink]     = {&minus_b, Operation::source};
+    both_negative.pins[Operation::sink + 1] = {&minus_c, Operation::source};
+    Sum nested{2};
+    nested.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+    nested.pins[Operation::sink + 1] = {&both_negative, Operation::source};
+
+    Sum all{4};
+    all.pins[Operation::sink]     = {&difference, Operation::source};
+    all.pins[Operation::sink + 1] = {&from_signed, Operation::source};
+    all.pins[Operation::sink + 2] = {&less_two, Operation::source};
+    all.pins[Operation::sink + 3] = {&nested, Operation::source};
+    RoomySink sink;
+    sink.pins[RoomySink::value] = {&all, Operation::source};
+
+    const Inference inference = walk({&sink});
+    check(inference.notes().empty(), "the sums fit the sink they are read by");
+    const std::optional<Bound> negation =
+            inference.bound(minus_b, Operation::source);
+    check(reaches(negation, 3.0f, Sign::non_positive)
+                  && to_text(*negation, DataType::real).find("negative")
+                             != std::string::npos,
+          "the negation of an unsigned value cannot be positive");
+    check(reaches(inference.bound(difference, Operation::source), 3.0f,
+                  Sign::either),
+          "an unsigned 2 less an unsigned 3 reaches as far as the larger");
+    check(reaches(inference.bound(from_signed, Operation::source), 5.0f,
+                  Sign::either),
+          "a signed 2 less an unsigned 3 adds below zero, and reaches 5");
+    check(reaches(inference.bound(less_two, Operation::source), 6.0f,
+                  Sign::either),
+          "two values of 3 subtracted add up below zero, and reach 6");
+    check(reaches(inference.bound(both_negative, Operation::source), 6.0f,
+                  Sign::non_positive),
+          "a sum of values that cannot be positive cannot be positive");
+    check(reaches(inference.bound(nested, Operation::source), 6.0f,
+                  Sign::either),
+          "a sum that cannot be positive is subtracted like a negation");
+}
+
+void test_a_product_multiplies_signs() {
+    TwoKnobs knobs{2.0f, false, 3.0f, false};
+    TwoKnobs more{2.0f, true, 3.0f, false};
+    Negated minus_b{knobs, TwoKnobs::b};
+    Negated minus_c{more, TwoKnobs::b};
+
+    Product two_negative{2};
+    two_negative.pins[Operation::sink]     = {&minus_b, Operation::source};
+    two_negative.pins[Operation::sink + 1] = {&minus_c, Operation::source};
+    Product one_negative{2};
+    one_negative.pins[Operation::sink]     = {&minus_b, Operation::source};
+    one_negative.pins[Operation::sink + 1] = {&knobs, TwoKnobs::a};
+    Product one_either{2};
+    one_either.pins[Operation::sink]     = {&more, TwoKnobs::a};
+    one_either.pins[Operation::sink + 1] = {&knobs, TwoKnobs::a};
+
+    Sum all{3};
+    all.pins[Operation::sink]     = {&two_negative, Operation::source};
+    all.pins[Operation::sink + 1] = {&one_negative, Operation::source};
+    all.pins[Operation::sink + 2] = {&one_either, Operation::source};
+    RoomySink sink;
+    sink.pins[RoomySink::value] = {&all, Operation::source};
+
+    const Inference inference = walk({&sink});
+    check(reaches(inference.bound(two_negative, Operation::source), 9.0f,
+                  Sign::non_negative),
+          "two values that cannot be positive give a product that cannot be "
+          "negative");
+    check(reaches(inference.bound(one_negative, Operation::source), 6.0f,
+                  Sign::non_positive),
+          "one that cannot be positive gives a product that cannot be either");
+    check(reaches(inference.bound(one_either, Operation::source), 4.0f,
+                  Sign::either),
+          "one operand that may be either lets the product change sign");
+}
+
+void test_a_maximum_and_a_minimum_reach_differently() {
+    TwoKnobs knobs{8.0f, true, 2.0f, false};
+    Constant zero{0.0f};
+
+    Maximum signed_or_zero{2};
+    signed_or_zero.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+    signed_or_zero.pins[Operation::sink + 1] = {&zero, Constant::source};
+    Minimum signed_and_zero{2};
+    signed_and_zero.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+    signed_and_zero.pins[Operation::sink + 1] = {&zero, Constant::source};
+    Maximum unsigned_or_zero{2};
+    unsigned_or_zero.pins[Operation::sink]     = {&knobs, TwoKnobs::b};
+    unsigned_or_zero.pins[Operation::sink + 1] = {&zero, Constant::source};
+    Minimum unsigned_and_zero{2};
+    unsigned_and_zero.pins[Operation::sink]     = {&knobs, TwoKnobs::b};
+    unsigned_and_zero.pins[Operation::sink + 1] = {&zero, Constant::source};
+    Maximum larger{2};
+    larger.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+    larger.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
+    Minimum smaller{2};
+    smaller.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+    smaller.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
+    AbsoluteValue folded;
+    folded.pins[Operation::sink] = {&knobs, TwoKnobs::a};
+
+    Sum all{7};
+    int pin = Operation::sink;
+    for (const Node *node : std::initializer_list<const Node *>{
+                 &signed_or_zero, &signed_and_zero, &unsigned_or_zero,
+                 &unsigned_and_zero, &larger, &smaller, &folded}) {
+        all.pins[static_cast<std::size_t>(pin++)] =
+                PinRef{node, Operation::source};
+    }
+    RoomySink sink;
+    sink.pins[RoomySink::value] = {&all, Operation::source};
+
+    const Inference inference = walk({&sink});
+    check(reaches(inference.bound(signed_or_zero, Operation::source), 8.0f,
+                  Sign::non_negative),
+          "a maximum with zero cannot be negative");
+    check(reaches(inference.bound(signed_and_zero, Operation::source), 8.0f,
+                  Sign::non_positive),
+          "a minimum with zero cannot be positive");
+    check(is(inference.bound(unsigned_or_zero, Operation::source), 2.0f, step,
+             false),
+          "a maximum of an unsigned value and zero is the value itself");
+    check(reaches(inference.bound(unsigned_and_zero, Operation::source), 0.0f,
+                  Sign::non_negative),
+          "a minimum of an unsigned value and zero is zero");
+    check(reaches(inference.bound(larger, Operation::source), 8.0f,
+                  Sign::non_negative),
+          "a maximum can be negative only when both operands can");
+    check(reaches(inference.bound(smaller, Operation::source), 8.0f,
+                  Sign::either),
+          "a minimum can be negative when either operand can");
+    check(is(inference.bound(folded, Operation::source), 8.0f, step, false),
+          "an absolute value cannot be negative, at its operand's magnitude");
+}
+
+// ---- what the spec says of each computation, and of what is refused -------
+
+void test_a_multiplexer_of_reals() {
+    Parameter knobs({{DataType::real, real_bound(8.0f, step, true)},
+                     {DataType::real, real_bound(2.0f, fine_step, false)},
+                     {DataType::natural, natural_max(1)}});
+    Multiplexer either{2};
+    either.pins[Multiplexer::pin_index] = {&knobs, 2};
+    either.pins[Multiplexer::value]     = {&knobs, 0};
+    either.pins[Multiplexer::value + 1] = {&knobs, 1};
+    WideSink sink;
+    sink.pins[WideSink::fine] = {&either, Operation::source};
+
+    const Inference inference = walk({&sink});
+    check(inference.notes().empty(), "a multiplexer of two reals is a diagram");
+    check(is(inference.bound(either, Operation::source), 8.0f, fine_step, true),
+          "a multiplexer has the largest magnitude and the finest step of its "
+          "values, and can be negative if any of them can");
+}
+
+void test_the_identities() {
+    TwoKnobs knobs{8.0f, true, 1.0f, false};
+    Constant one{1.0f};
+    Constant zero{0.0f};
+    Product same{2};
+    same.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+    same.pins[Operation::sink + 1] = {&one, Constant::source};
+    Sum also{2};
+    also.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+    also.pins[Operation::sink + 1] = {&zero, Constant::source};
+    WideSink sink;
+    sink.pins[WideSink::coarse] = {&same, Operation::source};
+    sink.pins[WideSink::fine]   = {&also, Operation::source};
+
+    const Inference inference = walk({&sink});
+    check(inference.notes().empty(), "an identity changes no bound");
+    check(is(inference.bound(same, Operation::source), 8.0f, step, true),
+          "a product by one is the other factor, at its magnitude and step");
+    check(is(inference.bound(also, Operation::source), 8.0f, step, true),
+          "a sum with zero is the other operand");
+}
+
+void test_the_data_type_a_computation_takes() {
+    Parameter knobs({{DataType::natural, natural_max(2)},
+                     {DataType::real, real_bound(8.0f, step, true)}});
+    {
+        Comparator mixed;
+        mixed.pins[Operation::sink]     = {&knobs, 0};
+        mixed.pins[Operation::sink + 1] = {&knobs, 1};
+        CountSink sink{1};
+        sink.pins[CountSink::number] = {&mixed, Operation::source};
+        check(says(walk({&sink}), "data type"),
+              "a comparator of a natural and a real is refused");
+    }
+    {
+        Sum mixed{2};
+        mixed.pins[Operation::sink]     = {&knobs, 0};
+        mixed.pins[Operation::sink + 1] = {&knobs, 1};
+        GainSink sink;
+        sink.pins[GainSink::gain] = {&mixed, Operation::source};
+        check(says(walk({&sink}), "data type"),
+              "a natural in a sum is refused, since a natural is not "
+              "arithmetic");
+    }
+}
+
+void test_a_real_whose_step_is_one_or_more() {
+    Parameter knobs({{DataType::real, real_bound(8.0f, 1.0f, false)}});
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&knobs, 0};
+    check(says(walk({&sink}), "step is one or more"),
+          "a real stated at a step of one is refused");
+}
+
+void test_the_bits_of_the_specs_examples() {
+    check(bits(real_bound(1.0f, 1.0f / 32768.0f, true), DataType::real) == 16,
+          "a signed 16-bit sample is a magnitude of 1 at 2^-15");
+    check(bits(real_bound(1.0f, 1.0f / 4096.0f, false), DataType::real) == 12,
+          "a 12-bit ADC is nought to one at 2^-12, unsigned");
+    check(bits(real_bound(1.0f, 1.0f / 256.0f, false), DataType::real) == 8,
+          "a duty cycle at 2^-8 takes eight bits");
+}
+
+void test_a_state_through_a_product_closes_into_nothing() {
+    TwoKnobs knobs{8.0f, false, 1.0f, false};
+    State level;
+    Product scaled{2};
+    scaled.pins[Operation::sink]     = {&level, State::source};
+    scaled.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
+    level.pins[State::sink] = {&scaled, Operation::source, Overflow::saturate};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&level, State::source};
+
+    const Inference inference = walk({&sink});
+    check(!inference.bound(level, State::source)
+                  && says(inference, "never settles"),
+          "a state fed back through a product with another value closes into "
+          "nothing, and the diagram is refused");
+}
+
+void test_the_inference_refuses_a_loop_with_no_state() {
+    const char *refused = "depends on itself with no state between";
+    {
+        Sum stuck{1};
+        stuck.pins[Operation::sink] = {&stuck, Operation::source};
+        GainSink sink;
+        sink.pins[GainSink::gain] = {&stuck, Operation::source};
+        check(says(walk({&sink}), refused),
+              "a value that depends on itself is refused by the inference");
+    }
+    {
+        struct Ring : Node {
+            enum Pin { a, b, count };
+
+            Ring() : Node(count) {
+                pins[a] = PinRef{this, b};
+                pins[b] = PinRef{this, a};
+            }
+        };
+
+        Ring ring;
+        GainSink sink;
+        sink.pins[GainSink::gain] = {&ring, Ring::a};
+        check(says(walk({&sink}), refused),
+              "and so are a card's pins wired in a ring");
+        Walk backward;
+        backward.from(sink, GainSink::gain);
+        check(backward.refusals().size() == 1
+                      && backward.refusals().front().kind
+                                 == Refusal::Kind::self_dependent,
+              "which the backward walk refuses as well");
+    }
+}
+
+void test_the_walk_starts_from_the_sinks() {
+    {
+        TwoEnvelopes voices;
+        Walk walk;
+        walk.of(voices);
+        check(walk.refusals().empty()
+                      && count_of(walk, Step::Kind::state_write,
+                                  &voices.amp.level)
+                                 == 1
+                      && count_of(walk, Step::Kind::state_write,
+                                  &voices.mod.level)
+                                 == 1,
+              "the backward walk starts from every sink the graph has");
+    }
+    {
+        TwoKnobs knobs{2.0f, false, 2.0f, false};
+        Sum shared{2};
+        shared.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+        shared.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
+        Sum dead{2};
+        dead.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+        dead.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
+        WideSink sink;
+        sink.pins[WideSink::coarse] = {&shared, Operation::source};
+        sink.pins[WideSink::fine]   = {&shared, Operation::source};
+
+        Graph graph{&knobs, &shared, &dead, &sink};
+        Walk walk;
+        walk.of(graph);
+        check(count_of(walk, Step::Kind::operation, &shared) == 1,
+              "a part that two sinks both need is computed once");
+        check(count_of(walk, Step::Kind::operation, &dead) == 0,
+              "what no sink depends on is dead, and gets no step");
+    }
+}
+
+// ---- a stack of cards, and what selects one of them -----------------------
+
+// Sixteen channels that each hold a card, and thirty-two voices that each
+// select one channel's card. The multiplexer has one wire, to the card's pin.
+struct SelectedCards : CspGraph {
+    ChannelKnobs channels;
+    VoiceKnobs knobs;
+    VoiceSink sink;
+
+    Adder mix; // a card of every channel: two of its targets added
+    Multiplexer selected{1};
+
+    SelectedCards() {
+        mix.pins[Adder::value]  = {&channels, ChannelKnobs::target_attack};
+        mix.pins[Adder::change] = {&channels, ChannelKnobs::target_decay};
+        selected.pins[Multiplexer::node_index] = {&knobs, VoiceKnobs::channel};
+        selected.pins[Multiplexer::value]      = {&mix, Adder::sum};
+        sink.pins[VoiceSink::cutoff]           = {&selected, Operation::source};
+
+        add(channels);
+        add(knobs);
+        add(sink);
+        add(mix);
+        add(selected);
+    }
+};
+
+void show_the_selected_cards() {
+    SelectedCards voices;
+    Inference inference;
+    inference.of(voices);
+
+    std::printf("\nthirty-two voices, each selecting one card of sixteen:\n\n");
+    std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
+                "bits");
+    show("a channel card's sum", inference, voices.mix, Adder::sum);
+    show("the sum a voice selects", inference, voices.selected,
+         Operation::source);
+    std::printf("\n%-26s %10d\n", "of a card's sum there are",
+                inference.count(voices.mix, Adder::sum));
+    std::printf("%-26s %10d\n", "of the selected there are",
+                inference.count(voices.selected, Operation::source));
+    for (const std::string &note : inference.notes()) {
+        std::printf("NOTE %s\n", note.c_str());
+    }
+    std::printf("\n");
+}
+
+void test_a_voice_selects_a_card_of_a_stack() {
+    {
+        SelectedCards voices;
+        Inference inference;
+        inference.of(voices);
+        check(inference.notes().empty(),
+              "a stack of voices selecting from a stack of cards is a diagram");
+        check(inference.count(voices.mix, Adder::sum) == channel_count
+                      && inference.count(voices.selected, Operation::source)
+                                 == voice_count,
+              "there are as many of the card as channels, and as many of what "
+              "is selected as voices");
+        check(is(inference.bound(voices.selected, Operation::source), 4.0f,
+                 target_step, false),
+              "what is selected has the bound of the card's pin");
+    }
+    {
+        SelectedCards voices;
+        voices.knobs.stated[VoiceKnobs::channel].bound = natural_max(7);
+        Inference inference;
+        inference.of(voices);
+        check(says(inference, "its max is 7 and there are 16"),
+              "an index of eight values does not select among sixteen cards");
+    }
+    {
+        SelectedCards voices;
+        voices.sink.pins[VoiceSink::cutoff] = {&voices.mix, Adder::sum};
+        Inference inference;
+        inference.of(voices);
+        check(says(inference, "16 into 32"),
+              "sixteen cards wired straight to thirty-two voices are refused");
+    }
+    {
+        Parameter pickers({{DataType::natural, natural_max(voice_count - 1)}});
+        pickers.size = voice_count;
+        Stacked values{voice_count};
+        Stacked sink{voice_count};
+        Multiplexer selected{1};
+        selected.pins[Multiplexer::node_index] = {&pickers, 0};
+        selected.pins[Multiplexer::value]      = {&values, Stacked::value};
+        sink.pins[Stacked::value]              = {&selected, Operation::source};
+        check(walk({&sink}).notes().empty(),
+              "two stacks of one count select when a node index is wired");
+
+        pickers.stated[0].bound = natural_max(channel_count - 1);
+        check(says(walk({&sink}), "its max is 15 and there are 32"),
+              "and the index is then one of the nodes it selects among");
+    }
+}
+
 int main() {
     show_the_listing();
     show_the_lfo();
     show_the_programs();
     show_the_selection();
     show_the_cards();
+    show_the_selected_cards();
+    test_a_sum_is_counted_on_each_side_of_zero();
+    test_a_product_multiplies_signs();
+    test_a_maximum_and_a_minimum_reach_differently();
+    test_a_multiplexer_of_reals();
+    test_the_identities();
+    test_the_data_type_a_computation_takes();
+    test_a_real_whose_step_is_one_or_more();
+    test_the_bits_of_the_specs_examples();
+    test_a_state_through_a_product_closes_into_nothing();
+    test_the_inference_refuses_a_loop_with_no_state();
+    test_the_walk_starts_from_the_sinks();
+    test_a_voice_selects_a_card_of_a_stack();
     test_an_envelope_is_a_card();
     test_two_cards_of_one_type();
     test_a_state_closed_through_a_card();
