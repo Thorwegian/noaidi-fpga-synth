@@ -967,6 +967,17 @@ private:
     }
 
     Text computed(const Node &node) {
+        // what the signs settle is written as what it is: an operand, or 0
+        if (const std::optional<PinRef> same =
+                    inference_.same_as(node, Operation::source)) {
+            return expression(*same->node, same->pin);
+        }
+        if (dynamic_cast<const Comparator *>(&node) != nullptr) {
+            if (const std::optional<float> known =
+                        inference_.value(node, Operation::source)) {
+                return {std::to_string(static_cast<int>(*known)), atom};
+            }
+        }
         if (const auto *multiplexer =
                     dynamic_cast<const Multiplexer *>(&node)) {
             return chosen(*multiplexer);
@@ -2324,6 +2335,184 @@ void test_a_voice_selects_a_card_of_a_stack() {
     }
 }
 
+// ---- what the signs settle is folded, and what fits a location ------------
+
+bool is_pin(const std::optional<PinRef> &held, const Node &node, int pin) {
+    return held && held->node == &node && held->pin == pin;
+}
+
+void test_what_the_signs_settle_of_a_comparison() {
+    TwoKnobs knobs{8.0f, true, 2.0f, false};
+    Constant zero{0.0f};
+    Negated minus_b{knobs, TwoKnobs::b};
+
+    Comparator zero_above_unsigned;
+    zero_above_unsigned.pins[Operation::sink]     = {&zero, Constant::source};
+    zero_above_unsigned.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
+    Comparator unsigned_above_zero;
+    unsigned_above_zero.pins[Operation::sink]     = {&knobs, TwoKnobs::b};
+    unsigned_above_zero.pins[Operation::sink + 1] = {&zero, Constant::source};
+    Comparator negation_above_unsigned;
+    negation_above_unsigned.pins[Operation::sink]     = {&minus_b,
+                                                         Operation::source};
+    negation_above_unsigned.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
+    Comparator signed_above_zero;
+    signed_above_zero.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+    signed_above_zero.pins[Operation::sink + 1] = {&zero, Constant::source};
+
+    CountSink first{1};
+    CountSink second{1};
+    CountSink third{1};
+    CountSink fourth{1};
+    first.pins[CountSink::number]  = {&zero_above_unsigned, Operation::source};
+    second.pins[CountSink::number] = {&unsigned_above_zero, Operation::source};
+    third.pins[CountSink::number]  = {&negation_above_unsigned,
+                                      Operation::source};
+    fourth.pins[CountSink::number] = {&signed_above_zero, Operation::source};
+
+    const Inference inference = walk({&first, &second, &third, &fourth});
+    check(inference.notes().empty(), "the comparisons are a diagram");
+    check(inference.value(zero_above_unsigned, Operation::source) == 0.0f,
+          "zero is never higher than an unsigned value, so that folds to 0");
+    check(!inference.value(unsigned_above_zero, Operation::source),
+          "an unsigned value above zero is not settled: both may be zero");
+    check(inference.value(negation_above_unsigned, Operation::source) == 0.0f,
+          "a value that cannot be positive is never higher than one that "
+          "cannot be negative");
+    check(!inference.value(signed_above_zero, Operation::source),
+          "a value that may be either is settled by no sign");
+}
+
+void test_what_the_signs_settle_of_a_maximum() {
+    TwoKnobs knobs{8.0f, true, 2.0f, false};
+    Parameter fine({{DataType::real, real_bound(1.0f, fine_step, false)}});
+    Constant zero{0.0f};
+    Negated minus_fine{fine, 0};
+
+    Maximum kept{2};
+    kept.pins[Operation::sink]     = {&knobs, TwoKnobs::b};
+    kept.pins[Operation::sink + 1] = {&zero, Constant::source};
+    Minimum nothing{2};
+    nothing.pins[Operation::sink]     = {&knobs, TwoKnobs::b};
+    nothing.pins[Operation::sink + 1] = {&zero, Constant::source};
+    AbsoluteValue plain;
+    plain.pins[Operation::sink] = {&knobs, TwoKnobs::b};
+    AbsoluteValue folding;
+    folding.pins[Operation::sink] = {&knobs, TwoKnobs::a};
+    Maximum clipped{2};
+    clipped.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
+    clipped.pins[Operation::sink + 1] = {&zero, Constant::source};
+    Maximum coarse{2};
+    coarse.pins[Operation::sink]     = {&minus_fine, Operation::source};
+    coarse.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
+
+    Sum all{5};
+    int pin = Operation::sink;
+    for (const Node *node : std::initializer_list<const Node *>{
+                 &kept, &nothing, &plain, &folding, &clipped}) {
+        all.pins[static_cast<std::size_t>(pin++)] =
+                PinRef{node, Operation::source};
+    }
+    RoomySink sink;
+    sink.pins[RoomySink::value] = {&all, Operation::source};
+    WideSink finer;
+    finer.pins[WideSink::fine] = {&coarse, Operation::source};
+
+    const Inference inference = walk({&sink, &finer});
+    check(inference.notes().empty(), "the folded values are a diagram");
+    check(is_pin(inference.same_as(kept, Operation::source), knobs,
+                 TwoKnobs::b),
+          "a maximum of an unsigned value with zero is the value itself");
+    check(is_pin(inference.same_as(nothing, Operation::source), zero,
+                 Constant::source)
+                  && inference.value(nothing, Operation::source) == 0.0f,
+          "a minimum of an unsigned value with zero is zero");
+    check(is_pin(inference.same_as(plain, Operation::source), knobs,
+                 TwoKnobs::b),
+          "an absolute value of an unsigned value is the value");
+    check(!inference.same_as(folding, Operation::source)
+                  && !inference.same_as(clipped, Operation::source),
+          "a value that may be either is folded by no sign");
+    check(is_pin(inference.same_as(coarse, Operation::source), knobs,
+                 TwoKnobs::b)
+                  && is(inference.bound(coarse, Operation::source), 2.0f, step,
+                        false),
+          "what is folded has its operand's bound, the step as well: 2^-14 "
+          "where the operand it is not has 2^-20");
+}
+
+void test_the_program_writes_what_is_folded() {
+    TwoKnobs knobs{8.0f, true, 2.0f, false};
+    Constant zero{0.0f};
+    Maximum kept{2};
+    kept.pins[Operation::sink]     = {&knobs, TwoKnobs::b};
+    kept.pins[Operation::sink + 1] = {&zero, Constant::source};
+    Comparator never;
+    never.pins[Operation::sink]     = {&zero, Constant::source};
+    never.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
+    GainSink sink;
+    sink.pins[GainSink::gain] = {&kept, Operation::source};
+    CountSink flag{1};
+    flag.pins[CountSink::number] = {&never, Operation::source};
+
+    Graph graph{&knobs, &sink, &flag};
+    Inference inference;
+    inference.of(graph);
+    const std::string program = Program(graph, inference,
+                                        {{&knobs, TwoKnobs::b, "b"},
+                                         {&sink, GainSink::gain, "gain"},
+                                         {&flag, CountSink::number, "flag"}})
+                                        .text();
+    check(has(program, "gain := b;"),
+          "a maximum the signs settle is written as the operand it is");
+    check(has(program, "flag := 0;"),
+          "and a comparison they settle as the number it is");
+}
+
+void test_a_value_fits_on_each_side_of_zero() {
+    struct UnsignedSink : Parameter {
+        enum Pin { value, count };
+
+        UnsignedSink()
+            : Parameter({{DataType::real, real_bound(8.0f, step, false)}}) {}
+    };
+
+    const char *refused = "does not fit the location it is written into";
+    TwoKnobs knobs{8.0f, true, 2.0f, false};
+    Negated minus_b{knobs, TwoKnobs::b};
+    {
+        UnsignedSink sink;
+        sink.pins[UnsignedSink::value] = {&knobs, TwoKnobs::a};
+        check(says(walk({&sink}), refused),
+              "a signed 8 does not fit an unsigned location of 8");
+    }
+    {
+        UnsignedSink sink;
+        sink.pins[UnsignedSink::value] = {&minus_b, Operation::source};
+        check(says(walk({&sink}), refused),
+              "nor does a value of 2 that cannot be positive");
+    }
+    {
+        UnsignedSink sink;
+        sink.pins[UnsignedSink::value] = {&knobs, TwoKnobs::a,
+                                          Overflow::saturate};
+        check(walk({&sink}).notes().empty(),
+              "a sink pin that saturates permits it, at the edge that is zero");
+    }
+    {
+        GainSink sink;
+        sink.pins[GainSink::gain] = {&minus_b, Operation::source};
+        check(walk({&sink}).notes().empty(),
+              "a value that cannot be positive fits a signed location");
+    }
+    {
+        GainSink sink;
+        sink.pins[GainSink::gain] = {&knobs, TwoKnobs::b};
+        check(walk({&sink}).notes().empty(),
+              "and an unsigned value fits a signed location of more");
+    }
+}
+
 int main() {
     show_the_listing();
     show_the_lfo();
@@ -2331,6 +2520,10 @@ int main() {
     show_the_selection();
     show_the_cards();
     show_the_selected_cards();
+    test_what_the_signs_settle_of_a_comparison();
+    test_what_the_signs_settle_of_a_maximum();
+    test_the_program_writes_what_is_folded();
+    test_a_value_fits_on_each_side_of_zero();
     test_a_sum_is_counted_on_each_side_of_zero();
     test_a_product_multiplies_signs();
     test_a_maximum_and_a_minimum_reach_differently();

@@ -309,6 +309,10 @@ public:
 
     std::optional<Bound> bound(const Node &node, int pin) const;
     std::optional<DataType> type(const Node &node, int pin) const;
+    // what a value always is, where the signs of what it reads settle it: the
+    // pin whose value it is, or the number it is
+    std::optional<PinRef> same_as(const Node &node, int pin) const;
+    std::optional<float> value(const Node &node, int pin) const;
     // how many of a value there are: a parameter states it, and everything
     // else has it from the wiring
     int count(const Node &node, int pin) const;
@@ -340,6 +344,7 @@ private:
     void coarsen_steps();
     void check_magnitudes();
     void infer_counts();
+    void fold_comparisons();
     void check_selections();
     void check_index(const Multiplexer &multiplexer, int pin, int among);
     float reading_step(const Node &node, int pin,
@@ -363,6 +368,8 @@ private:
     std::vector<OnTheWay> on_the_way_;
     std::vector<std::optional<DataType>> types_;
     std::vector<int> counts_;
+    std::vector<std::optional<PinRef>> same_;  // the operand a value always is
+    std::vector<std::optional<float>> values_; // the number a value always is
     std::vector<std::string> notes_;
 };
 

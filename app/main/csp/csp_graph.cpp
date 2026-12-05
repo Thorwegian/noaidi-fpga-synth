@@ -50,6 +50,38 @@ float below(const Bound &bound) {
     return bound.can_be_negative() ? bound.magnitude : 0.0f;
 }
 
+// Zero is both: it cannot be negative and it cannot be positive.
+bool never_negative(const Bound &bound) {
+    return below(bound) <= 0.0f;
+}
+
+bool never_positive(const Bound &bound) {
+    return above(bound) <= 0.0f;
+}
+
+// The operand a maximum, a minimum or an absolute value always is, where the
+// signs of its operands settle it: one operand cannot be negative and the
+// other cannot be positive.
+std::optional<std::size_t> settled_operand(const Node &node,
+                                           const std::vector<Bound> &known) {
+    if (dynamic_cast<const AbsoluteValue *>(&node) != nullptr) {
+        return never_negative(known.front()) ? std::optional<std::size_t>{0}
+                                             : std::nullopt;
+    }
+    const bool is_max = dynamic_cast<const Maximum *>(&node) != nullptr;
+    const bool is_min = dynamic_cast<const Minimum *>(&node) != nullptr;
+    if ((!is_max && !is_min) || known.size() != 2) {
+        return std::nullopt;
+    }
+    for (std::size_t upper = 0; upper < 2; ++upper) {
+        const std::size_t lower = 1 - upper;
+        if (never_negative(known[upper]) && never_positive(known[lower])) {
+            return is_max ? upper : lower;
+        }
+    }
+    return std::nullopt;
+}
+
 // The bound that reaches this far on each side of zero. One that reaches
 // neither way is zero, which cannot be negative.
 Bound reaching(float above, float below, float step) {
@@ -434,6 +466,8 @@ void Inference::of(const CspGraph &graph) {
     keys_.clear();
     parent_.clear();
     types_.clear();
+    same_.clear();
+    values_.clear();
     bounds_.clear();
     state_bounds_.clear();
     settled_.clear();
@@ -449,6 +483,8 @@ void Inference::of(const CspGraph &graph) {
             keys_.push_back(Key{node, pin});
             parent_.push_back(static_cast<int>(keys_.size()) - 1);
             types_.push_back(std::nullopt);
+            same_.push_back(std::nullopt);
+            values_.push_back(std::nullopt);
             bounds_.push_back(std::nullopt);
             state_bounds_.push_back(std::nullopt);
             settled_.push_back(false);
@@ -510,6 +546,9 @@ void Inference::of(const CspGraph &graph) {
             carry(*node, pin);
         }
     }
+
+    // ---- what the signs settle of a comparison
+    fold_comparisons();
 
     // ---- what each value is carried at: a step finer than its reader's is
     // computed and thrown away, so it is coarsened to the finest step that
@@ -793,7 +832,21 @@ Inference::of_pin(const Node &node, int pin, const State *cut,
                 }
             }
 
-            result = computed(node, known, unknown);
+            // what the signs settle is one of the operands, at its bound, and
+            // nothing is computed for it
+            const std::optional<std::size_t> same =
+                    unknown == 0 && !known.empty()
+                            ? settled_operand(node, known)
+                            : std::nullopt;
+            if (same) {
+                result = known[*same];
+                if (cut == nullptr) {
+                    same_[*at] =
+                            node.pins[static_cast<std::size_t>(first) + *same];
+                }
+            } else {
+                result = computed(node, known, unknown);
+            }
         } else {
             const std::optional<PinRef> &held =
                     node.pins[static_cast<std::size_t>(pin)];
@@ -840,14 +893,42 @@ void Inference::check_magnitudes() {
             }
             const std::optional<DataType> kind = type(*node, pin);
             const DataType location_type       = kind ? *kind : DataType::real;
-            const bool wider = location_type == DataType::natural
-                                       ? received->max > room->max
-                                       : received->magnitude > room->magnitude;
+            // a value fits where it reaches no further than the location on
+            // either side of zero
+            const bool wider =
+                    location_type == DataType::natural
+                            ? received->max > room->max
+                            : above(*received) > above(*room)
+                                      || below(*received) > below(*room);
             if (wider && held->overflow == Overflow::refuse) {
                 note("a value does not fit the location it is written into: "
                      + to_text(*received, location_type) + " against "
                      + to_text(*room, location_type));
             }
+        }
+    }
+}
+
+// A comparison is 1 where its first operand is higher than its second. Where
+// the first cannot be positive and the second cannot be negative it never is,
+// and the comparison is 0. A natural has no sign to settle it by.
+void Inference::fold_comparisons() {
+    for (const Node *node : nodes_) {
+        if (dynamic_cast<const Comparator *>(node) == nullptr) {
+            continue;
+        }
+        const std::optional<PinRef> &first  = node->pins[Operation::sink];
+        const std::optional<PinRef> &second = node->pins[Operation::sink + 1];
+        if (!first || first->node == nullptr || !second
+            || second->node == nullptr) {
+            continue;
+        }
+        const std::optional<DataType> kind = type(*first->node, first->pin);
+        const std::optional<Bound> lower   = bound(*first->node, first->pin);
+        const std::optional<Bound> upper   = bound(*second->node, second->pin);
+        if (kind && *kind == DataType::real && lower && upper
+            && never_positive(*lower) && never_negative(*upper)) {
+            values_[*index_of(*node, Operation::source)] = 0.0f;
         }
     }
 }
@@ -1112,6 +1193,26 @@ std::optional<DataType> Inference::type(const Node &node, int pin) const {
 int Inference::count(const Node &node, int pin) const {
     const std::optional<std::size_t> at = index_of(node, pin);
     return at ? counts_[*at] : 1;
+}
+
+std::optional<PinRef> Inference::same_as(const Node &node, int pin) const {
+    const std::optional<std::size_t> at = index_of(node, pin);
+    return at ? same_[*at] : std::nullopt;
+}
+
+std::optional<float> Inference::value(const Node &node, int pin) const {
+    const PinRef read = through_cards(PinRef{&node, pin});
+    if (const auto *constant = dynamic_cast<const Constant *>(read.node)) {
+        return constant->value;
+    }
+    const std::optional<std::size_t> at = index_of(*read.node, read.pin);
+    if (!at) {
+        return std::nullopt;
+    }
+    if (same_[*at]) {
+        return value(*same_[*at]->node, same_[*at]->pin);
+    }
+    return values_[*at];
 }
 
 } // namespace csp::graph
