@@ -885,7 +885,7 @@ void test_a_voice_selects_from_its_channel() {
 
 void test_stacks_of_two_counts() {
     Diagram d;
-    const char *refused = "no multiplexer says which node";
+    const char *refused = "no multiplexer says which operation";
     {
         Stacked channels{d, Side::source, channel_count};
         Stacked sink{d, Side::sink, voice_count};
@@ -2037,7 +2037,7 @@ void test_the_program_writes_what_is_folded() {
 
 void test_a_refused_diagram_has_no_program() {
     Diagram d;
-    const char *open_pin = "-- refused: a sink pin points at no source\n";
+    const char *open_pin = "-- refused: a pin is left without a source\n";
     const char *loop =
             "-- refused: a value that depends on itself with no state between\n";
     TwoKnobs knobs{d, 2.0f, false, 2.0f, false};

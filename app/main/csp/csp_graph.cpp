@@ -373,7 +373,7 @@ void Walk::write_states() {
 
 void Walk::visit_pin(const Pin &pin) {
     if (pin.source == nullptr) {
-        refuse(Refusal::Kind::open_pin, pin, "a sink pin points at no source");
+        refuse(Refusal::Kind::open_pin, pin, "a pin is left without a source");
         return;
     }
     visit(*pin.source);
@@ -1179,7 +1179,7 @@ void Inference::check_selections() {
             }
             if (feeding != reading && feeding != 1) {
                 note("two stacks of different counts are wired together, and "
-                     "no multiplexer says which node: "
+                     "no multiplexer says which operation: "
                      + std::to_string(feeding) + " into "
                      + std::to_string(reading));
             }
