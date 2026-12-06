@@ -1774,7 +1774,7 @@ void test_the_inference_refuses_a_loop_with_no_state() {
 
         Ring ring;
         GainSink sink{d};
-        sink.gain = ring.a;
+        sink.gain = ring.b;
         check(says(walk(sink.gain), refused),
               "and so are a card's pins wired in a ring");
         Walk backward;
@@ -2131,6 +2131,206 @@ void test_a_value_fits_on_each_side_of_zero() {
     }
 }
 
+// ---- which way a wire runs, and whose inside it lies in -------------------
+
+void test_a_wire_runs_from_a_source_to_a_sink() {
+    const char *starts_at_a_sink = "-- refused: a wire starts at a sink\n";
+    const char *ends_at_a_source = "-- refused: a wire ends at a source\n";
+    Diagram d;
+    TwoKnobs knobs{d, 2.0f, false, 2.0f, false};
+    {
+        // the sink reads the pin a sum's first operand arrives on
+        Sum sum{2};
+        sum.operands[0] = knobs.a;
+        sum.operands[1] = knobs.b;
+        RoomySink out{d};
+        out.value = sum.operands[0];
+        check(d.program() == starts_at_a_sink,
+              "a computation's operand takes a value, and no wire starts at "
+              "it");
+        check(says(walk(d), "a wire starts at a sink"),
+              "and the inference refuses what the program does");
+    }
+    {
+        // the sink reads what an adder is given, from outside the adder
+        Adder adder;
+        adder.value  = knobs.a;
+        adder.change = knobs.b;
+        RoomySink out{d};
+        out.value = adder.value;
+        check(d.program() == starts_at_a_sink,
+              "what an operation is given is a sink seen from outside it");
+    }
+    {
+        // a wire into a knob of the diagram
+        TwoKnobs fed{d, 2.0f, false, 2.0f, false};
+        fed.b = knobs.a;
+        RoomySink out{d};
+        out.value = fed.b;
+        check(d.program() == ends_at_a_source,
+              "a source of the outermost operation gives a value, and no wire "
+              "ends at it");
+    }
+    {
+        // a wire into a knob that nothing reads
+        TwoKnobs fed{d, 2.0f, false, 2.0f, false};
+        fed.b = knobs.a;
+        RoomySink out{d};
+        out.value = knobs.b;
+        check(d.program() == ends_at_a_source,
+              "and it is refused where no sink reads the knob as well");
+    }
+    {
+        // a wire into a sum's result
+        Sum sum{2};
+        sum.operands[0] = knobs.a;
+        sum.operands[1] = knobs.b;
+        sum.result      = knobs.a;
+        RoomySink out{d};
+        out.value = sum.result;
+        check(d.program() == ends_at_a_source,
+              "a computation's result gives a value, and no wire ends at it");
+    }
+    {
+        // an operation that reads its own sink from inside, a pass later
+        struct Echo : Operation {
+            Source value{*this};
+            Sink sum{*this};
+
+            Delay last;
+            Sum added{2};
+
+            Echo() {
+                last.operand          = sum;
+                last.operand.overflow = Overflow::saturate;
+                added.operands[0]     = value;
+                added.operands[1]     = last.result;
+                sum                   = added.result;
+            }
+        };
+
+        Echo echo;
+        echo.value = knobs.a;
+        RoomySink out{d};
+        out.value = echo.sum;
+        check(d.program() == starts_at_a_sink,
+              "an operation's own sink takes a value, seen from its inside");
+    }
+}
+
+void test_a_wire_passes_a_wall_at_a_pin() {
+    const char *through_a_wall =
+            "-- refused: a wire passes through a wall where there is no pin\n";
+    Diagram d;
+    TwoKnobs knobs{d, 2.0f, false, 2.0f, false};
+    {
+        // an adder that reads a knob of the diagram where it has no pin
+        struct Reaching : Operation {
+            Source value{*this};
+            Sink sum{*this};
+
+            Sum added{2};
+
+            explicit Reaching(const Pin &outside) {
+                added.operands[0] = value;
+                added.operands[1] = outside;
+                sum               = added.result;
+            }
+        };
+
+        Reaching reaching{knobs.b};
+        reaching.value = knobs.a;
+        RoomySink out{d};
+        out.value = reaching.sum;
+        check(d.program() == through_a_wall,
+              "an operation reads what is outside it through its own pins");
+        check(says(walk(d), "through a wall"),
+              "and the inference refuses what the program does");
+    }
+    {
+        // the sum inside an adder, read from outside as well as at its pin
+        Adder adder;
+        adder.value  = knobs.a;
+        adder.change = knobs.b;
+        RoomySink at_the_pin{d};
+        RoomySink past_the_pin{d};
+        at_the_pin.value   = adder.sum;
+        past_the_pin.value = adder.added.result;
+        check(d.program() == through_a_wall,
+              "what an operation holds is read from outside at its pins");
+    }
+}
+
+void test_a_bound_is_stated_at_the_outermost_wall() {
+    Diagram d;
+    TwoKnobs knobs{d, 2.0f, false, 2.0f, false};
+    {
+        // an operation inside the diagram that states a bound of its own
+        struct Stating : Operation {
+            Source value{*this};
+            Sink limited{*this,
+                         {DataType::real, real_bound(1.0f, step, false)}};
+
+            Stating() {
+                limited = value;
+            }
+        };
+
+        Stating stating;
+        stating.value = knobs.a;
+        RoomySink out{d};
+        out.value = stating.limited;
+        check(d.program()
+                      == "-- refused: a pin states a bound and is not the "
+                         "outermost operation's\n",
+              "inside the diagram a bound is inferred, never stated");
+    }
+    {
+        // an envelope asked for its own program, which no knob feeds
+        EnvelopeCard card;
+        check(card.program()
+                      == "-- refused: a pin of the outermost operation states "
+                         "no bound\n",
+              "an operation asked for its program is the outermost one, and "
+              "its pins state their bounds");
+    }
+}
+
+// An accumulator read at its sum: the sink reads the very value that is
+// written into the state.
+void test_a_sink_reads_what_is_written_into_a_state() {
+    Diagram d;
+    TwoKnobs knobs{d, 1.0f, false, 1.0f, false};
+    Delay held;
+    Sum total{2};
+    total.operands[0]     = held.result;
+    total.operands[1]     = knobs.a;
+    held.operand          = total.result;
+    held.operand.overflow = Overflow::wrap;
+    GainSink out{d};
+    out.gain = total.result;
+    d.label(knobs.a, "x");
+    d.label(held.result, "held");
+    d.label(out.gain, "out");
+
+    Walk walk;
+    walk.of(d);
+    check(walk.refusals().empty(),
+          "a sink that reads what is written into a state is no loop without "
+          "a state: the state stands in it");
+    check(count_of(walk, Step::Kind::operation, &total) == 1
+                  && count_of(walk, Step::Kind::state_write, &held) == 1,
+          "the sum is computed once and the state is written once");
+    check(!walk.steps().empty()
+                  && walk.steps().back().kind == Step::Kind::state_write,
+          "and the state is written after everything the sink reads");
+
+    const std::string program = d.program();
+    check(has(program, "out := held + x;"), "the sink is the sum");
+    check(has(program, "held := wrap (held + x);"),
+          "and the state is assigned the same sum, last");
+}
+
 int main() {
     show_the_listing();
     show_the_lfo();
@@ -2138,6 +2338,10 @@ int main() {
     show_the_selection();
     show_the_cards();
     show_the_selected_cards();
+    test_a_wire_runs_from_a_source_to_a_sink();
+    test_a_wire_passes_a_wall_at_a_pin();
+    test_a_bound_is_stated_at_the_outermost_wall();
+    test_a_sink_reads_what_is_written_into_a_state();
     test_what_the_signs_settle_of_a_comparison();
     test_what_the_signs_settle_of_a_maximum();
     test_the_program_writes_what_is_folded();

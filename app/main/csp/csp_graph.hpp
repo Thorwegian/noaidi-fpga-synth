@@ -308,7 +308,14 @@ struct Step {
 };
 
 struct Refusal {
-    enum class Kind { open_pin, self_dependent };
+    enum class Kind {
+        open_pin,       // a pin left without a source
+        self_dependent, // a loop with no state in it
+        wrong_way,      // a wire that starts at a sink or ends at a source
+        through_wall,   // a wire through a wall where there is no pin
+        no_bound,       // a pin of the outermost operation that states none
+        inner_bound     // a pin of any other operation that states one
+    };
 
     Kind kind;
     const Pin *pin;
@@ -316,7 +323,11 @@ struct Refusal {
 };
 
 // Backward, from what the program must write: the order of the program, and
-// what cannot be walked. A delay is cut in two, so a loop is legal.
+// what cannot be walked. A delay is cut in two, so a loop is legal, and what it
+// is given is walked after everything the sinks read. The walk goes in through
+// a wall at a pin of the sink side and comes out at one of the source side, so
+// it knows whose inside a wire lies in, and refuses a wire that runs the wrong
+// way there.
 class Walk {
 public:
     // from every sink of an operation that is fed, or from one pin that is
@@ -331,14 +342,36 @@ public:
     }
 
 private:
+    // the inside an operation was met in
+    struct Met {
+        const Operation *operation;
+        const Operation *inside;
+    };
+
+    // a delay the walk has read, and the walls it stood within when it did
+    struct Pending {
+        const Delay *delay;
+        std::vector<const Operation *> inside;
+    };
+
     void visit(const Pin &pin);
     void visit_pin(const Pin &pin);
+    void read_parameter(const Pin &pin);
+    void read_result(const Pin &pin);
+    void pass(const Pin &pin);
+    void write_states();
+    bool sits_here(const Pin &pin);
+    bool is_done(const Pin &pin) const;
     void refuse(Refusal::Kind kind, const Pin &pin, const std::string &what);
 
     std::vector<Step> steps_;
     std::vector<Refusal> refusals_;
     std::vector<const Pin *> done_;
     std::vector<const Pin *> on_the_way_;
+    // the operations whose walls the walk has gone in through, outermost first
+    std::vector<const Operation *> inside_;
+    std::vector<Met> met_;
+    std::vector<Pending> pending_;
 };
 
 // ---- the bound each value gets --------------------------------------------
@@ -393,6 +426,7 @@ private:
     void fold_comparisons();
     void check_selections();
     void check_index(const Pin &index, int among);
+    void note_refusals(const Walk &backward);
     float reading_step(const Pin &pin, const std::vector<float> &carried) const;
     std::optional<Bound> of_pin(const Pin &pin, const Delay *cut,
                                 std::vector<std::optional<Bound>> &cache);

@@ -301,20 +301,74 @@ std::optional<Bound> Constant::bound() const {
 
 // ---- walking it -----------------------------------------------------------
 
+namespace {
+
+const char *const starts_at_a_sink = "a wire starts at a sink";
+const char *const ends_at_a_source = "a wire ends at a source";
+const char *const through_a_wall =
+        "a wire passes through a wall where there is no pin";
+const char *const states_no_bound =
+        "a pin of the outermost operation states no bound";
+
+} // namespace
+
+// A refusal is said once, however many wires lead to it.
 void Walk::refuse(Refusal::Kind kind, const Pin &pin, const std::string &what) {
+    for (const Refusal &said : refusals_) {
+        if (said.kind == kind && said.pin == &pin) {
+            return;
+        }
+    }
     refusals_.push_back(Refusal{kind, &pin, what});
 }
 
+bool Walk::is_done(const Pin &pin) const {
+    return std::find(done_.begin(), done_.end(), &pin) != done_.end();
+}
+
 void Walk::from(const Pin &pin) {
+    inside_.assign(1, &pin.owner);
+    if (!pin.stated) {
+        refuse(Refusal::Kind::no_bound, pin, states_no_bound);
+    }
     visit_pin(pin);
+    write_states();
 }
 
 void Walk::of(const Operation &operation) {
+    inside_.assign(1, &operation);
+    // nothing stands outside the outermost wall, so each of its pins is a
+    // parameter: it states its bound, and no wire ends at one of its sources
+    for (const Pin *source : operation.sources()) {
+        if (!source->stated) {
+            refuse(Refusal::Kind::no_bound, *source, states_no_bound);
+        }
+        if (source->source != nullptr) {
+            refuse(Refusal::Kind::wrong_way, *source, ends_at_a_source);
+        }
+    }
     for (const Pin *sink : operation.sinks()) {
+        if (!sink->stated) {
+            refuse(Refusal::Kind::no_bound, *sink, states_no_bound);
+        }
         if (sink->source != nullptr) {
             visit_pin(*sink);
         }
     }
+    write_states();
+}
+
+// What each delay the walk has read is given, walked in the inside the delay
+// sits in. Walking one may read another, so the list grows as it is gone
+// through.
+void Walk::write_states() {
+    for (std::size_t at = 0; at < pending_.size(); ++at) {
+        const Pending pending = pending_[at];
+        inside_               = pending.inside;
+        visit_pin(pending.delay->operand);
+        steps_.push_back(Step{Step::Kind::state_write, &pending.delay->result});
+    }
+    pending_.clear();
 }
 
 void Walk::visit_pin(const Pin &pin) {
@@ -325,8 +379,120 @@ void Walk::visit_pin(const Pin &pin) {
     visit(*pin.source);
 }
 
+// The pin a wire starts at, seen from the inside the walk stands in.
 void Walk::visit(const Pin &pin) {
-    if (std::find(done_.begin(), done_.end(), &pin) != done_.end()) {
+    if (pin.stated) {
+        read_parameter(pin);
+    } else if (passes_through(pin)) {
+        pass(pin);
+    } else {
+        read_result(pin);
+    }
+}
+
+// A parameter is read inside the outermost operation and nowhere else, at a
+// pin of its source side that nothing feeds.
+void Walk::read_parameter(const Pin &pin) {
+    if (&pin.owner != inside_.front()) {
+        refuse(Refusal::Kind::inner_bound, pin,
+               "a pin states a bound and is not the outermost operation's");
+    } else if (inside_.size() > 1) {
+        refuse(Refusal::Kind::through_wall, pin, through_a_wall);
+    } else if (pin.side == Side::sink) {
+        refuse(Refusal::Kind::wrong_way, pin, starts_at_a_sink);
+    } else if (pin.source != nullptr) {
+        refuse(Refusal::Kind::wrong_way, pin, ends_at_a_source);
+    } else if (!is_done(pin)) {
+        steps_.push_back(Step{Step::Kind::parameter, &pin});
+        done_.push_back(&pin);
+    }
+}
+
+// A pin that passes through is the pin that feeds it, and no step of its own.
+// Read at its operation's sink side the walk goes in through the wall, and
+// read at the source side it comes out again.
+void Walk::pass(const Pin &pin) {
+    if (std::find(on_the_way_.begin(), on_the_way_.end(), &pin)
+        != on_the_way_.end()) {
+        refuse(Refusal::Kind::self_dependent, pin,
+               "a value that depends on itself with no state between");
+        return;
+    }
+    const Operation *wall = &pin.owner;
+    const bool innermost  = inside_.back() == wall;
+    const bool within =
+            std::find(inside_.begin(), inside_.end(), wall) != inside_.end();
+
+    if (pin.side == Side::sink) {
+        if (innermost) {
+            // an operation's own sink takes a value, seen from its inside
+            refuse(Refusal::Kind::wrong_way, pin, starts_at_a_sink);
+            return;
+        }
+        if (within) {
+            refuse(Refusal::Kind::through_wall, pin, through_a_wall);
+            return;
+        }
+        if (!sits_here(pin)) {
+            return;
+        }
+        on_the_way_.push_back(&pin);
+        inside_.push_back(wall);
+        visit_pin(pin);
+        inside_.pop_back();
+        on_the_way_.pop_back();
+        return;
+    }
+
+    if (within && !innermost) {
+        refuse(Refusal::Kind::through_wall, pin, through_a_wall);
+        return;
+    }
+    if (!within) {
+        // seen from outside, what an operation is given is a sink
+        refuse(Refusal::Kind::wrong_way, pin, starts_at_a_sink);
+        return;
+    }
+    if (inside_.size() == 1) {
+        refuse(Refusal::Kind::no_bound, pin, states_no_bound);
+        return;
+    }
+    on_the_way_.push_back(&pin);
+    inside_.pop_back();
+    visit_pin(pin);
+    inside_.push_back(wall);
+    on_the_way_.pop_back();
+}
+
+// An operation sits in one inside. Met from another, a wire has reached it
+// through a wall where there is no pin.
+bool Walk::sits_here(const Pin &pin) {
+    for (const Met &met : met_) {
+        if (met.operation != &pin.owner) {
+            continue;
+        }
+        if (met.inside != inside_.back()) {
+            refuse(Refusal::Kind::through_wall, pin, through_a_wall);
+            return false;
+        }
+        return true;
+    }
+    met_.push_back(Met{&pin.owner, inside_.back()});
+    return true;
+}
+
+// A computation, a delay and a constant are seen from outside only: the result
+// is a source to read, and an operand is a sink, which no wire starts at.
+void Walk::read_result(const Pin &pin) {
+    if (pin.side == Side::source) {
+        refuse(Refusal::Kind::wrong_way, pin, starts_at_a_sink);
+        return;
+    }
+    if (pin.source != nullptr) {
+        refuse(Refusal::Kind::wrong_way, pin, ends_at_a_source);
+        return;
+    }
+    if (!sits_here(pin) || is_done(pin)) {
         return; // computed once
     }
     if (std::find(on_the_way_.begin(), on_the_way_.end(), &pin)
@@ -337,29 +503,16 @@ void Walk::visit(const Pin &pin) {
     }
 
     if (const auto *delay = owner_as<Delay>(pin)) {
-        if (&pin == &delay->result) {
-            steps_.push_back(Step{Step::Kind::state_read, &pin});
-            done_.push_back(&pin);
-            visit_pin(delay->operand);
-            steps_.push_back(Step{Step::Kind::state_write, &pin});
-        } else {
-            done_.push_back(&pin);
-        }
+        // reading a state is reading a register. What the delay is given is
+        // an assignment further down, and is walked when the sinks have been
+        steps_.push_back(Step{Step::Kind::state_read, &pin});
+        done_.push_back(&pin);
+        pending_.push_back(Pending{delay, inside_});
         return;
     }
-
-    if (pin.stated || owner_as<Constant>(pin) != nullptr) {
+    if (owner_as<Constant>(pin) != nullptr) {
         steps_.push_back(Step{Step::Kind::parameter, &pin});
         done_.push_back(&pin);
-        return;
-    }
-
-    if (passes_through(pin)) {
-        // a pin that passes through is the pin that feeds it, and is no step
-        // of its own
-        on_the_way_.push_back(&pin);
-        visit_pin(pin);
-        on_the_way_.pop_back();
         return;
     }
 
@@ -372,7 +525,7 @@ void Walk::visit(const Pin &pin) {
         visit_pin(operand);
     }
     on_the_way_.pop_back();
-    steps_.push_back(Step{Step::Kind::operation, &computation.result});
+    steps_.push_back(Step{Step::Kind::operation, &pin});
     done_.push_back(&pin);
 }
 
@@ -494,23 +647,23 @@ void Inference::of(const Operation &operation) {
         }
     }
     walk(roots);
-
-    // nothing in the diagram stands outside the outermost wall, so each of
-    // its pins is a parameter, and states its bound
-    for (const std::vector<Pin *> *side :
-         {&operation.sources(), &operation.sinks()}) {
-        for (const Pin *pin : *side) {
-            if (!pin->stated) {
-                note("a pin of the outermost operation states no bound");
-            }
-        }
-    }
+    Walk backward;
+    backward.of(operation);
+    note_refusals(backward);
 }
 
 void Inference::from(const Pin &pin) {
     walk({&pin});
-    if (!pin.stated) {
-        note("a pin of the outermost operation states no bound");
+    Walk backward;
+    backward.from(pin);
+    note_refusals(backward);
+}
+
+// What the backward walk refuses is the diagram's refusal, whichever walk is
+// asked.
+void Inference::note_refusals(const Walk &backward) {
+    for (const Refusal &refusal : backward.refusals()) {
+        note(refusal.what);
     }
 }
 
