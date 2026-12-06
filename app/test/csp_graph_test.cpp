@@ -9,6 +9,7 @@
 // taken as unknown, and gets 1.3.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <deque>
@@ -100,13 +101,16 @@ Inference walk(const Pin &sink) {
 
 // ---- the example: an envelope --------------------------------------------
 
-// What the firmware provides: the targets and the rates of one voice's
-// envelope.
-struct EnvelopeKnobs {
-    explicit EnvelopeKnobs(Operation &diagram, int count = 1)
-        : // the key: down is 1 and up is 0, a set of two
-          gate{diagram, {DataType::natural, natural_max(1), count}},
-          // a target is a level the envelope heads for, so the three share
+// An envelope's segments side by side, a wide pin: the level each stage heads
+// for and the rate it goes there at. Passing through a wall its pins state
+// nothing; as parameters they state their bounds and how many there are.
+struct Segments {
+    explicit Segments(Operation &owner)
+        : target_attack{owner}, target_decay{owner}, target_release{owner},
+          rate_attack{owner}, rate_decay{owner}, rate_release{owner} {}
+
+    Segments(Operation &diagram, int count)
+        : // a target is a level the envelope heads for, so the three share
           // one range, that of the level
           target_attack{diagram, target(count)},
           target_decay{diagram, target(count)},
@@ -124,13 +128,37 @@ struct EnvelopeKnobs {
         return {DataType::real, real_bound(1.0f, rate_step, false), count};
     }
 
-    Source gate;
     Source target_attack;
     Source target_decay;
     Source target_release;
     Source rate_attack;
     Source rate_decay;
     Source rate_release;
+};
+
+// The pins of the wide pin, for what is said of each in turn.
+constexpr std::array<Source Segments::*, 6> segment_pins{
+        &Segments::target_attack,  &Segments::target_decay,
+        &Segments::target_release, &Segments::rate_attack,
+        &Segments::rate_decay,     &Segments::rate_release};
+
+// A wide pin wired to a wide pin, pin for pin.
+void connect(Segments &fed, const Segments &from) {
+    for (const auto pin : segment_pins) {
+        fed.*pin = from.*pin;
+    }
+}
+
+// What the firmware provides to one voice's envelope: the key, and the
+// segments.
+struct EnvelopeKnobs {
+    explicit EnvelopeKnobs(Operation &diagram, int count = 1)
+        : // the key: down is 1 and up is 0, a set of two
+          gate{diagram, {DataType::natural, natural_max(1), count}},
+          segments{diagram, count} {}
+
+    Source gate;
+    Segments segments;
 };
 
 // What the diagram provides to the partials: the gain, in the platform's word.
@@ -169,12 +197,7 @@ struct WideSink {
 // nothing of what is wired to it, or of how many of it there are.
 struct EnvelopeCard : Operation {
     Source gate{*this};
-    Source target_attack{*this};
-    Source target_decay{*this};
-    Source target_release{*this};
-    Source rate_attack{*this};
-    Source rate_decay{*this};
-    Source rate_release{*this};
+    Segments segments{*this};
     Sink output{*this};
 
     // The stages, by name: the constant that stands for one and the entry the
@@ -206,14 +229,14 @@ struct EnvelopeCard : Operation {
 
     EnvelopeCard() {
         target.pin_index      = stage.result;
-        target.value(attack)  = target_attack;
-        target.value(decay)   = target_decay;
-        target.value(release) = target_release;
+        target.value(attack)  = segments.target_attack;
+        target.value(decay)   = segments.target_decay;
+        target.value(release) = segments.target_release;
 
         rate.pin_index      = stage.result;
-        rate.value(attack)  = rate_attack;
-        rate.value(decay)   = rate_decay;
-        rate.value(release) = rate_release;
+        rate.value(attack)  = segments.rate_attack;
+        rate.value(decay)   = segments.rate_decay;
+        rate.value(release) = segments.rate_release;
 
         level     = raised;
         last_gate = gate;
@@ -240,13 +263,8 @@ struct EnvelopeCard : Operation {
 
 // An envelope given its knobs, pin for pin.
 void connect(EnvelopeCard &card, EnvelopeKnobs &knobs) {
-    card.gate           = knobs.gate;
-    card.target_attack  = knobs.target_attack;
-    card.target_decay   = knobs.target_decay;
-    card.target_release = knobs.target_release;
-    card.rate_attack    = knobs.rate_attack;
-    card.rate_decay     = knobs.rate_decay;
-    card.rate_release   = knobs.rate_release;
+    card.gate = knobs.gate;
+    connect(card.segments, knobs.segments);
 }
 
 // The envelope as a diagram of its own: the knobs, one card and the sink.
@@ -260,12 +278,12 @@ struct Envelope : Operation {
         sink.gain = card.output;
 
         label(knobs.gate, "gate");
-        label(knobs.target_attack, "target_attack");
-        label(knobs.target_decay, "target_decay");
-        label(knobs.target_release, "target_release");
-        label(knobs.rate_attack, "rate_attack");
-        label(knobs.rate_decay, "rate_decay");
-        label(knobs.rate_release, "rate_release");
+        label(knobs.segments.target_attack, "target_attack");
+        label(knobs.segments.target_decay, "target_decay");
+        label(knobs.segments.target_release, "target_release");
+        label(knobs.segments.rate_attack, "rate_attack");
+        label(knobs.segments.rate_decay, "rate_decay");
+        label(knobs.segments.rate_release, "rate_release");
         label(card.level.result, "level");
         label(card.stage.result, "stage");
         label(card.last_gate.result, "last_gate");
@@ -661,12 +679,12 @@ void show_the_listing() {
     std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
                 "bits");
     show("gate, the key", inference, envelope.knobs.gate);
-    show("target attack", inference, envelope.knobs.target_attack);
-    show("target decay", inference, envelope.knobs.target_decay);
-    show("target release", inference, envelope.knobs.target_release);
-    show("rate attack", inference, envelope.knobs.rate_attack);
-    show("rate decay", inference, envelope.knobs.rate_decay);
-    show("rate release", inference, envelope.knobs.rate_release);
+    show("target attack", inference, envelope.knobs.segments.target_attack);
+    show("target decay", inference, envelope.knobs.segments.target_decay);
+    show("target release", inference, envelope.knobs.segments.target_release);
+    show("rate attack", inference, envelope.knobs.segments.rate_attack);
+    show("rate decay", inference, envelope.knobs.segments.rate_decay);
+    show("rate release", inference, envelope.knobs.segments.rate_release);
     show("the target the stage picks", inference, envelope.card.target.result);
     show("the rate the stage picks", inference, envelope.card.rate.result);
     show("the distance to the target", inference, envelope.card.distance);
@@ -1316,8 +1334,8 @@ void test_an_envelope_is_a_card() {
 
     check(is(inference.bound(envelope.card.output), 2.0f, level_step, false),
           "an operation's sink has the bound of what feeds it inside");
-    check(is(inference.bound(envelope.card.rate_attack), 1.0f, rate_step,
-             false),
+    check(is(inference.bound(envelope.card.segments.rate_attack), 1.0f,
+             rate_step, false),
           "and its source the bound of what it is given");
     check(inference.type(envelope.card.gate) == DataType::natural,
           "a card's pin has the data type of what it is wired to");
@@ -2431,6 +2449,311 @@ void test_a_delay_is_read_and_written_by_its_name() {
           "nothing refuses");
 }
 
+// ---- a voice, as the sound engine computes one ------------------------------
+
+// One value of the channel a voice plays on: a multiplexer with one wire, to
+// the pin that every channel has.
+struct OfMyChannel : Multiplexer {
+    OfMyChannel(const Pin &channel, const Pin &of_every_channel)
+        : Multiplexer(1) {
+        operation_index = channel;
+        value(0)        = of_every_channel;
+    }
+};
+
+// A channel's segments given to an envelope: each pin of the wide pin is
+// selected for itself, from the channel the voice plays on.
+struct SegmentsOfMyChannel {
+    SegmentsOfMyChannel(Segments &fed, const Pin &channel,
+                        const Segments &of_every_channel) {
+        for (const auto pin : segment_pins) {
+            selected.emplace_back(channel, of_every_channel.*pin);
+            fed.*pin = selected.back().result;
+        }
+    }
+
+    std::deque<OfMyChannel> selected;
+};
+
+// One voice, as the sound engine wires it (wire_voice in sound_engine.cpp). It
+// is written as one of itself: it plays on one channel, which it picks among
+// them all, and it knows nothing of the voices beside it.
+//
+// It says what the engine's voice computes and leaves out the machine's way of
+// doing it, in three places. The key is a gate the envelopes read, where the
+// engine's firmware writes each stage from outside. The mod envelope's depth
+// onto the cutoff is the depth, where the engine holds a quarter of it and
+// shifts the product back. And no sum saturates on the way: the pitch and the
+// cutoff take the edge where they arrive, at their sinks.
+struct Voice : Operation {
+    // the voice's own
+    Source channel{*this};      // the channel it plays on
+    Source gate{*this};         // its key
+    Source note{*this};         // in octaves from middle C
+    Source amp_velocity{*this}; // each envelope's amount for the note struck
+    Source mod_velocity{*this};
+
+    // of every channel, for the voice to pick its own channel's from
+    Segments amp_segments{*this};
+    Segments mod_segments{*this};
+    Source channel_pitch{*this};  // the bend and the pitch LFOs
+    Source channel_cutoff{*this}; // the cutoff, its LFOs and the bend's share
+    Source mod_cut_amount{*this}; // the mod envelope's depth onto the cutoff
+    Source mod_pit_amount{*this}; // and onto the pitch
+    Source key_track{*this};      // how far the cutoff follows the note
+
+    // what it gives its partials
+    Sink pitch{*this};
+    Sink cutoff{*this};
+    Sink gain{*this};
+
+    EnvelopeCard amp;
+    EnvelopeCard mod;
+
+    SegmentsOfMyChannel my_amp_segments{amp.segments, channel, amp_segments};
+    SegmentsOfMyChannel my_mod_segments{mod.segments, channel, mod_segments};
+    OfMyChannel my_pitch{channel, channel_pitch};
+    OfMyChannel my_cutoff{channel, channel_cutoff};
+    OfMyChannel my_mod_cut_amount{channel, mod_cut_amount};
+    OfMyChannel my_mod_pit_amount{channel, mod_pit_amount};
+    OfMyChannel my_key_track{channel, key_track};
+
+    // the mod envelope at the amount of the note struck: what moves the pitch
+    // and the cutoff
+    Value modulation = mod.output * mod_velocity;
+
+    Voice() {
+        amp.gate = gate;
+        mod.gate = gate;
+
+        gain   = amp.output * amp_velocity;
+        pitch  = note + my_pitch.result + modulation * my_mod_pit_amount.result;
+        cutoff = modulation * my_mod_cut_amount.result
+                 + note * my_key_track.result + my_cutoff.result;
+    }
+};
+
+// Sixteen channels and thirty-two voices, on the bounds the sound engine's
+// units give its parameters (sound_engine.cpp). A word is Q4.14: 8 at 2^-14.
+struct Instrument : Operation {
+    static Stated word(int count) {
+        return {DataType::real, real_bound(8.0f, step, true), count};
+    }
+
+    // what every channel provides
+    Segments amp_segments{*this, channel_count};
+    Segments mod_segments{*this, channel_count};
+    Source channel_pitch{*this, word(channel_count)};  // octaves
+    Source channel_cutoff{*this, word(channel_count)}; // from middle C
+    // the mod envelope's depth onto the cutoff reaches 32 octaves; the engine
+    // writes a quarter of it into a word, so its step is four of a word's
+    Source mod_cut_amount{*this,
+                          {DataType::real, real_bound(32.0f, 4.0f * step, true),
+                           channel_count}};
+    Source mod_pit_amount{*this, word(channel_count)}; // octaves
+    // key tracking runs from 0 to 200 percent, and 2.0 is one of its values
+    Source key_track{
+            *this,
+            {DataType::real, real_bound(4.0f, step, false), channel_count}};
+
+    // what every voice is given
+    Source channel{
+            *this,
+            {DataType::natural, natural_max(channel_count - 1), voice_count}};
+    Source gate{*this, {DataType::natural, natural_max(1), voice_count}};
+    Source note{*this, word(voice_count)}; // octaves from middle C
+    // the amp envelope's amount is an amplitude, and 1.0 is one of its values
+    Source amp_velocity{
+            *this,
+            {DataType::real, real_bound(2.0f, step, false), voice_count}};
+    // the mod envelope's amount runs from -0.125 to 2.0
+    Source mod_velocity{
+            *this, {DataType::real, real_bound(4.0f, step, true), voice_count}};
+
+    // what every voice gives its partials, each a word. The pitch and the
+    // cutoff take the edge, as the engine's sums do.
+    Sink pitch;
+    Sink cutoff;
+    Sink gain{*this, word(voice_count)};
+
+    Voice voice;
+
+    explicit Instrument(Overflow at_the_sinks = Overflow::saturate)
+        : pitch{*this, word(voice_count), at_the_sinks},
+          cutoff{*this, word(voice_count), at_the_sinks} {
+        voice.channel      = channel;
+        voice.gate         = gate;
+        voice.note         = note;
+        voice.amp_velocity = amp_velocity;
+        voice.mod_velocity = mod_velocity;
+        connect(voice.amp_segments, amp_segments);
+        connect(voice.mod_segments, mod_segments);
+        voice.channel_pitch  = channel_pitch;
+        voice.channel_cutoff = channel_cutoff;
+        voice.mod_cut_amount = mod_cut_amount;
+        voice.mod_pit_amount = mod_pit_amount;
+        voice.key_track      = key_track;
+        pitch                = voice.pitch;
+        cutoff               = voice.cutoff;
+        gain                 = voice.gain;
+
+        label(channel, "channel");
+        label(gate, "gate");
+        label(note, "note");
+        label(amp_velocity, "amp_velocity");
+        label(mod_velocity, "mod_velocity");
+        name_segments(amp_segments, "amp");
+        name_segments(mod_segments, "mod");
+        label(channel_pitch, "channel_pitch");
+        label(channel_cutoff, "channel_cutoff");
+        label(mod_cut_amount, "mod_cut_amount");
+        label(mod_pit_amount, "mod_pit_amount");
+        label(key_track, "key_track");
+        name_envelope(voice.amp, "amp");
+        name_envelope(voice.mod, "mod");
+        label(voice.modulation, "modulation");
+        label(pitch, "pitch");
+        label(cutoff, "cutoff");
+        label(gain, "gain");
+    }
+
+    void name_segments(const Segments &segments, const std::string &envelope) {
+        label(segments.target_attack, envelope + "_target_attack");
+        label(segments.target_decay, envelope + "_target_decay");
+        label(segments.target_release, envelope + "_target_release");
+        label(segments.rate_attack, envelope + "_rate_attack");
+        label(segments.rate_decay, envelope + "_rate_decay");
+        label(segments.rate_release, envelope + "_rate_release");
+    }
+
+    void name_envelope(const EnvelopeCard &envelope, const std::string &name) {
+        label(envelope.level.result, name + "_level");
+        label(envelope.stage.result, name + "_stage");
+        label(envelope.last_gate.result, name + "_last_gate");
+        label(envelope.target.result, name + "_target");
+        label(envelope.rate.result, name + "_rate");
+        label(envelope.reached, name + "_full");
+        label(envelope.pressed, name + "_pressed");
+    }
+};
+
+void show_the_voice() {
+    Instrument instrument;
+    const Voice &voice = instrument.voice;
+    Inference inference;
+    inference.of(instrument);
+
+    std::printf("\na voice as the sound engine computes one, thirty-two on "
+                "sixteen channels:\n\n");
+    std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
+                "bits");
+    show("the note", inference, instrument.note);
+    show("the channel it plays on", inference, instrument.channel);
+    show("the amp velocity amount", inference, instrument.amp_velocity);
+    show("the mod velocity amount", inference, instrument.mod_velocity);
+    show("its channel's pitch", inference, voice.my_pitch.result);
+    show("its channel's cutoff", inference, voice.my_cutoff.result);
+    show("its channel's cut amount", inference, voice.my_mod_cut_amount.result);
+    show("its channel's pitch amount", inference,
+         voice.my_mod_pit_amount.result);
+    show("its channel's key track", inference, voice.my_key_track.result);
+    show("the amp target, by stage", inference, voice.amp.target.result);
+    show("the amp rate, by stage", inference, voice.amp.rate.result);
+    show("the amp level, a state", inference, voice.amp.level.result);
+    show("the amp stage, a state", inference, voice.amp.stage.result);
+    show("the mod level, a state", inference, voice.mod.level.result);
+    show("the modulation", inference, voice.modulation);
+    show("the pitch before its sink", inference, *instrument.pitch.source);
+    show("the cutoff before its sink", inference, *instrument.cutoff.source);
+    show("the gain before its sink", inference, *instrument.gain.source);
+    show("the pitch, a parameter", inference, instrument.pitch);
+    show("the cutoff, a parameter", inference, instrument.cutoff);
+    show("the gain, a parameter", inference, instrument.gain);
+    std::printf("\n%-26s %10d\n", "of the amp level there are",
+                inference.count(voice.amp.level.result));
+    std::printf("%-26s %10d\n", "of a channel's cutoff",
+                inference.count(instrument.channel_cutoff));
+    std::printf("%-26s %10d\n", "of the cutoff a voice gives",
+                inference.count(voice.cutoff));
+    for (const std::string &note : inference.notes()) {
+        std::printf("NOTE %s\n", note.c_str());
+    }
+    std::printf("\nthe same as a program:\n\n%s\n",
+                instrument.program().c_str());
+}
+
+void test_the_voice() {
+    Instrument instrument;
+    const Voice &voice = instrument.voice;
+    Inference inference;
+    inference.of(instrument);
+
+    check(inference.notes().empty(),
+          "the engine's voice is a diagram, and nothing in it is refused");
+    check(inference.count(voice.amp.level.result) == voice_count
+                  && inference.count(voice.mod.stage.result) == voice_count
+                  && inference.count(voice.cutoff) == voice_count,
+          "there are as many of a voice's states and sinks as voices");
+    check(inference.count(instrument.channel_cutoff) == channel_count
+                  && inference.count(voice.my_cutoff.result) == voice_count,
+          "a channel's cutoff is one of sixteen, and the one a voice picks is "
+          "its own");
+    check(is(inference.bound(voice.amp.level.result), 2.0f, level_step, false)
+                  && is(inference.bound(voice.mod.level.result), 2.0f,
+                        level_step, false),
+          "each envelope's level has the bound it has alone, its segments "
+          "picked from a channel or not");
+    check(is(inference.bound(voice.modulation), 8.0f, step, true),
+          "the mod level of 2 at an amount of 4 either way is a modulation of "
+          "8, signed");
+    check(is(inference.bound(*instrument.pitch.source), 80.0f, step, true),
+          "the pitch is the note's 8 and the channel's 8 and 8 by 8 of "
+          "modulation: 80");
+    check(is(inference.bound(*instrument.cutoff.source), 296.0f, step, true),
+          "the cutoff is 8 by 32 of modulation, 8 by 4 of key tracking and "
+          "the channel's 8: 296");
+    check(is(inference.bound(*instrument.gain.source), 4.0f, step, false),
+          "the gain is the level's 2 at an amount of 2, and fits its word");
+
+    Walk walk;
+    walk.of(instrument);
+    int written = 0;
+    for (const Step &taken : walk.steps()) {
+        written += taken.kind == Step::Kind::state_write ? 1 : 0;
+    }
+    check(walk.refusals().empty() && written == 6,
+          "the walk refuses nothing, and writes the six states of the two "
+          "envelopes");
+
+    const std::string program = instrument.program();
+    check(has(program, "gain := amp_level * amp_velocity;"),
+          "the gain is the amp envelope at the note's amount");
+    check(has(program,
+              "pitch := saturate (note + channel_pitch (channel) + modulation "
+              "* mod_pit_amount (channel));"),
+          "the pitch is the note, its channel's pitch and the modulation");
+    check(has(program,
+              "cutoff := saturate (modulation * mod_cut_amount (channel) + "
+              "note * key_track (channel) + channel_cutoff (channel));"),
+          "the cutoff is the modulation, the tracking of the note and its "
+          "channel's cutoff, with no shift");
+    check(has(program,
+              "amp_target := (case amp_stage is when 0 => amp_target_attack "
+              "(channel), when 1 => amp_target_decay (channel), when 2 => "
+              "amp_target_release (channel));"),
+          "a segment picked by channel outside the envelope and by stage "
+          "inside it reads as one table");
+
+    Instrument refusing{Overflow::refuse};
+    Inference refused;
+    refused.of(refusing);
+    check(says(refused, "{magnitude 80.0000, step 2^-14, signed} against "
+                        "{magnitude 8.0000, step 2^-14, signed}")
+                  && says(refused, "{magnitude 296.0000, step 2^-14, signed}"),
+          "a voice whose sinks say nothing of overflow is refused: the pitch "
+          "and the cutoff reach past a word");
+}
+
 int main() {
     show_the_listing();
     show_the_lfo();
@@ -2438,6 +2761,8 @@ int main() {
     show_the_selection();
     show_the_cards();
     show_the_selected_cards();
+    show_the_voice();
+    test_the_voice();
     test_an_expression_builds_operations();
     test_a_delay_is_read_and_written_by_its_name();
     test_a_wire_runs_from_a_source_to_a_sink();
