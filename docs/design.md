@@ -288,12 +288,22 @@ Authoritative detail: [memory_map.md](memory_map.md). Key stances:
 
 ## Modulation
 
+**Each part computes at its own time.** The firmware computes what changes
+with a MIDI message: a key, a knob, a bend, a preset. The CSP computes what
+moves between messages, once a pass: the envelopes, the LFOs, and every sum
+and product that has one of them as a term. The partials compute what moves
+every sample. So a value made only of what the firmware sets is the
+firmware's to compute, at the message that changes it, and it reaches the
+CSP as one word. Two products in the control program are of that kind and
+are computed every pass all the same: key tracking times the note, in each
+voice, and key tracking times the bend, in each channel (#711).
+
 **Codified as [csp2_isa.md](csp2_isa.md)** (the instruction set) and
 [csp2_architecture.md](csp2_architecture.md) (the machine). In brief:
 partials are dumb sinks — a waveform, a filter type and ten pointers into the
-sink area. Every dynamic value is computed by the CSP, a processor with 2048
-registers running its program once per pass (3072 cycles, 24 kHz): the
-envelopes (RC, one step a pass), the LFOs (four shapes), and each voice's
+sink area. What moves at modulation time is computed by the CSP, a processor
+with 2048 registers running its program once per pass (3072 cycles, 24 kHz):
+the envelopes (RC, one step a pass), the LFOs (four shapes), and each voice's
 pitch (note + bend + pitch LFOs + tune), cutoff (envelope + key tracking +
 cutoff knob) and gain (envelope × velocity × volume). A partial's effective
 pitch is its voice's word plus its channel's (detune), its cutoff likewise,
