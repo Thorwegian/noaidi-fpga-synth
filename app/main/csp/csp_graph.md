@@ -49,6 +49,12 @@ wall, pins in the wall, and an inside.
 - **A wire joins a source to a sink on one side of every wall**, and a pin does
   the same through a wall. Neither changes the value. The value and its bound
   live at the source, and a sink holds nothing but what feeds it.
+- **A wire lies in one inside, and runs from a source to a sink as seen from
+  there.** It starts at a source-side pin of the operation whose inside it lies
+  in, or at a sink-side pin of an operation held there. It ends at a sink-side
+  pin of the first, or at a source-side pin of one held there. A wire that
+  starts at a sink or ends at a source is refused, and so is one that joins two
+  insides where no pin passes it through the wall.
 
 ## Locations
 
@@ -78,7 +84,8 @@ swapped, the pass in which it comes up.
 diagram.** It is not a check the compiler makes, it is what a parameter is: the
 value enters or leaves the diagram here, and how much of it there is, is the one
 thing the diagram cannot work out for itself. A pin of the outermost operation
-that states none is refused.
+that states none is refused. So is a pin that states one anywhere else: inside
+the diagram a bound is inferred, never stated.
 
 A parameter of a real states three things:
 
@@ -197,7 +204,16 @@ listing its order, since a value is computed after everything it depends on.
 
 A delay is cut in two by the walk, as a register cuts a loop: what it gives
 exists when the walk starts, so reading it is reading a register, and what it is
-given becomes an assignment further down the list.
+given becomes an assignment further down the list. The walk therefore does not
+follow what a delay is given from where it reads the delay: it comes back to it
+when everything the sinks read has been walked, so a sink may read the very
+value that is written into the state.
+
+**The walk knows whose inside it stands in.** It goes in through a wall at a pin
+of the sink side and comes out at a pin of the source side of the same
+operation, so the walls are found without any operation recording where it
+sits. A wire that runs the wrong way, or through a wall where there is no pin,
+is met as a pin that does not belong to the inside the walk stands in.
 
 The walk also finds what a sink does not depend on, which is dead and gets no
 row.
@@ -273,9 +289,10 @@ as either. An assignment puts what receives first, as programmers read code.
   through its wall unchanged, so the program is flat.
 
 Where the backward walk refuses the diagram there is no program: a pin left
-without a source, or a value that depends on itself with no state in between,
-leaves no expression to write. The operation then gives what refuses the diagram
-in the program's place, each refusal as a comment line.
+without a source, a value that depends on itself with no state in between, or a
+wire that runs the wrong way leaves no expression to write. The operation then
+gives what refuses the diagram in the program's place, each refusal as a comment
+line.
 
 ## The computations
 
@@ -609,7 +626,11 @@ it is the step of the smallest change, which is the step of what the change read
 - a value that depends on itself with no state in between,
 - a pin left without a source, other than a multiplexer's index that has nothing
   to select,
-- a pin of the outermost operation that states no bound,
+- a wire that starts at a sink or ends at a source, as seen from the inside it
+  lies in,
+- a wire that passes through a wall where there is no pin,
+- a pin of the outermost operation that states no bound, and a pin of any other
+  operation that states one,
 - a stated bound that admits one value and no more,
 - a multiplexer whose values disagree in max, or mix reals and naturals,
 - a multiplexer's index whose set is not what it selects among, or one left out
