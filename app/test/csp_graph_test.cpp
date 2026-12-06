@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <deque>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <vector>
@@ -62,21 +64,37 @@ bool is(const std::optional<Bound> &bound, float magnitude, float increment,
            && bound->can_be_negative() == is_signed;
 }
 
-// A graph of the nodes a test builds, so the small diagrams stay short; the two
-// worked examples are subclasses, which is the real shape.
-struct Graph : CspGraph {
-    explicit Graph(std::initializer_list<Node *> nodes) {
-        for (Node *node : nodes) {
-            add(*node);
+// The diagram a test builds its operations in: the outermost operation, whose
+// pins are the parameters the test declares on it. The worked examples are
+// subclasses of the base type, which is the real shape.
+struct Diagram : Operation {};
+
+// Parameters a test numbers where it has no names for them: sources of its
+// diagram, each stating its bound.
+struct Knobs {
+    Knobs(Operation &diagram, std::initializer_list<Stated> stated) {
+        for (const Stated &one : stated) {
+            pins.emplace_back(diagram, Side::source, one);
         }
     }
+
+    Pin &operator[](std::size_t at) {
+        return pins[at];
+    }
+
+    std::deque<Pin> pins;
 };
 
-// The walk of a graph holding these nodes, started from its sinks.
-Inference walk(std::initializer_list<Node *> nodes) {
-    Graph graph{nodes};
+// The walk of a diagram, from every sink of it that is fed, or from one sink.
+Inference walk(const Operation &diagram) {
     Inference inference;
-    inference.of(graph);
+    inference.of(diagram);
+    return inference;
+}
+
+Inference walk(const Pin &sink) {
+    Inference inference;
+    inference.from(sink);
     return inference;
 }
 
@@ -84,95 +102,86 @@ Inference walk(std::initializer_list<Node *> nodes) {
 
 // What the firmware provides: the targets and the rates of one voice's
 // envelope.
-struct EnvelopeKnobs : Parameter {
-    enum Pin {
-        gate,
-        target_attack,
-        target_decay,
-        target_release,
-        rate_attack,
-        rate_decay,
-        rate_release,
-        count
-    };
+struct EnvelopeKnobs {
+    explicit EnvelopeKnobs(Operation &diagram, int count = 1)
+        : // the key: down is 1 and up is 0, a set of two
+          gate{diagram, {DataType::natural, natural_max(1), count}},
+          // a target is a level the envelope heads for, so the three share
+          // one range, that of the level
+          target_attack{diagram, target(count)},
+          target_decay{diagram, target(count)},
+          target_release{diagram, target(count)},
+          // a rate is the share of the distance a pass covers, and its step
+          // is what makes a ten second attack reachable
+          rate_attack{diagram, rate(count)}, rate_decay{diagram, rate(count)},
+          rate_release{diagram, rate(count)} {}
 
-    EnvelopeKnobs()
-        : Parameter({
-                  // the key: down is 1 and up is 0, a set of two
-                  {DataType::natural, natural_max(1)},
-                  // a target is a level the envelope heads for, so the three
-                  // share one range, that of the level
-                  {DataType::real, real_bound(2.0f, target_step, false)},
-                  {DataType::real, real_bound(2.0f, target_step, false)},
-                  {DataType::real, real_bound(2.0f, target_step, false)},
-                  // a rate is the share of the distance a pass covers, and its
-                  // step is what makes a ten second attack reachable
-                  {DataType::real, real_bound(1.0f, rate_step, false)},
-                  {DataType::real, real_bound(1.0f, rate_step, false)},
-                  {DataType::real, real_bound(1.0f, rate_step, false)},
-          }) {}
+    static Stated target(int count) {
+        return {DataType::real, real_bound(2.0f, target_step, false), count};
+    }
+
+    static Stated rate(int count) {
+        return {DataType::real, real_bound(1.0f, rate_step, false), count};
+    }
+
+    Source gate;
+    Source target_attack;
+    Source target_decay;
+    Source target_release;
+    Source rate_attack;
+    Source rate_decay;
+    Source rate_release;
 };
 
-// What the graph provides to the partials: the gain, in the platform's word.
-struct GainSink : Parameter {
-    enum Pin { gain, count };
+// What the diagram provides to the partials: the gain, in the platform's word.
+struct GainSink {
+    // a magnitude of 8 at a step of 2^-14, which is Q4.14: the word's values
+    // are less than 8
+    explicit GainSink(Operation &diagram, int count = 1)
+        : gain{diagram, {DataType::real, real_bound(8.0f, step, true), count}} {
+    }
 
-    GainSink()
-        : Parameter({
-                  // a magnitude of 8 at a step of 2^-14, which is Q4.14: the
-                  // word's values are less than 8
-                  {DataType::real, real_bound(8.0f, step, true)},
-          }) {}
+    Sink gain;
 };
 
 // A sink that carries a count, where a natural's bound is its max.
-struct CountSink : Parameter {
-    enum Pin { number, count };
+struct CountSink {
+    CountSink(Operation &diagram, int top)
+        : number{diagram, {DataType::natural, natural_max(top)}} {}
 
-    explicit CountSink(int top)
-        : Parameter({{DataType::natural, natural_max(top)}}) {}
+    Sink number;
 };
 
 // A sink with two values: one in the platform's word, one finer.
-struct WideSink : Parameter {
-    enum Pin { coarse, fine, count };
+struct WideSink {
+    explicit WideSink(Operation &diagram)
+        : coarse{diagram, {DataType::real, real_bound(8.0f, step, true)}},
+          fine{diagram, {DataType::real, real_bound(8.0f, fine_step, true)}} {}
 
-    WideSink()
-        : Parameter({
-                  {DataType::real, real_bound(8.0f, step, true)},
-                  {DataType::real, real_bound(8.0f, fine_step, true)},
-          }) {}
+    Sink coarse;
+    Sink fine;
 };
 
-// The pin of a multiplexer that holds one entry of its table.
-int entry(int index) {
-    return Multiplexer::value + index;
-}
-
-// An envelope, which is a card: a type of node that holds its states and its
-// computations as members. Its sink pins are what it is given and its source
-// pin is the level. It knows nothing of what is wired to it, or of how many of
-// it there are.
-struct EnvelopeCard : Node {
-    enum Pin {
-        gate,
-        target_attack,
-        target_decay,
-        target_release,
-        rate_attack,
-        rate_decay,
-        rate_release,
-        output,
-        count
-    };
+// An envelope: an operation that holds its delays and its computations as
+// members. Its sources are what it is given and its sink is the level. It knows
+// nothing of what is wired to it, or of how many of it there are.
+struct EnvelopeCard : Operation {
+    Source gate{*this};
+    Source target_attack{*this};
+    Source target_decay{*this};
+    Source target_release{*this};
+    Source rate_attack{*this};
+    Source rate_decay{*this};
+    Source rate_release{*this};
+    Sink output{*this};
 
     // The stages, by name: the constant that stands for one and the entry the
     // tables of targets and rates hold for it are both written with it.
     enum Stage { attack, decay, release };
 
-    State level;     // a state, and nothing states its bound
-    State stage;     // a state of its own: the diagram drives the machine
-    State last_gate; // the gate a pass ago, to tell a key going down
+    Delay level;     // a state, and nothing states its bound
+    Delay stage;     // a state of its own: the diagram drives the machine
+    Delay last_gate; // the gate a pass ago, to tell a key going down
 
     Constant one{1.0f};        // recognised: a comparator's scale
     Constant minus_one{-1.0f}; // recognised: a negation
@@ -192,136 +201,124 @@ struct EnvelopeCard : Node {
     Multiplexer unless_released{2}; // the gate up is release
     Multiplexer next_stage{2};      // and a key going down is attack
 
-    EnvelopeCard() : Node(count) {
-        target.pins[Multiplexer::pin_index] = {&stage, State::source};
-        target.pins[entry(attack)]          = {this, target_attack};
-        target.pins[entry(decay)]           = {this, target_decay};
-        target.pins[entry(release)]         = {this, target_release};
+    EnvelopeCard() {
+        target.pin_index      = stage.result;
+        target.value(attack)  = target_attack;
+        target.value(decay)   = target_decay;
+        target.value(release) = target_release;
 
-        rate.pins[Multiplexer::pin_index] = {&stage, State::source};
-        rate.pins[entry(attack)]          = {this, rate_attack};
-        rate.pins[entry(decay)]           = {this, rate_decay};
-        rate.pins[entry(release)]         = {this, rate_release};
+        rate.pin_index      = stage.result;
+        rate.value(attack)  = rate_attack;
+        rate.value(decay)   = rate_decay;
+        rate.value(release) = rate_release;
 
-        negated.pins[Operation::sink]     = {&level, State::source};
-        negated.pins[Operation::sink + 1] = {&minus_one, Constant::source};
+        negated.operands[0] = level.result;
+        negated.operands[1] = minus_one.result;
 
-        distance.pins[Operation::sink]     = {&target, Operation::source};
-        distance.pins[Operation::sink + 1] = {&negated, Operation::source};
+        distance.operands[0] = target.result;
+        distance.operands[1] = negated.result;
 
-        step_product.pins[Operation::sink]     = {&rate, Operation::source};
-        step_product.pins[Operation::sink + 1] = {&distance, Operation::source};
+        step_product.operands[0] = rate.result;
+        step_product.operands[1] = distance.result;
 
-        raised.pins[Operation::sink]     = {&level, State::source};
-        raised.pins[Operation::sink + 1] = {&step_product, Operation::source};
-        level.pins[State::sink]          = {&raised, Operation::source,
-                                            Overflow::saturate};
+        raised.operands[0]     = level.result;
+        raised.operands[1]     = step_product.result;
+        level.operand          = raised.result;
+        level.operand.overflow = Overflow::saturate;
 
-        reached.pins[Operation::sink]     = {&level, State::source};
-        reached.pins[Operation::sink + 1] = {&one, Constant::source};
+        reached.operands[0] = level.result;
+        reached.operands[1] = one.result;
 
         // the key goes down in the pass where the gate is above its last value
-        last_gate.pins[State::sink]       = {this, gate};
-        pressed.pins[Operation::sink]     = {this, gate};
-        pressed.pins[Operation::sink + 1] = {&last_gate, State::source};
+        last_gate.operand   = gate;
+        pressed.operands[0] = gate;
+        pressed.operands[1] = last_gate.result;
 
         // the stage is not looked up to find what follows it: a key going down
         // is attack, the gate up is release, and a held key goes on to decay at
         // full scale and otherwise stays where it is
-        while_held.pins[Multiplexer::pin_index] = {&reached, Operation::source};
-        while_held.pins[Multiplexer::value]     = {&stage, State::source};
-        while_held.pins[Multiplexer::value + 1] = {&decay_stage,
-                                                   Constant::source};
+        while_held.pin_index = reached.result;
+        while_held.value(0)  = stage.result;
+        while_held.value(1)  = decay_stage.result;
 
-        unless_released.pins[Multiplexer::pin_index] = {this, gate};
-        unless_released.pins[Multiplexer::value]     = {&release_stage,
-                                                        Constant::source};
-        unless_released.pins[Multiplexer::value + 1] = {&while_held,
-                                                        Operation::source};
+        unless_released.pin_index = gate;
+        unless_released.value(0)  = release_stage.result;
+        unless_released.value(1)  = while_held.result;
 
-        next_stage.pins[Multiplexer::pin_index] = {&pressed, Operation::source};
-        next_stage.pins[Multiplexer::value]     = {&unless_released,
-                                                   Operation::source};
-        next_stage.pins[Multiplexer::value + 1] = {&attack_stage,
-                                                   Constant::source};
-        stage.pins[State::sink] = {&next_stage, Operation::source};
+        next_stage.pin_index = pressed.result;
+        next_stage.value(0)  = unless_released.result;
+        next_stage.value(1)  = attack_stage.result;
+        stage.operand        = next_stage.result;
 
-        pins[output] = PinRef{&level, State::source};
+        output = level.result;
     }
 };
 
 // An envelope given its knobs, pin for pin.
 void connect(EnvelopeCard &card, EnvelopeKnobs &knobs) {
-    card.pins[EnvelopeCard::gate]           = {&knobs, EnvelopeKnobs::gate};
-    card.pins[EnvelopeCard::target_attack]  = {&knobs,
-                                               EnvelopeKnobs::target_attack};
-    card.pins[EnvelopeCard::target_decay]   = {&knobs,
-                                               EnvelopeKnobs::target_decay};
-    card.pins[EnvelopeCard::target_release] = {&knobs,
-                                               EnvelopeKnobs::target_release};
-    card.pins[EnvelopeCard::rate_attack] = {&knobs, EnvelopeKnobs::rate_attack};
-    card.pins[EnvelopeCard::rate_decay]  = {&knobs, EnvelopeKnobs::rate_decay};
-    card.pins[EnvelopeCard::rate_release] = {&knobs,
-                                             EnvelopeKnobs::rate_release};
+    card.gate           = knobs.gate;
+    card.target_attack  = knobs.target_attack;
+    card.target_decay   = knobs.target_decay;
+    card.target_release = knobs.target_release;
+    card.rate_attack    = knobs.rate_attack;
+    card.rate_decay     = knobs.rate_decay;
+    card.rate_release   = knobs.rate_release;
 }
 
 // The envelope as a diagram of its own: the knobs, one card and the sink.
-struct Envelope : CspGraph {
-    EnvelopeKnobs knobs;
-    GainSink sink;
+struct Envelope : Operation {
+    EnvelopeKnobs knobs{*this};
+    GainSink sink{*this};
     EnvelopeCard card;
 
     Envelope() {
         connect(card, knobs);
-        sink.pins[GainSink::gain] = {&card, EnvelopeCard::output};
+        sink.gain = card.output;
 
-        add(knobs);
-        add(sink);
-        add(card);
-
-        label(knobs, EnvelopeKnobs::gate, "gate");
-        label(knobs, EnvelopeKnobs::target_attack, "target_attack");
-        label(knobs, EnvelopeKnobs::target_decay, "target_decay");
-        label(knobs, EnvelopeKnobs::target_release, "target_release");
-        label(knobs, EnvelopeKnobs::rate_attack, "rate_attack");
-        label(knobs, EnvelopeKnobs::rate_decay, "rate_decay");
-        label(knobs, EnvelopeKnobs::rate_release, "rate_release");
-        label(card.level, State::source, "level");
-        label(card.stage, State::source, "stage");
-        label(card.last_gate, State::source, "last_gate");
-        label(card.target, Operation::source, "target");
-        label(card.rate, Operation::source, "rate");
-        label(card.reached, Operation::source, "full");
-        label(card.pressed, Operation::source, "pressed");
-        label(sink, GainSink::gain, "gain");
+        label(knobs.gate, "gate");
+        label(knobs.target_attack, "target_attack");
+        label(knobs.target_decay, "target_decay");
+        label(knobs.target_release, "target_release");
+        label(knobs.rate_attack, "rate_attack");
+        label(knobs.rate_decay, "rate_decay");
+        label(knobs.rate_release, "rate_release");
+        label(card.level.result, "level");
+        label(card.stage.result, "stage");
+        label(card.last_gate.result, "last_gate");
+        label(card.target.result, "target");
+        label(card.rate.result, "rate");
+        label(card.reached.result, "full");
+        label(card.pressed.result, "pressed");
+        label(sink.gain, "gain");
     }
 };
 
 // ---- the LFO: a phase, a fold and the wave --------------------------------
 
 // The LFO's knob: the rate the phase advances at, one turn a second at most.
-struct LfoKnobs : Parameter {
-    enum Pin { rate, count };
+struct LfoKnobs {
+    explicit LfoKnobs(Operation &diagram)
+        : rate{diagram, {DataType::real, real_bound(1.0f, rate_step, false)}} {}
 
-    LfoKnobs()
-        : Parameter({{DataType::real, real_bound(1.0f, rate_step, false)}}) {}
+    Source rate;
 };
 
 // The LFO's sink: the wave, in the platform's word.
-struct WaveSink : Parameter {
-    enum Pin { wave, count };
+struct WaveSink {
+    explicit WaveSink(Operation &diagram)
+        : wave{diagram, {DataType::real, real_bound(8.0f, step, true)}} {}
 
-    WaveSink() : Parameter({{DataType::real, real_bound(8.0f, step, true)}}) {}
+    Sink wave;
 };
 
 // A triangle from a phase in one turn: the phase, one half less, folded, four
 // times, one less. The phase wraps at the turn, which is what keeps it there;
 // the model does not know the wrap, and closes the sum on the rate.
-struct Lfo : CspGraph {
-    LfoKnobs knobs;
-    WaveSink sink;
+struct Lfo : Operation {
+    LfoKnobs knobs{*this};
+    WaveSink sink{*this};
 
-    State phase;
+    Delay phase;
     Sum advance{2}; // the phase and the rate: a sum that wraps at the turn
 
     Constant half{0.5f}; // a constant's bound is its value
@@ -337,47 +334,33 @@ struct Lfo : CspGraph {
     Sum wave{2};
 
     Lfo() {
-        advance.pins[Operation::sink]     = {&phase, State::source};
-        advance.pins[Operation::sink + 1] = {&knobs, LfoKnobs::rate};
-        phase.pins[State::sink] = {&advance, Operation::source, Overflow::wrap};
+        advance.operands[0]    = phase.result;
+        advance.operands[1]    = knobs.rate;
+        phase.operand          = advance.result;
+        phase.operand.overflow = Overflow::wrap;
 
-        negated_half.pins[Operation::sink]     = {&half, Constant::source};
-        negated_half.pins[Operation::sink + 1] = {&minus_one, Constant::source};
+        negated_half.operands[0] = half.result;
+        negated_half.operands[1] = minus_one.result;
 
-        offset.pins[Operation::sink]     = {&phase, State::source};
-        offset.pins[Operation::sink + 1] = {&negated_half, Operation::source};
+        offset.operands[0] = phase.result;
+        offset.operands[1] = negated_half.result;
 
-        folded.pins[Operation::sink] = {&offset, Operation::source};
+        folded.operands[0] = offset.result;
 
-        scaled.pins[Operation::sink]     = {&four, Constant::source};
-        scaled.pins[Operation::sink + 1] = {&folded, Operation::source};
+        scaled.operands[0] = four.result;
+        scaled.operands[1] = folded.result;
 
-        negated_one.pins[Operation::sink]     = {&one, Constant::source};
-        negated_one.pins[Operation::sink + 1] = {&minus_one, Constant::source};
+        negated_one.operands[0] = one.result;
+        negated_one.operands[1] = minus_one.result;
 
-        wave.pins[Operation::sink]     = {&scaled, Operation::source};
-        wave.pins[Operation::sink + 1] = {&negated_one, Operation::source};
+        wave.operands[0] = scaled.result;
+        wave.operands[1] = negated_one.result;
 
-        sink.pins[WaveSink::wave] = {&wave, Operation::source};
+        sink.wave = wave.result;
 
-        add(knobs);
-        add(sink);
-        add(phase);
-        add(advance);
-        add(half);
-        add(four);
-        add(one);
-        add(minus_one);
-        add(negated_half);
-        add(offset);
-        add(folded);
-        add(scaled);
-        add(negated_one);
-        add(wave);
-
-        label(knobs, LfoKnobs::rate, "rate");
-        label(phase, State::source, "phase");
-        label(sink, WaveSink::wave, "wave");
+        label(knobs.rate, "rate");
+        label(phase.result, "phase");
+        label(sink.wave, "wave");
     }
 };
 
@@ -389,87 +372,81 @@ constexpr int voice_count   = 32;
 
 // What every channel provides: its cutoff, and the three targets of its
 // envelope side by side, a wide pin.
-struct ChannelKnobs : Parameter {
-    enum Pin { cutoff, target_attack, target_decay, target_release, count };
+struct ChannelKnobs {
+    explicit ChannelKnobs(Operation &diagram)
+        : cutoff{diagram,
+                 {DataType::real, real_bound(8.0f, step, true), channel_count}},
+          target_attack{diagram, target()}, target_decay{diagram, target()},
+          target_release{diagram, target()} {}
 
-    ChannelKnobs()
-        : Parameter({
-                  {DataType::real, real_bound(8.0f, step, true)},
-                  {DataType::real, real_bound(2.0f, target_step, false)},
-                  {DataType::real, real_bound(2.0f, target_step, false)},
-                  {DataType::real, real_bound(2.0f, target_step, false)},
-          }) {
-        size = channel_count;
+    static Stated target() {
+        return {DataType::real, real_bound(2.0f, target_step, false),
+                channel_count};
     }
+
+    Source cutoff;
+    Source target_attack;
+    Source target_decay;
+    Source target_release;
 };
 
 // What every voice is given: the channel it plays on, and the stage its
 // envelope is in, which is a parameter here to keep the example to the
 // selection.
-struct VoiceKnobs : Parameter {
-    enum Pin { channel, stage, count };
+struct VoiceKnobs {
+    explicit VoiceKnobs(Operation &diagram)
+        : channel{diagram,
+                  {DataType::natural, natural_max(channel_count - 1),
+                   voice_count}},
+          stage{diagram, {DataType::natural, natural_max(2), voice_count}} {}
 
-    VoiceKnobs()
-        : Parameter({
-                  {DataType::natural, natural_max(channel_count - 1)},
-                  {DataType::natural, natural_max(2)},
-          }) {
-        size = voice_count;
-    }
+    Source channel;
+    Source stage;
 };
 
 // What every voice gives: its channel's cutoff, and the target its envelope
 // heads for.
-struct VoiceSink : Parameter {
-    enum Pin { cutoff, target, count };
+struct VoiceSink {
+    explicit VoiceSink(Operation &diagram)
+        : cutoff{diagram,
+                 {DataType::real, real_bound(8.0f, step, true), voice_count}},
+          target{diagram,
+                 {DataType::real, real_bound(2.0f, target_step, false),
+                  voice_count}} {}
 
-    VoiceSink()
-        : Parameter({
-                  {DataType::real, real_bound(8.0f, step, true)},
-                  {DataType::real, real_bound(2.0f, target_step, false)},
-          }) {
-        size = voice_count;
-    }
+    Sink cutoff;
+    Sink target;
 };
 
-struct Voices : CspGraph {
-    ChannelKnobs channels;
-    VoiceKnobs knobs;
-    VoiceSink sink;
+struct Voices : Operation {
+    ChannelKnobs channels{*this};
+    VoiceKnobs knobs{*this};
+    VoiceSink sink{*this};
 
     Multiplexer cutoff{1}; // one pin, of the channel the voice plays on
     Multiplexer target{3}; // of that channel, the pin the stage says
 
     Voices() {
-        cutoff.pins[Multiplexer::node_index] = {&knobs, VoiceKnobs::channel};
-        cutoff.pins[Multiplexer::value] = {&channels, ChannelKnobs::cutoff};
+        cutoff.operation_index = knobs.channel;
+        cutoff.value(0)        = channels.cutoff;
 
-        target.pins[Multiplexer::node_index] = {&knobs, VoiceKnobs::channel};
-        target.pins[Multiplexer::pin_index]  = {&knobs, VoiceKnobs::stage};
-        target.pins[Multiplexer::value]      = {&channels,
-                                                ChannelKnobs::target_attack};
-        target.pins[Multiplexer::value + 1]  = {&channels,
-                                                ChannelKnobs::target_decay};
-        target.pins[Multiplexer::value + 2]  = {&channels,
-                                                ChannelKnobs::target_release};
+        target.operation_index = knobs.channel;
+        target.pin_index       = knobs.stage;
+        target.value(0)        = channels.target_attack;
+        target.value(1)        = channels.target_decay;
+        target.value(2)        = channels.target_release;
 
-        sink.pins[VoiceSink::cutoff] = {&cutoff, Operation::source};
-        sink.pins[VoiceSink::target] = {&target, Operation::source};
+        sink.cutoff = cutoff.result;
+        sink.target = target.result;
 
-        add(channels);
-        add(knobs);
-        add(sink);
-        add(cutoff);
-        add(target);
-
-        label(knobs, VoiceKnobs::channel, "channel");
-        label(knobs, VoiceKnobs::stage, "stage");
-        label(channels, ChannelKnobs::cutoff, "channel_cutoff");
-        label(channels, ChannelKnobs::target_attack, "target_attack");
-        label(channels, ChannelKnobs::target_decay, "target_decay");
-        label(channels, ChannelKnobs::target_release, "target_release");
-        label(sink, VoiceSink::cutoff, "cutoff");
-        label(sink, VoiceSink::target, "target");
+        label(knobs.channel, "channel");
+        label(knobs.stage, "stage");
+        label(channels.cutoff, "channel_cutoff");
+        label(channels.target_attack, "target_attack");
+        label(channels.target_decay, "target_decay");
+        label(channels.target_release, "target_release");
+        label(sink.cutoff, "cutoff");
+        label(sink.target, "target");
     }
 };
 
@@ -481,7 +458,7 @@ void test_the_level_closes_on_its_source() {
     inference.of(envelope);
 
     const std::optional<Bound> bound =
-            inference.bound(envelope.card.level, State::source);
+            inference.bound(envelope.card.level.result);
     check(is(bound, 2.0f, rate_step * target_step, false),
           "the level's bound is the aim, and its step is the rates' multiplied");
     check(bits(*bound, DataType::real) == 1 + 30,
@@ -489,7 +466,7 @@ void test_the_level_closes_on_its_source() {
     check(inference.notes().empty(),
           "the level's write is four where the level holds two, and the level "
           "saturates rather than refusing it");
-    check(envelope.card.level.pins[State::sink]->overflow == Overflow::saturate,
+    check(envelope.card.level.operand.overflow == Overflow::saturate,
           "a level takes the edge");
 }
 
@@ -498,17 +475,16 @@ void test_the_stage_is_the_set_it_selects() {
     Inference inference;
     inference.of(envelope);
 
-    check(inference.type(envelope.card.stage, State::source)
-                  == DataType::natural,
+    check(inference.type(envelope.card.stage.result) == DataType::natural,
           "a stage is a natural, so its bound is a count");
     const std::optional<Bound> stage =
-            inference.bound(envelope.card.stage, State::source);
+            inference.bound(envelope.card.stage.result);
     check(stage && stage->max == 2,
           "the stage's set runs from zero to two, three values");
     check(stage && bits(*stage, DataType::natural) == 2,
           "and two bits hold them");
     const std::optional<Bound> reached =
-            inference.bound(envelope.card.reached, Operation::source);
+            inference.bound(envelope.card.reached.result);
     check(reached && reached->max == 1
                   && bits(*reached, DataType::natural) == 1,
           "a comparator's set is a bit, and it takes one bit");
@@ -519,31 +495,29 @@ void test_the_gate_drives_the_stage() {
     Inference inference;
     inference.of(envelope);
 
-    const std::optional<Bound> key =
-            inference.bound(envelope.knobs, EnvelopeKnobs::gate);
+    const std::optional<Bound> key = inference.bound(envelope.knobs.gate);
     check(key && key->max == 1 && bits(*key, DataType::natural) == 1,
           "the gate's set is a bit, and it takes one bit");
-    check(inference.type(envelope.knobs, EnvelopeKnobs::gate)
-                  == DataType::natural,
+    check(inference.type(envelope.knobs.gate) == DataType::natural,
           "and a natural, since it selects");
 
     // a key going down is told from the gate and its last value, and the stage
     // keeps its own value where nothing moves it
     const std::optional<Bound> last_gate =
-            inference.bound(envelope.card.last_gate, State::source);
+            inference.bound(envelope.card.last_gate.result);
     check(last_gate && last_gate->max == 1,
           "the gate a pass ago is the gate's set");
     const std::optional<Bound> pressed =
-            inference.bound(envelope.card.pressed, Operation::source);
+            inference.bound(envelope.card.pressed.result);
     check(pressed && pressed->max == 1
                   && bits(*pressed, DataType::natural) == 1,
           "a key going down is a truth, and it takes one bit");
     const std::optional<Bound> while_held =
-            inference.bound(envelope.card.while_held, Operation::source);
+            inference.bound(envelope.card.while_held.result);
     check(while_held && while_held->max == 2,
           "a stage that stays or goes on to decay is one of the three stages");
     const std::optional<Bound> next_stage =
-            inference.bound(envelope.card.next_stage, Operation::source);
+            inference.bound(envelope.card.next_stage.result);
     check(next_stage && next_stage->max == 2,
           "and so is the stage's next value");
     check(inference.notes().empty(),
@@ -577,26 +551,28 @@ void test_the_words_bits() {
 
 // ---- the rules, one at a time --------------------------------------------
 
-struct TwoKnobs : Parameter {
-    enum Pin { a, b, count };
+struct TwoKnobs {
+    TwoKnobs(Operation &diagram, float magnitude_a, bool signed_a,
+             float magnitude_b, bool signed_b)
+        : a{diagram, {DataType::real, real_bound(magnitude_a, step, signed_a)}},
+          b{diagram,
+            {DataType::real, real_bound(magnitude_b, step, signed_b)}} {}
 
-    TwoKnobs(float magnitude_a, bool signed_a, float magnitude_b, bool signed_b)
-        : Parameter({
-                  {DataType::real, real_bound(magnitude_a, step, signed_a)},
-                  {DataType::real, real_bound(magnitude_b, step, signed_b)},
-          }) {}
+    Source a;
+    Source b;
 };
 
 void test_a_sum_adds_magnitudes() {
-    TwoKnobs knobs{8.0f, false, 8.0f, false};
+    Diagram d;
+    TwoKnobs knobs{d, 8.0f, false, 8.0f, false};
     Sum sum{2};
-    sum.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-    sum.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
-    GainSink sink;
-    sink.pins[GainSink::gain] = {&sum, Operation::source};
+    sum.operands[0] = knobs.a;
+    sum.operands[1] = knobs.b;
+    GainSink sink{d};
+    sink.gain = sum.result;
 
-    const Inference inference = walk({&sink});
-    check(is(inference.bound(sum, Operation::source), 16.0f, step, false),
+    const Inference inference = walk(sink.gain);
+    check(is(inference.bound(sum.result), 16.0f, step, false),
           "a sum of two magnitudes of 8 has a magnitude of 16, and stays unsigned");
     const std::vector<std::string> &notes = inference.notes();
     check(notes.size() == 1
@@ -605,90 +581,91 @@ void test_a_sum_adds_magnitudes() {
                              != std::string::npos,
           "and sixteen does not fit the word of eight it is written into");
 
-    GainSink direct;
-    direct.pins[GainSink::gain] = {&knobs, TwoKnobs::a};
-    const Inference one         = walk({&direct});
+    GainSink direct{d};
+    direct.gain         = knobs.a;
+    const Inference one = walk(direct.gain);
     check(one.notes().empty(),
           "a word written into a word fits, and the walk says nothing");
 
     // the same sum into a sink that permits the shrink is no fault at all
-    GainSink clipping;
-    clipping.pins[GainSink::gain] = {&sum, Operation::source,
-                                     Overflow::saturate};
-    const Inference permitted     = walk({&clipping});
+    GainSink clipping{d};
+    clipping.gain             = sum.result;
+    clipping.gain.overflow    = Overflow::saturate;
+    const Inference permitted = walk(clipping.gain);
     check(permitted.notes().empty(),
           "a sink that saturates permits the magnitude to shrink at its pin");
 }
 
 void test_the_minimum_of_unsigned_is_smaller() {
-    TwoKnobs knobs{8.0f, false, 1.0f, false};
+    Diagram d;
+    TwoKnobs knobs{d, 8.0f, false, 1.0f, false};
     Minimum smaller{2};
-    smaller.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-    smaller.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
+    smaller.operands[0] = knobs.a;
+    smaller.operands[1] = knobs.b;
     Maximum larger{2};
-    larger.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-    larger.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
+    larger.operands[0] = knobs.a;
+    larger.operands[1] = knobs.b;
     Sum both{2};
-    both.pins[Operation::sink]     = {&smaller, Operation::source};
-    both.pins[Operation::sink + 1] = {&larger, Operation::source};
-    GainSink sink;
-    sink.pins[GainSink::gain] = {&both, Operation::source};
+    both.operands[0] = smaller.result;
+    both.operands[1] = larger.result;
+    GainSink sink{d};
+    sink.gain = both.result;
 
-    const Inference inference = walk({&sink});
-    check(is(inference.bound(smaller, Operation::source), 1.0f, step, false),
+    const Inference inference = walk(sink.gain);
+    check(is(inference.bound(smaller.result), 1.0f, step, false),
           "a minimum of two unsigned values keeps the smaller magnitude");
-    check(is(inference.bound(larger, Operation::source), 8.0f, step, false),
+    check(is(inference.bound(larger.result), 8.0f, step, false),
           "a maximum keeps the larger");
 }
 
 void test_a_signed_operand_makes_the_sum_signed() {
-    TwoKnobs knobs{8.0f, false, 2.0f, true};
+    Diagram d;
+    TwoKnobs knobs{d, 8.0f, false, 2.0f, true};
     Sum sum{2};
-    sum.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-    sum.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
-    GainSink sink;
-    sink.pins[GainSink::gain] = {&sum, Operation::source};
+    sum.operands[0] = knobs.a;
+    sum.operands[1] = knobs.b;
+    GainSink sink{d};
+    sink.gain = sum.result;
 
-    const Inference inference = walk({&sink});
-    check(is(inference.bound(sum, Operation::source), 10.0f, step, true),
+    const Inference inference = walk(sink.gain);
+    check(is(inference.bound(sum.result), 10.0f, step, true),
           "a signed operand makes the sum signed");
 }
 
 void test_the_recognised_constants() {
+    Diagram d;
     // a product by zero is zero even of a value whose bound is unknown, and a
     // product by minus one is a negation, not a product
-    TwoKnobs knobs{8.0f, false, 1.0f, false};
-    State level;
+    TwoKnobs knobs{d, 8.0f, false, 1.0f, false};
+    Delay level;
     Constant zero{0.0f};
     Constant minus_one{-1.0f};
 
     Product annihilated{2};
-    annihilated.pins[Operation::sink]     = {&level, State::source};
-    annihilated.pins[Operation::sink + 1] = {&zero, Constant::source};
+    annihilated.operands[0] = level.result;
+    annihilated.operands[1] = zero.result;
 
     Product negated{2};
-    negated.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-    negated.pins[Operation::sink + 1] = {&minus_one, Constant::source};
+    negated.operands[0] = knobs.a;
+    negated.operands[1] = minus_one.result;
 
     Sum both{2};
-    both.pins[Operation::sink]     = {&annihilated, Operation::source};
-    both.pins[Operation::sink + 1] = {&negated, Operation::source};
-    GainSink sink;
-    sink.pins[GainSink::gain] = {&both, Operation::source};
+    both.operands[0] = annihilated.result;
+    both.operands[1] = negated.result;
+    GainSink sink{d};
+    sink.gain = both.result;
 
-    const Inference inference = walk({&sink});
-    const std::optional<Bound> none =
-            inference.bound(annihilated, Operation::source);
+    const Inference inference       = walk(sink.gain);
+    const std::optional<Bound> none = inference.bound(annihilated.result);
     check(none && none->magnitude == 0.0f && !none->can_be_negative(),
           "a product by zero is zero, whatever the other factor's bound");
-    check(is(inference.bound(negated, Operation::source), 8.0f, step, true),
+    check(is(inference.bound(negated.result), 8.0f, step, true),
           "a product by minus one is a negation: the same magnitude, now signed");
 }
 
 void test_a_natural_where_a_real_belongs() {
     Envelope envelope;
-    envelope.card.unless_released.pins[Multiplexer::pin_index] = {
-            &envelope.card.distance, Operation::source};
+    envelope.card.unless_released.pin_index = envelope.card.distance.result;
 
     Inference inference;
     inference.of(envelope);
@@ -703,10 +680,9 @@ void test_a_natural_where_a_real_belongs() {
 
 // ---- what the walk gives, for a person to read ---------------------------
 
-void show(const char *what, const Inference &inference, const Node &node,
-          int pin) {
-    const std::optional<Bound> bound   = inference.bound(node, pin);
-    const std::optional<DataType> kind = inference.type(node, pin);
+void show(const char *what, const Inference &inference, const Pin &pin) {
+    const std::optional<Bound> bound   = inference.bound(pin);
+    const std::optional<DataType> kind = inference.type(pin);
     if (!bound || !kind) {
         std::printf("%-26s %12s\n", what, "no bound");
         return;
@@ -731,38 +707,26 @@ void show_the_listing() {
     std::printf("\nthe bounds the walk gives, the extent and the sign:\n\n");
     std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
                 "bits");
-    show("gate, the key", inference, envelope.knobs, EnvelopeKnobs::gate);
-    show("target attack", inference, envelope.knobs,
-         EnvelopeKnobs::target_attack);
-    show("target decay", inference, envelope.knobs,
-         EnvelopeKnobs::target_decay);
-    show("target release", inference, envelope.knobs,
-         EnvelopeKnobs::target_release);
-    show("rate attack", inference, envelope.knobs, EnvelopeKnobs::rate_attack);
-    show("rate decay", inference, envelope.knobs, EnvelopeKnobs::rate_decay);
-    show("rate release", inference, envelope.knobs,
-         EnvelopeKnobs::rate_release);
-    show("the target the stage picks", inference, envelope.card.target,
-         Operation::source);
-    show("the rate the stage picks", inference, envelope.card.rate,
-         Operation::source);
-    show("the distance to the target", inference, envelope.card.distance,
-         Operation::source);
-    show("the change each pass", inference, envelope.card.step_product,
-         Operation::source);
-    show("the level's next value", inference, envelope.card.raised,
-         Operation::source);
-    show("the level, a state", inference, envelope.card.level, State::source);
-    show("the stage's next value", inference, envelope.card.next_stage,
-         Operation::source);
-    show("the stage, a state", inference, envelope.card.stage, State::source);
-    show("at or above full scale", inference, envelope.card.reached,
-         Operation::source);
-    show("the gate a pass ago", inference, envelope.card.last_gate,
-         State::source);
-    show("the key going down", inference, envelope.card.pressed,
-         Operation::source);
-    show("the gain, a parameter", inference, envelope.sink, GainSink::gain);
+    show("gate, the key", inference, envelope.knobs.gate);
+    show("target attack", inference, envelope.knobs.target_attack);
+    show("target decay", inference, envelope.knobs.target_decay);
+    show("target release", inference, envelope.knobs.target_release);
+    show("rate attack", inference, envelope.knobs.rate_attack);
+    show("rate decay", inference, envelope.knobs.rate_decay);
+    show("rate release", inference, envelope.knobs.rate_release);
+    show("the target the stage picks", inference, envelope.card.target.result);
+    show("the rate the stage picks", inference, envelope.card.rate.result);
+    show("the distance to the target", inference,
+         envelope.card.distance.result);
+    show("the change each pass", inference, envelope.card.step_product.result);
+    show("the level's next value", inference, envelope.card.raised.result);
+    show("the level, a state", inference, envelope.card.level.result);
+    show("the stage's next value", inference, envelope.card.next_stage.result);
+    show("the stage, a state", inference, envelope.card.stage.result);
+    show("at or above full scale", inference, envelope.card.reached.result);
+    show("the gate a pass ago", inference, envelope.card.last_gate.result);
+    show("the key going down", inference, envelope.card.pressed.result);
+    show("the gain, a parameter", inference, envelope.sink.gain);
     for (const std::string &note : inference.notes()) {
         std::printf("NOTE %s\n", note.c_str());
     }
@@ -777,14 +741,14 @@ void show_the_lfo() {
     std::printf("\nthe LFO's bounds, the extent and the sign:\n\n");
     std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
                 "bits");
-    show("rate, the knob", inference, lfo.knobs, LfoKnobs::rate);
-    show("the phase's change", inference, lfo.advance, Operation::source);
-    show("the phase, a state", inference, lfo.phase, State::source);
-    show("the phase less a half", inference, lfo.offset, Operation::source);
-    show("folded", inference, lfo.folded, Operation::source);
-    show("four times", inference, lfo.scaled, Operation::source);
-    show("one less", inference, lfo.wave, Operation::source);
-    show("the wave, a parameter", inference, lfo.sink, WaveSink::wave);
+    show("rate, the knob", inference, lfo.knobs.rate);
+    show("the phase's change", inference, lfo.advance.result);
+    show("the phase, a state", inference, lfo.phase.result);
+    show("the phase less a half", inference, lfo.offset.result);
+    show("folded", inference, lfo.folded.result);
+    show("four times", inference, lfo.scaled.result);
+    show("one less", inference, lfo.wave.result);
+    show("the wave, a parameter", inference, lfo.sink.wave);
     for (const std::string &note : inference.notes()) {
         std::printf("NOTE %s\n", note.c_str());
     }
@@ -813,7 +777,7 @@ void test_the_program() {
     check(has(wave, "wave := 4.0 * abs (phase - 0.5) - 1.0;"),
           "a sink is one assignment, its constants folded into the expression");
     check(has(wave, "phase := wrap (phase + rate);"),
-          "a state is assigned where its sink pin says what overflow does");
+          "a state is assigned where the pin that is fed says what overflow does");
     check(has(wave, "wave  : delta 2.0**(-14) range -8.0 .. 8.0;"),
           "a value is declared with its bound as its type");
 
@@ -836,14 +800,15 @@ void test_the_program() {
 
 // ---- stacks, and what selects among them ----------------------------------
 
-// A parameter of one real, standing for a stack of that many nodes.
-struct Stacked : Parameter {
-    enum Pin { value, count };
+// A parameter of one real, on either side of its diagram, standing for a stack of
+// that many operations.
+struct Stacked {
+    Stacked(Operation &diagram, Side side, int copies)
+        : value{diagram,
+                side,
+                {DataType::real, real_bound(8.0f, step, true), copies}} {}
 
-    explicit Stacked(int copies)
-        : Parameter({{DataType::real, real_bound(8.0f, step, true)}}) {
-        size = copies;
-    }
+    Pin value;
 };
 
 bool says(const Inference &inference, const std::string &what) {
@@ -864,26 +829,23 @@ void show_the_selection() {
             "\nthirty-two voices, each selecting from sixteen channels:\n\n");
     std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
                 "bits");
-    show("a voice's channel", inference, voices.knobs, VoiceKnobs::channel);
-    show("a voice's stage", inference, voices.knobs, VoiceKnobs::stage);
-    show("a channel's cutoff", inference, voices.channels,
-         ChannelKnobs::cutoff);
-    show("the cutoff a voice reads", inference, voices.cutoff,
-         Operation::source);
-    show("a channel's target", inference, voices.channels,
-         ChannelKnobs::target_attack);
-    show("the target a voice reads", inference, voices.target,
-         Operation::source);
+    show("a voice's channel", inference, voices.knobs.channel);
+    show("a voice's stage", inference, voices.knobs.stage);
+    show("a channel's cutoff", inference, voices.channels.cutoff);
+    show("the cutoff a voice reads", inference, voices.cutoff.result);
+    show("a channel's target", inference, voices.channels.target_attack);
+    show("the target a voice reads", inference, voices.target.result);
     for (const std::string &note : inference.notes()) {
         std::printf("NOTE %s\n", note.c_str());
     }
     std::printf("\nthe same as a program:\n\n%s\n", voices.program().c_str());
 
-    Stacked channels{channel_count};
-    Stacked sink{voice_count};
-    sink.pins[Stacked::value] = {&channels, Stacked::value};
+    Diagram d;
+    Stacked channels{d, Side::source, channel_count};
+    Stacked sink{d, Side::sink, voice_count};
+    sink.value = channels.value;
     std::printf("and the channels wired straight to the voices:\n\n");
-    const Inference straight = walk({&sink});
+    const Inference straight = walk(sink.value);
     for (const std::string &note : straight.notes()) {
         std::printf("NOTE %s\n", note.c_str());
     }
@@ -897,19 +859,15 @@ void test_a_voice_selects_from_its_channel() {
 
     check(inference.notes().empty(),
           "a stack that selects from a stack of another count is a diagram");
-    check(is(inference.bound(voices.cutoff, Operation::source), 8.0f, step,
-             true),
-          "what is selected has the pin's bound, whichever node it is");
-    check(is(inference.bound(voices.target, Operation::source), 2.0f,
-             target_step, false),
-          "and so has a pin selected out of a node selected");
-    const std::optional<Bound> channel =
-            inference.bound(voices.knobs, VoiceKnobs::channel);
+    check(is(inference.bound(voices.cutoff.result), 8.0f, step, true),
+          "what is selected has the pin's bound, whichever operation it is");
+    check(is(inference.bound(voices.target.result), 2.0f, target_step, false),
+          "and so has a pin selected out of an operation selected");
+    const std::optional<Bound> channel = inference.bound(voices.knobs.channel);
     check(channel && bits(*channel, DataType::natural) == 4,
           "one of sixteen channels is an index of four bits");
-    check(inference.count(voices.cutoff, Operation::source) == voice_count
-                  && inference.count(voices.channels, ChannelKnobs::cutoff)
-                             == channel_count,
+    check(inference.count(voices.cutoff.result) == voice_count
+                  && inference.count(voices.channels.cutoff) == channel_count,
           "what a voice selects is as many as the voices, and what it selects "
           "from as many as the channels");
 
@@ -920,55 +878,57 @@ void test_a_voice_selects_from_its_channel() {
               "target := (case stage is when 0 => target_attack (channel), "
               "when 1 => target_decay (channel), "
               "when 2 => target_release (channel));"),
-          "a node and a pin are selected together");
+          "an operation and a pin are selected together");
     check(has(program, "channel        : array (0 .. 31) of range 0 .. 15;"),
           "a stack is declared as an array");
 }
 
 void test_stacks_of_two_counts() {
+    Diagram d;
     const char *refused = "no multiplexer says which node";
     {
-        Stacked channels{channel_count};
-        Stacked sink{voice_count};
-        sink.pins[Stacked::value] = {&channels, Stacked::value};
-        check(says(walk({&sink}), refused),
+        Stacked channels{d, Side::source, channel_count};
+        Stacked sink{d, Side::sink, voice_count};
+        sink.value = channels.value;
+        check(says(walk(sink.value), refused),
               "a stack wired to a stack of another count is refused");
     }
     {
-        Stacked voices{voice_count};
-        Stacked sink{1};
-        sink.pins[Stacked::value] = {&voices, Stacked::value};
-        check(says(walk({&sink}), refused),
-              "and so is a stack that feeds one node");
+        Stacked voices{d, Side::source, voice_count};
+        Stacked sink{d, Side::sink, 1};
+        sink.value = voices.value;
+        check(says(walk(sink.value), refused),
+              "and so is a stack that feeds one operation");
     }
     {
-        Stacked knob{1};
-        Stacked sink{voice_count};
-        sink.pins[Stacked::value] = {&knob, Stacked::value};
-        check(walk({&sink}).notes().empty(),
-              "one node feeds every node of a stack");
+        Stacked knob{d, Side::source, 1};
+        Stacked sink{d, Side::sink, voice_count};
+        sink.value = knob.value;
+        check(walk(sink.value).notes().empty(),
+              "one operation feeds every operation of a stack");
     }
     {
-        Stacked knobs{voice_count};
-        Stacked sink{voice_count};
-        sink.pins[Stacked::value] = {&knobs, Stacked::value};
-        check(walk({&sink}).notes().empty(),
-              "two stacks of one count are wired node for node");
+        Stacked knobs{d, Side::source, voice_count};
+        Stacked sink{d, Side::sink, voice_count};
+        sink.value = knobs.value;
+        check(walk(sink.value).notes().empty(),
+              "two stacks of one count are wired one for one");
     }
 }
 
 void test_an_index_is_one_of_what_it_selects_among() {
     {
         Voices voices;
-        voices.knobs.stated[VoiceKnobs::channel].bound = natural_max(7);
+        voices.knobs.channel.stated->bound = natural_max(7);
         Inference inference;
         inference.of(voices);
         check(says(inference, "its max is 7 and there are 16"),
-              "an index of eight does not select among sixteen nodes");
+              "an index that holds eight values does not select among sixteen "
+              "channels");
     }
     {
         Voices voices;
-        voices.knobs.stated[VoiceKnobs::stage].bound = natural_max(1);
+        voices.knobs.stage.stated->bound = natural_max(1);
         Inference inference;
         inference.of(voices);
         check(says(inference, "its max is 1 and there are 3"),
@@ -976,7 +936,7 @@ void test_an_index_is_one_of_what_it_selects_among() {
     }
     {
         Voices voices;
-        voices.target.pins[Multiplexer::pin_index].reset();
+        voices.target.pin_index.source = nullptr;
         Inference inference;
         inference.of(voices);
         check(says(inference, "no index to say which"),
@@ -986,10 +946,10 @@ void test_an_index_is_one_of_what_it_selects_among() {
 
 // ---- the walk -------------------------------------------------------------
 
-int count_of(const Walk &walk, Step::Kind kind, const Node *node) {
+int count_of(const Walk &walk, Step::Kind kind, const Operation *operation) {
     int count = 0;
     for (const Step &step : walk.steps()) {
-        if (step.kind == kind && step.node == node) {
+        if (step.kind == kind && &step.pin->owner == operation) {
             ++count;
         }
     }
@@ -999,7 +959,7 @@ int count_of(const Walk &walk, Step::Kind kind, const Node *node) {
 void test_the_walk() {
     Envelope envelope;
     Walk walk;
-    walk.from(envelope.sink, GainSink::gain);
+    walk.from(envelope.sink.gain);
 
     check(walk.refusals().empty(), "the envelope walks");
     check(count_of(walk, Step::Kind::state_read, &envelope.card.level) == 1,
@@ -1008,28 +968,29 @@ void test_the_walk() {
           "and written once, after what it depends on");
 
     const std::size_t before = walk.steps().size();
-    walk.from(envelope.sink, GainSink::gain);
+    walk.from(envelope.sink.gain);
     check(walk.steps().size() == before,
           "a value already computed is not again");
 }
 
 void test_the_walks_refusals() {
+    Diagram d;
     {
-        GainSink sink;
+        GainSink sink{d};
         Walk walk;
-        walk.from(sink, GainSink::gain);
+        walk.from(sink.gain);
         check(walk.refusals().size() == 1
                       && walk.refusals().front().kind
                                  == Refusal::Kind::open_pin,
-              "a sink pin that points at nothing is refused");
+              "a pin that is fed by nothing is refused");
     }
     {
         Sum stuck{1};
-        stuck.pins[Operation::sink] = {&stuck, Operation::source};
-        GainSink sink;
-        sink.pins[GainSink::gain] = {&stuck, Operation::source};
+        stuck.operands[0] = stuck.result;
+        GainSink sink{d};
+        sink.gain = stuck.result;
         Walk walk;
-        walk.from(sink, GainSink::gain);
+        walk.from(sink.gain);
         check(walk.refusals().size() == 1
                       && walk.refusals().front().kind
                                  == Refusal::Kind::self_dependent,
@@ -1040,76 +1001,81 @@ void test_the_walks_refusals() {
 // ---- a state's step -------------------------------------------------------
 
 void test_a_state_of_one_parameter() {
-    TwoKnobs knobs{8.0f, false, 2.0f, true};
-    State held;
-    held.pins[State::sink] = {&knobs, TwoKnobs::a};
-    GainSink sink;
-    sink.pins[GainSink::gain] = {&held, State::source};
+    Diagram d;
+    TwoKnobs knobs{d, 8.0f, false, 2.0f, true};
+    Delay held;
+    held.operand = knobs.a;
+    GainSink sink{d};
+    sink.gain = held.result;
 
-    const Inference inference = walk({&sink});
-    check(is(inference.bound(held, State::source), 8.0f, step, false),
+    const Inference inference = walk(sink.gain);
+    check(is(inference.bound(held.result), 8.0f, step, false),
           "a state written by one parameter takes that parameter's bound");
 }
 
 void test_a_state_that_keeps_its_value() {
+    Diagram d;
     // a sample and hold: the state takes the knob when the trigger says so and
     // keeps its own value otherwise
-    TwoKnobs knobs{8.0f, false, 2.0f, true};
+    TwoKnobs knobs{d, 8.0f, false, 2.0f, true};
     Constant trigger{DataType::natural, 1.0f, natural_max(1)};
-    State held;
+    Delay held;
     Multiplexer taken{2};
-    taken.pins[Multiplexer::pin_index] = {&trigger, Constant::source};
-    taken.pins[Multiplexer::value]     = {&held, State::source};
-    taken.pins[Multiplexer::value + 1] = {&knobs, TwoKnobs::a};
-    held.pins[State::sink]             = {&taken, Operation::source};
-    GainSink sink;
-    sink.pins[GainSink::gain] = {&held, State::source};
+    taken.pin_index = trigger.result;
+    taken.value(0)  = held.result;
+    taken.value(1)  = knobs.a;
+    held.operand    = taken.result;
+    GainSink sink{d};
+    sink.gain = held.result;
 
-    const Inference inference = walk({&sink});
-    check(is(inference.bound(held, State::source), 8.0f, step, false),
+    const Inference inference = walk(sink.gain);
+    check(is(inference.bound(held.result), 8.0f, step, false),
           "a state that keeps its value or takes a parameter's has the "
           "parameter's bound");
     check(inference.notes().empty(), "and nothing is refused");
 }
 
 void test_a_state_of_a_chain() {
-    TwoKnobs knobs{8.0f, false, 8.0f, false};
+    Diagram d;
+    TwoKnobs knobs{d, 8.0f, false, 8.0f, false};
     Sum change{2};
-    change.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-    change.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
-    State accrued;
-    accrued.pins[State::sink] = {&change, Operation::source};
-    GainSink sink;
-    sink.pins[GainSink::gain] = {&accrued, State::source};
+    change.operands[0] = knobs.a;
+    change.operands[1] = knobs.b;
+    Delay accrued;
+    accrued.operand = change.result;
+    GainSink sink{d};
+    sink.gain = accrued.result;
 
-    const Inference inference = walk({&sink});
-    check(is(inference.bound(accrued, State::source), 16.0f, step, false),
+    const Inference inference = walk(sink.gain);
+    check(is(inference.bound(accrued.result), 16.0f, step, false),
           "a state written by a chain takes the chain's bound, steps and all");
 }
 
 void test_a_change_reads_another_state_first() {
-    TwoKnobs knobs{8.0f, false, 1.0f, false};
-    State first;
-    first.pins[State::sink] = {&knobs, TwoKnobs::a};
-    State second;
-    second.pins[State::sink] = {&first, State::source};
-    GainSink sink;
-    sink.pins[GainSink::gain] = {&second, State::source};
+    Diagram d;
+    TwoKnobs knobs{d, 8.0f, false, 1.0f, false};
+    Delay first;
+    first.operand = knobs.a;
+    Delay second;
+    second.operand = first.result;
+    GainSink sink{d};
+    sink.gain = second.result;
 
-    const Inference inference = walk({&sink});
-    check(is(inference.bound(second, State::source), 8.0f, step, false),
+    const Inference inference = walk(sink.gain);
+    check(is(inference.bound(second.result), 8.0f, step, false),
           "a change that reads another state takes that state's bound first");
 }
 
 void test_a_cycle_of_states() {
-    State left;
-    State right;
-    left.pins[State::sink]  = {&right, State::source};
-    right.pins[State::sink] = {&left, State::source};
-    GainSink sink;
-    sink.pins[GainSink::gain] = {&left, State::source};
+    Diagram d;
+    Delay left;
+    Delay right;
+    left.operand  = right.result;
+    right.operand = left.result;
+    GainSink sink{d};
+    sink.gain = left.result;
 
-    const Inference inference = walk({&sink});
+    const Inference inference = walk(sink.gain);
     bool cycle                = false;
     bool unsettled            = false;
     for (const std::string &note : inference.notes()) {
@@ -1122,63 +1088,65 @@ void test_a_cycle_of_states() {
 }
 
 void test_a_state_nothing_reads() {
-    TwoKnobs knobs{8.0f, false, 1.0f, false};
-    State dead;
-    dead.pins[State::sink] = {&knobs, TwoKnobs::a};
-    State live;
-    live.pins[State::sink] = {&knobs, TwoKnobs::b};
-    GainSink sink;
-    sink.pins[GainSink::gain] = {&live, State::source};
+    Diagram d;
+    TwoKnobs knobs{d, 8.0f, false, 1.0f, false};
+    Delay dead;
+    dead.operand = knobs.a;
+    Delay live;
+    live.operand = knobs.b;
+    GainSink sink{d};
+    sink.gain = live.result;
 
-    Graph graph{&knobs, &dead, &live, &sink};
     Inference inference;
-    inference.of(graph);
-    check(!inference.bound(dead, State::source),
+    inference.of(d);
+    check(!inference.bound(dead.result),
           "a state nothing reads is in no sink's expression, and has no bound");
     check(inference.notes().empty(), "and that is not a fault");
 }
 
 void test_a_constant_is_its_value() {
+    Diagram d;
     Constant four{4.0f};
     Constant minus_one{-1.0f};
     Product negated{2};
-    negated.pins[Operation::sink]     = {&four, Constant::source};
-    negated.pins[Operation::sink + 1] = {&minus_one, Constant::source};
-    GainSink sink;
-    sink.pins[GainSink::gain] = {&negated, Operation::source};
+    negated.operands[0] = four.result;
+    negated.operands[1] = minus_one.result;
+    GainSink sink{d};
+    sink.gain = negated.result;
 
-    const Inference inference        = walk({&sink});
-    const std::optional<Bound> value = inference.bound(four, Constant::source);
+    const Inference inference        = walk(sink.gain);
+    const std::optional<Bound> value = inference.bound(four.result);
     check(is(value, 4.0f, 4.0f, false),
           "a constant's bound is its value: 4 at 4");
     check(value && bits(*value, DataType::real) == 0,
           "and it takes no data bits, since a constant is code");
-    check(is(inference.bound(negated, Operation::source), 4.0f, 4.0f, true),
+    check(is(inference.bound(negated.result), 4.0f, 4.0f, true),
           "and a product of two constants is a constant: the same magnitude "
           "and step, now signed");
 }
 
 void test_the_state_is_the_only_term_left_out() {
-    struct OneValue : Parameter {
-        enum Pin { a, count };
+    Diagram d;
+    struct OneValue {
+        explicit OneValue(Operation &diagram)
+            : a{diagram, {DataType::real, real_bound(0.0f, step, false)}} {}
 
-        OneValue()
-            : Parameter({{DataType::real, real_bound(0.0f, step, false)}}) {}
+        Source a;
     };
 
-    OneValue broken;
+    OneValue broken{d};
     Sum change{2};
-    State accrued;
+    Delay accrued;
     // the state's own term is left out of its change; the other operand has no
     // bound, and the change is not approximated by the operand it knows
-    change.pins[Operation::sink]     = {&accrued, State::source};
-    change.pins[Operation::sink + 1] = {&broken, OneValue::a};
-    accrued.pins[State::sink]        = {&change, Operation::source};
-    GainSink sink;
-    sink.pins[GainSink::gain] = {&accrued, State::source};
+    change.operands[0] = accrued.result;
+    change.operands[1] = broken.a;
+    accrued.operand    = change.result;
+    GainSink sink{d};
+    sink.gain = accrued.result;
 
-    const Inference inference = walk({&sink});
-    check(!inference.bound(accrued, State::source),
+    const Inference inference = walk(sink.gain);
+    check(!inference.bound(accrued.result),
           "a change is not approximated by the operands it happens to know");
 }
 
@@ -1190,13 +1158,13 @@ void test_the_change_takes_the_level_step() {
     inference.of(envelope);
 
     const std::optional<Bound> change =
-            inference.bound(envelope.card.step_product, Operation::source);
+            inference.bound(envelope.card.step_product.result);
     check(is(change, 2.0f, rate_step * target_step, true),
           "the change each pass takes the level's step, 2^-20 times 2^-10");
     check(change && bits(*change, DataType::real) == 32,
           "and it takes 32 bits, one more than the unsigned level's 31, since "
           "it carries a sign");
-    check(is(inference.bound(envelope.card.level, State::source), 2.0f,
+    check(is(inference.bound(envelope.card.level.result), 2.0f,
              rate_step * target_step, false),
           "and the level it is written into keeps its own step");
 }
@@ -1205,31 +1173,31 @@ void test_the_strip_to_a_sink_takes_the_sink_step() {
     Envelope envelope;
     Constant zero{0.0f};
     Sum shown{2};
-    shown.pins[Operation::sink]        = {&envelope.card.level, State::source};
-    shown.pins[Operation::sink + 1]    = {&zero, Constant::source};
-    envelope.sink.pins[GainSink::gain] = {&shown, Operation::source};
+    shown.operands[0]  = envelope.card.level.result;
+    shown.operands[1]  = zero.result;
+    envelope.sink.gain = shown.result;
 
     Inference inference;
     inference.of(envelope);
-    check(is(inference.bound(shown, Operation::source), 2.0f, step, false),
+    check(is(inference.bound(shown.result), 2.0f, step, false),
           "a value on a stateless path to a sink takes the sink's step");
-    check(is(inference.bound(envelope.card.level, State::source), 2.0f,
+    check(is(inference.bound(envelope.card.level.result), 2.0f,
              rate_step * target_step, false),
           "and the state it is read from is not narrowed");
 }
 
 void test_the_finer_of_two_readers_governs() {
-    TwoKnobs knobs{8.0f, false, 8.0f, false};
+    Diagram d;
+    TwoKnobs knobs{d, 8.0f, false, 8.0f, false};
     Product product{2};
-    product.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-    product.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
-    WideSink sink;
-    sink.pins[WideSink::coarse] = {&product, Operation::source};
-    sink.pins[WideSink::fine]   = {&product, Operation::source};
+    product.operands[0] = knobs.a;
+    product.operands[1] = knobs.b;
+    WideSink sink{d};
+    sink.coarse = product.result;
+    sink.fine   = product.result;
 
-    const Inference inference = walk({&sink});
-    check(is(inference.bound(product, Operation::source), 64.0f, fine_step,
-             false),
+    const Inference inference = walk(d);
+    check(is(inference.bound(product.result), 64.0f, fine_step, false),
           "a value read at 2^-14 and at 2^-20 is carried at 2^-20: the finer "
           "governs");
 }
@@ -1244,29 +1212,26 @@ void test_the_lfo() {
     check(inference.notes().empty(),
           "the phase's change is two turns where the phase holds one, and the "
           "phase wraps rather than refusing it");
-    check(lfo.phase.pins[State::sink]->overflow == Overflow::wrap,
-          "a phase goes round");
+    check(lfo.phase.operand.overflow == Overflow::wrap, "a phase goes round");
 
-    const std::optional<Bound> phase =
-            inference.bound(lfo.phase, State::source);
+    const std::optional<Bound> phase = inference.bound(lfo.phase.result);
     check(is(phase, 1.0f, rate_step, false),
           "the phase spans one turn, at the rate's step");
     check(phase && bits(*phase, DataType::real) == 20,
           "one turn at 2^-20 takes 20 bits");
 
-    const std::optional<Bound> wave =
-            inference.bound(lfo.wave, Operation::source);
+    const std::optional<Bound> wave = inference.bound(lfo.wave.result);
     check(is(wave, 4.0f, step, true),
           "the wave is carried at the sink's step, and bounded at 4.0");
     check(wave && bits(*wave, DataType::real) == 17,
           "a 17-bit wave: a bound four times the peak of 1.0, since the fold's "
           "bound is a whole turn rather than a half, and one less is the "
           "larger of the two");
-    check(is(inference.bound(lfo.sink, WaveSink::wave), 8.0f, step, true),
+    check(is(inference.bound(lfo.sink.wave), 8.0f, step, true),
           "the sink states its own format");
 
     Walk walk;
-    walk.from(lfo.sink, WaveSink::wave);
+    walk.from(lfo.sink.wave);
     check(walk.refusals().empty(), "and the LFO's diagram walks");
 }
 
@@ -1274,22 +1239,23 @@ void test_the_lfo() {
 
 
 void test_a_stated_bound_that_admits_one_value() {
-    struct OneValue : Parameter {
-        enum Pin { a, count };
+    Diagram d;
+    struct OneValue {
+        explicit OneValue(Operation &diagram)
+            : a{diagram, {DataType::real, real_bound(0.0f, step, false)}} {}
 
-        OneValue()
-            : Parameter({{DataType::real, real_bound(0.0f, step, false)}}) {}
+        Source a;
     };
 
-    OneValue knobs;
+    OneValue knobs{d};
     Constant one{1.0f};
     Sum sum{2};
-    sum.pins[Operation::sink]     = {&knobs, OneValue::a};
-    sum.pins[Operation::sink + 1] = {&one, Constant::source};
-    GainSink sink;
-    sink.pins[GainSink::gain] = {&sum, Operation::source};
+    sum.operands[0] = knobs.a;
+    sum.operands[1] = one.result;
+    GainSink sink{d};
+    sink.gain = sum.result;
 
-    const Inference inference             = walk({&sink});
+    const Inference inference             = walk(sink.gain);
     const std::vector<std::string> &notes = inference.notes();
     check(!notes.empty()
                   && notes.front().find("one value") != std::string::npos,
@@ -1298,19 +1264,20 @@ void test_a_stated_bound_that_admits_one_value() {
 
 
 void test_a_multiplexer_of_two_sets() {
+    Diagram d;
     // one source of a set of two, one of a set of three: not one set
     Constant index{DataType::natural, 0.0f, natural_max(1)};
     Constant on{DataType::natural, 1.0f, natural_max(1)};
     Constant running{DataType::natural, 1.0f, natural_max(2)};
     Multiplexer choice{2};
-    choice.pins[Multiplexer::pin_index] = {&index, Constant::source};
-    choice.pins[Multiplexer::value]     = {&on, Constant::source};
-    choice.pins[Multiplexer::value + 1] = {&running, Constant::source};
+    choice.pin_index = index.result;
+    choice.value(0)  = on.result;
+    choice.value(1)  = running.result;
 
-    CountSink sink{3};
-    sink.pins[CountSink::number] = {&choice, Operation::source};
+    CountSink sink{d, 3};
+    sink.number = choice.result;
 
-    const Inference inference = walk({&sink});
+    const Inference inference = walk(sink.number);
     bool said                 = false;
     for (const std::string &note : inference.notes()) {
         said = said || note.find("one set") != std::string::npos;
@@ -1330,40 +1297,34 @@ void test_a_multiplexer_of_two_sets() {
 
 // Thirty-two voices, each holding two envelopes: one type of card, twice. How
 // many there are is said at the parameters and nowhere else.
-struct TwoEnvelopes : CspGraph {
-    EnvelopeKnobs amp_knobs;
-    EnvelopeKnobs mod_knobs;
-    GainSink amp_sink;
-    GainSink mod_sink;
+struct TwoEnvelopes : Operation {
+    EnvelopeKnobs amp_knobs{*this, voice_count};
+    EnvelopeKnobs mod_knobs{*this, voice_count};
+    GainSink amp_sink{*this, voice_count};
+    GainSink mod_sink{*this, voice_count};
     EnvelopeCard amp;
     EnvelopeCard mod;
 
     TwoEnvelopes() {
-        for (Parameter *stack : std::initializer_list<Parameter *>{
-                     &amp_knobs, &mod_knobs, &amp_sink, &mod_sink}) {
-            stack->size = voice_count;
-            add(*stack);
-        }
         connect(amp, amp_knobs);
         connect(mod, mod_knobs);
-        amp_sink.pins[GainSink::gain] = {&amp, EnvelopeCard::output};
-        mod_sink.pins[GainSink::gain] = {&mod, EnvelopeCard::output};
-
-        add(amp);
-        add(mod);
+        amp_sink.gain = amp.output;
+        mod_sink.gain = mod.output;
     }
 };
 
 // A card that computes and holds nothing: what it is given, and a change added.
-struct Adder : Node {
-    enum Pin { value, change, sum, count };
+struct Adder : Operation {
+    Source value{*this};
+    Source change{*this};
+    Sink sum{*this};
 
     Sum added{2};
 
-    Adder() : Node(count) {
-        added.pins[Operation::sink]     = {this, value};
-        added.pins[Operation::sink + 1] = {this, change};
-        pins[sum]                       = PinRef{&added, Operation::source};
+    Adder() {
+        added.operands[0] = value;
+        added.operands[1] = change;
+        sum               = added.result;
     }
 };
 
@@ -1378,20 +1339,15 @@ void show_the_cards() {
             "\nthirty-two voices, each holding two envelopes of one type:\n\n");
     std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
                 "bits");
-    show("the amp envelope's level", inference, voices.amp.level,
-         State::source);
-    show("the amp envelope's stage", inference, voices.amp.stage,
-         State::source);
-    show("the mod envelope's level", inference, voices.mod.level,
-         State::source);
-    show("the mod envelope's stage", inference, voices.mod.stage,
-         State::source);
-    show("the amp gain, a parameter", inference, voices.amp_sink,
-         GainSink::gain);
+    show("the amp envelope's level", inference, voices.amp.level.result);
+    show("the amp envelope's stage", inference, voices.amp.stage.result);
+    show("the mod envelope's level", inference, voices.mod.level.result);
+    show("the mod envelope's stage", inference, voices.mod.stage.result);
+    show("the amp gain, a parameter", inference, voices.amp_sink.gain);
     std::printf("\n%-26s %10d\n", "of the amp level there are",
-                inference.count(voices.amp.level, State::source));
+                inference.count(voices.amp.level.result));
     std::printf("%-26s %10d\n", "of the mod stage there are",
-                inference.count(voices.mod.stage, State::source));
+                inference.count(voices.mod.stage.result));
     for (const std::string &note : inference.notes()) {
         std::printf("NOTE %s\n", note.c_str());
     }
@@ -1403,16 +1359,14 @@ void test_an_envelope_is_a_card() {
     Inference inference;
     inference.of(envelope);
 
-    check(is(inference.bound(envelope.card, EnvelopeCard::output), 2.0f,
-             level_step, false),
-          "a card's source pin has the bound of what gives it");
-    check(is(inference.bound(envelope.card, EnvelopeCard::rate_attack), 1.0f,
-             rate_step, false),
-          "and its sink pin the bound of what it is given");
-    check(inference.type(envelope.card, EnvelopeCard::gate)
-                  == DataType::natural,
+    check(is(inference.bound(envelope.card.output), 2.0f, level_step, false),
+          "an operation's sink has the bound of what feeds it inside");
+    check(is(inference.bound(envelope.card.rate_attack), 1.0f, rate_step,
+             false),
+          "and its source the bound of what it is given");
+    check(inference.type(envelope.card.gate) == DataType::natural,
           "a card's pin has the data type of what it is wired to");
-    check(inference.count(envelope.card.level, State::source) == 1,
+    check(inference.count(envelope.card.level.result) == 1,
           "an envelope nothing stacked feeds is one");
 }
 
@@ -1423,17 +1377,15 @@ void test_two_cards_of_one_type() {
 
     check(inference.notes().empty(),
           "a stack of voices that each hold two envelopes is a diagram");
-    check(inference.count(voices.amp.level, State::source) == voice_count
-                  && inference.count(voices.mod.stage, State::source)
-                             == voice_count,
+    check(inference.count(voices.amp.level.result) == voice_count
+                  && inference.count(voices.mod.stage.result) == voice_count,
           "what a stack feeds is as many as the stack, a state in a card too");
-    check(is(inference.bound(voices.mod.level, State::source), 2.0f, level_step,
-             false),
+    check(is(inference.bound(voices.mod.level.result), 2.0f, level_step, false),
           "each card's state has the bound it has alone");
 
     Walk walk;
-    walk.from(voices.amp_sink, GainSink::gain);
-    walk.from(voices.mod_sink, GainSink::gain);
+    walk.from(voices.amp_sink.gain);
+    walk.from(voices.mod_sink.gain);
     check(walk.refusals().empty(), "the walk passes through a card's pins");
     check(count_of(walk, Step::Kind::state_write, &voices.amp.level) == 1
                   && count_of(walk, Step::Kind::state_write, &voices.mod.level)
@@ -1442,72 +1394,78 @@ void test_two_cards_of_one_type() {
 }
 
 void test_a_state_closed_through_a_card() {
-    LfoKnobs knobs;
-    WaveSink sink;
-    State phase;
+    Diagram d;
+    LfoKnobs knobs{d};
+    WaveSink sink{d};
+    Delay phase;
     Adder advance;
-    advance.pins[Adder::value]  = {&phase, State::source};
-    advance.pins[Adder::change] = {&knobs, LfoKnobs::rate};
-    phase.pins[State::sink]     = {&advance, Adder::sum, Overflow::wrap};
-    sink.pins[WaveSink::wave]   = {&phase, State::source};
+    advance.value          = phase.result;
+    advance.change         = knobs.rate;
+    phase.operand          = advance.sum;
+    phase.operand.overflow = Overflow::wrap;
+    sink.wave              = phase.result;
 
-    const Inference inference = walk({&sink});
+    const Inference inference = walk(sink.wave);
     check(inference.notes().empty(),
           "a state whose change is computed in a card is a diagram");
-    check(is(inference.bound(phase, State::source), 1.0f, rate_step, false),
+    check(is(inference.bound(phase.result), 1.0f, rate_step, false),
           "a state's own term is left out through a card's pin");
 }
 
 void test_a_step_through_a_card() {
-    Parameter knobs({{DataType::real, real_bound(2.0f, step, true)},
-                     {DataType::real, real_bound(1.0f, step, false)}});
-    GainSink sink;
+    Diagram d;
+    Knobs knobs{d,
+                {{DataType::real, real_bound(2.0f, step, true)},
+                 {DataType::real, real_bound(1.0f, step, false)}}};
+    GainSink sink{d};
     Product product{2};
-    product.pins[Operation::sink]     = {&knobs, 0};
-    product.pins[Operation::sink + 1] = {&knobs, 1};
+    product.operands[0] = knobs[0];
+    product.operands[1] = knobs[1];
     Adder card;
-    card.pins[Adder::value]   = {&knobs, 0};
-    card.pins[Adder::change]  = {&product, Operation::source};
-    sink.pins[GainSink::gain] = {&card, Adder::sum};
+    card.value  = knobs[0];
+    card.change = product.result;
+    sink.gain   = card.sum;
 
-    const Inference inference = walk({&sink});
+    const Inference inference = walk(sink.gain);
     check(inference.notes().empty(), "a product read through a card fits");
-    check(is(inference.bound(product, Operation::source), 2.0f, step, true),
+    check(is(inference.bound(product.result), 2.0f, step, true),
           "a value read through a card's pin is carried at its reader's step");
-    check(is(inference.bound(card, Adder::change), 2.0f, step, true),
+    check(is(inference.bound(card.change), 2.0f, step, true),
           "and the card's pin carries what the value does");
 }
 
 void test_the_counts_a_card_is_given() {
+    Diagram d;
     {
-        Stacked channels{channel_count};
-        Stacked voices{voice_count};
-        Stacked sink{voice_count};
+        Stacked channels{d, Side::source, channel_count};
+        Stacked voices{d, Side::source, voice_count};
+        Stacked sink{d, Side::sink, voice_count};
         Adder card;
-        card.pins[Adder::value]   = {&channels, Stacked::value};
-        card.pins[Adder::change]  = {&voices, Stacked::value};
-        sink.pins[Stacked::value] = {&card, Adder::sum, Overflow::saturate};
-        check(says(walk({&sink}), "16 into 32"),
+        card.value          = channels.value;
+        card.change         = voices.value;
+        sink.value          = card.sum;
+        sink.value.overflow = Overflow::saturate;
+        check(says(walk(sink.value), "16 into 32"),
               "two stacks of different counts are refused in a card as well");
     }
     {
-        Stacked knob{1};
-        Stacked sink{voice_count};
+        Stacked knob{d, Side::source, 1};
+        Stacked sink{d, Side::sink, voice_count};
         Adder card;
-        card.pins[Adder::value]   = {&knob, Stacked::value};
-        card.pins[Adder::change]  = {&knob, Stacked::value};
-        sink.pins[Stacked::value] = {&card, Adder::sum, Overflow::saturate};
-        const Inference inference = walk({&sink});
-        check(inference.notes().empty()
-                      && inference.count(card, Adder::sum) == 1,
+        card.value                = knob.value;
+        card.change               = knob.value;
+        sink.value                = card.sum;
+        sink.value.overflow       = Overflow::saturate;
+        const Inference inference = walk(sink.value);
+        check(inference.notes().empty() && inference.count(card.sum) == 1,
               "what nothing stacked feeds is one value, whatever reads it");
     }
     {
         EnvelopeCard card;
-        GainSink sink;
-        sink.pins[GainSink::gain] = {&card, EnvelopeCard::output};
+        GainSink sink{d};
+        sink.gain = card.output;
         Walk walk;
-        walk.from(sink, GainSink::gain);
+        walk.from(sink.gain);
         bool all_open = !walk.refusals().empty();
         for (const Refusal &refusal : walk.refusals()) {
             all_open = all_open && refusal.kind == Refusal::Kind::open_pin;
@@ -1522,18 +1480,18 @@ void test_the_counts_a_card_is_given() {
 struct Negated : Product {
     Constant minus_one{-1.0f};
 
-    Negated(const Node &node, int pin) : Product(2) {
-        pins[Operation::sink]     = PinRef{&node, pin};
-        pins[Operation::sink + 1] = PinRef{&minus_one, Constant::source};
+    explicit Negated(const Pin &value) : Product(2) {
+        operands[0] = value;
+        operands[1] = minus_one.result;
     }
 };
 
 // A sink with room for whatever a test adds up.
-struct RoomySink : Parameter {
-    enum Pin { value, count };
+struct RoomySink {
+    explicit RoomySink(Operation &diagram)
+        : value{diagram, {DataType::real, real_bound(64.0f, step, true)}} {}
 
-    RoomySink()
-        : Parameter({{DataType::real, real_bound(64.0f, step, true)}}) {}
+    Sink value;
 };
 
 bool reaches(const std::optional<Bound> &bound, float magnitude, Sign sign) {
@@ -1542,227 +1500,226 @@ bool reaches(const std::optional<Bound> &bound, float magnitude, Sign sign) {
 }
 
 void test_a_sum_is_counted_on_each_side_of_zero() {
-    TwoKnobs knobs{2.0f, false, 3.0f, false};
-    TwoKnobs more{2.0f, true, 3.0f, false};
-    Negated minus_b{knobs, TwoKnobs::b};
-    Negated minus_c{more, TwoKnobs::b};
+    Diagram d;
+    TwoKnobs knobs{d, 2.0f, false, 3.0f, false};
+    TwoKnobs more{d, 2.0f, true, 3.0f, false};
+    Negated minus_b{knobs.b};
+    Negated minus_c{more.b};
 
     Sum difference{2};
-    difference.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-    difference.pins[Operation::sink + 1] = {&minus_b, Operation::source};
+    difference.operands[0] = knobs.a;
+    difference.operands[1] = minus_b.result;
     Sum from_signed{2};
-    from_signed.pins[Operation::sink]     = {&more, TwoKnobs::a};
-    from_signed.pins[Operation::sink + 1] = {&minus_b, Operation::source};
+    from_signed.operands[0] = more.a;
+    from_signed.operands[1] = minus_b.result;
     Sum less_two{3};
-    less_two.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-    less_two.pins[Operation::sink + 1] = {&minus_b, Operation::source};
-    less_two.pins[Operation::sink + 2] = {&minus_c, Operation::source};
+    less_two.operands[0] = knobs.a;
+    less_two.operands[1] = minus_b.result;
+    less_two.operands[2] = minus_c.result;
     Sum both_negative{2};
-    both_negative.pins[Operation::sink]     = {&minus_b, Operation::source};
-    both_negative.pins[Operation::sink + 1] = {&minus_c, Operation::source};
+    both_negative.operands[0] = minus_b.result;
+    both_negative.operands[1] = minus_c.result;
     Sum nested{2};
-    nested.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-    nested.pins[Operation::sink + 1] = {&both_negative, Operation::source};
+    nested.operands[0] = knobs.a;
+    nested.operands[1] = both_negative.result;
 
     Sum all{4};
-    all.pins[Operation::sink]     = {&difference, Operation::source};
-    all.pins[Operation::sink + 1] = {&from_signed, Operation::source};
-    all.pins[Operation::sink + 2] = {&less_two, Operation::source};
-    all.pins[Operation::sink + 3] = {&nested, Operation::source};
-    RoomySink sink;
-    sink.pins[RoomySink::value] = {&all, Operation::source};
+    all.operands[0] = difference.result;
+    all.operands[1] = from_signed.result;
+    all.operands[2] = less_two.result;
+    all.operands[3] = nested.result;
+    RoomySink sink{d};
+    sink.value = all.result;
 
-    const Inference inference = walk({&sink});
+    const Inference inference = walk(sink.value);
     check(inference.notes().empty(), "the sums fit the sink they are read by");
-    const std::optional<Bound> negation =
-            inference.bound(minus_b, Operation::source);
+    const std::optional<Bound> negation = inference.bound(minus_b.result);
     check(reaches(negation, 3.0f, Sign::non_positive)
                   && to_text(*negation, DataType::real).find("negative")
                              != std::string::npos,
           "the negation of an unsigned value cannot be positive");
-    check(reaches(inference.bound(difference, Operation::source), 3.0f,
-                  Sign::either),
+    check(reaches(inference.bound(difference.result), 3.0f, Sign::either),
           "an unsigned 2 less an unsigned 3 reaches as far as the larger");
-    check(reaches(inference.bound(from_signed, Operation::source), 5.0f,
-                  Sign::either),
+    check(reaches(inference.bound(from_signed.result), 5.0f, Sign::either),
           "a signed 2 less an unsigned 3 adds below zero, and reaches 5");
-    check(reaches(inference.bound(less_two, Operation::source), 6.0f,
-                  Sign::either),
+    check(reaches(inference.bound(less_two.result), 6.0f, Sign::either),
           "two values of 3 subtracted add up below zero, and reach 6");
-    check(reaches(inference.bound(both_negative, Operation::source), 6.0f,
+    check(reaches(inference.bound(both_negative.result), 6.0f,
                   Sign::non_positive),
           "a sum of values that cannot be positive cannot be positive");
-    check(reaches(inference.bound(nested, Operation::source), 6.0f,
-                  Sign::either),
+    check(reaches(inference.bound(nested.result), 6.0f, Sign::either),
           "a sum that cannot be positive is subtracted like a negation");
 }
 
 void test_a_product_multiplies_signs() {
-    TwoKnobs knobs{2.0f, false, 3.0f, false};
-    TwoKnobs more{2.0f, true, 3.0f, false};
-    Negated minus_b{knobs, TwoKnobs::b};
-    Negated minus_c{more, TwoKnobs::b};
+    Diagram d;
+    TwoKnobs knobs{d, 2.0f, false, 3.0f, false};
+    TwoKnobs more{d, 2.0f, true, 3.0f, false};
+    Negated minus_b{knobs.b};
+    Negated minus_c{more.b};
 
     Product two_negative{2};
-    two_negative.pins[Operation::sink]     = {&minus_b, Operation::source};
-    two_negative.pins[Operation::sink + 1] = {&minus_c, Operation::source};
+    two_negative.operands[0] = minus_b.result;
+    two_negative.operands[1] = minus_c.result;
     Product one_negative{2};
-    one_negative.pins[Operation::sink]     = {&minus_b, Operation::source};
-    one_negative.pins[Operation::sink + 1] = {&knobs, TwoKnobs::a};
+    one_negative.operands[0] = minus_b.result;
+    one_negative.operands[1] = knobs.a;
     Product one_either{2};
-    one_either.pins[Operation::sink]     = {&more, TwoKnobs::a};
-    one_either.pins[Operation::sink + 1] = {&knobs, TwoKnobs::a};
+    one_either.operands[0] = more.a;
+    one_either.operands[1] = knobs.a;
 
     Sum all{3};
-    all.pins[Operation::sink]     = {&two_negative, Operation::source};
-    all.pins[Operation::sink + 1] = {&one_negative, Operation::source};
-    all.pins[Operation::sink + 2] = {&one_either, Operation::source};
-    RoomySink sink;
-    sink.pins[RoomySink::value] = {&all, Operation::source};
+    all.operands[0] = two_negative.result;
+    all.operands[1] = one_negative.result;
+    all.operands[2] = one_either.result;
+    RoomySink sink{d};
+    sink.value = all.result;
 
-    const Inference inference = walk({&sink});
-    check(reaches(inference.bound(two_negative, Operation::source), 9.0f,
+    const Inference inference = walk(sink.value);
+    check(reaches(inference.bound(two_negative.result), 9.0f,
                   Sign::non_negative),
           "two values that cannot be positive give a product that cannot be "
           "negative");
-    check(reaches(inference.bound(one_negative, Operation::source), 6.0f,
+    check(reaches(inference.bound(one_negative.result), 6.0f,
                   Sign::non_positive),
           "one that cannot be positive gives a product that cannot be either");
-    check(reaches(inference.bound(one_either, Operation::source), 4.0f,
-                  Sign::either),
+    check(reaches(inference.bound(one_either.result), 4.0f, Sign::either),
           "one operand that may be either lets the product change sign");
 }
 
 void test_a_maximum_and_a_minimum_reach_differently() {
-    TwoKnobs knobs{8.0f, true, 2.0f, false};
+    Diagram d;
+    TwoKnobs knobs{d, 8.0f, true, 2.0f, false};
     Constant zero{0.0f};
 
     Maximum signed_or_zero{2};
-    signed_or_zero.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-    signed_or_zero.pins[Operation::sink + 1] = {&zero, Constant::source};
+    signed_or_zero.operands[0] = knobs.a;
+    signed_or_zero.operands[1] = zero.result;
     Minimum signed_and_zero{2};
-    signed_and_zero.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-    signed_and_zero.pins[Operation::sink + 1] = {&zero, Constant::source};
+    signed_and_zero.operands[0] = knobs.a;
+    signed_and_zero.operands[1] = zero.result;
     Maximum unsigned_or_zero{2};
-    unsigned_or_zero.pins[Operation::sink]     = {&knobs, TwoKnobs::b};
-    unsigned_or_zero.pins[Operation::sink + 1] = {&zero, Constant::source};
+    unsigned_or_zero.operands[0] = knobs.b;
+    unsigned_or_zero.operands[1] = zero.result;
     Minimum unsigned_and_zero{2};
-    unsigned_and_zero.pins[Operation::sink]     = {&knobs, TwoKnobs::b};
-    unsigned_and_zero.pins[Operation::sink + 1] = {&zero, Constant::source};
+    unsigned_and_zero.operands[0] = knobs.b;
+    unsigned_and_zero.operands[1] = zero.result;
     Maximum larger{2};
-    larger.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-    larger.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
+    larger.operands[0] = knobs.a;
+    larger.operands[1] = knobs.b;
     Minimum smaller{2};
-    smaller.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-    smaller.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
+    smaller.operands[0] = knobs.a;
+    smaller.operands[1] = knobs.b;
     AbsoluteValue folded;
-    folded.pins[Operation::sink] = {&knobs, TwoKnobs::a};
+    folded.operands[0] = knobs.a;
 
     Sum all{7};
-    int pin = Operation::sink;
-    for (const Node *node : std::initializer_list<const Node *>{
+    std::size_t at = 0;
+    for (const Computation *one : std::initializer_list<const Computation *>{
                  &signed_or_zero, &signed_and_zero, &unsigned_or_zero,
                  &unsigned_and_zero, &larger, &smaller, &folded}) {
-        all.pins[static_cast<std::size_t>(pin++)] =
-                PinRef{node, Operation::source};
+        all.operands[at++] = one->result;
     }
-    RoomySink sink;
-    sink.pins[RoomySink::value] = {&all, Operation::source};
+    RoomySink sink{d};
+    sink.value = all.result;
 
-    const Inference inference = walk({&sink});
-    check(reaches(inference.bound(signed_or_zero, Operation::source), 8.0f,
+    const Inference inference = walk(sink.value);
+    check(reaches(inference.bound(signed_or_zero.result), 8.0f,
                   Sign::non_negative),
           "a maximum with zero cannot be negative");
-    check(reaches(inference.bound(signed_and_zero, Operation::source), 8.0f,
+    check(reaches(inference.bound(signed_and_zero.result), 8.0f,
                   Sign::non_positive),
           "a minimum with zero cannot be positive");
-    check(is(inference.bound(unsigned_or_zero, Operation::source), 2.0f, step,
-             false),
+    check(is(inference.bound(unsigned_or_zero.result), 2.0f, step, false),
           "a maximum of an unsigned value and zero is the value itself");
-    check(reaches(inference.bound(unsigned_and_zero, Operation::source), 0.0f,
+    check(reaches(inference.bound(unsigned_and_zero.result), 0.0f,
                   Sign::non_negative),
           "a minimum of an unsigned value and zero is zero");
-    check(reaches(inference.bound(larger, Operation::source), 8.0f,
-                  Sign::non_negative),
+    check(reaches(inference.bound(larger.result), 8.0f, Sign::non_negative),
           "a maximum can be negative only when both operands can");
-    check(reaches(inference.bound(smaller, Operation::source), 8.0f,
-                  Sign::either),
+    check(reaches(inference.bound(smaller.result), 8.0f, Sign::either),
           "a minimum can be negative when either operand can");
-    check(is(inference.bound(folded, Operation::source), 8.0f, step, false),
+    check(is(inference.bound(folded.result), 8.0f, step, false),
           "an absolute value cannot be negative, at its operand's magnitude");
 }
 
 // ---- what the spec says of each computation, and of what is refused -------
 
 void test_a_multiplexer_of_reals() {
-    Parameter knobs({{DataType::real, real_bound(8.0f, step, true)},
-                     {DataType::real, real_bound(2.0f, fine_step, false)},
-                     {DataType::natural, natural_max(1)}});
+    Diagram d;
+    Knobs knobs{d,
+                {{DataType::real, real_bound(8.0f, step, true)},
+                 {DataType::real, real_bound(2.0f, fine_step, false)},
+                 {DataType::natural, natural_max(1)}}};
     Multiplexer either{2};
-    either.pins[Multiplexer::pin_index] = {&knobs, 2};
-    either.pins[Multiplexer::value]     = {&knobs, 0};
-    either.pins[Multiplexer::value + 1] = {&knobs, 1};
-    WideSink sink;
-    sink.pins[WideSink::fine] = {&either, Operation::source};
+    either.pin_index = knobs[2];
+    either.value(0)  = knobs[0];
+    either.value(1)  = knobs[1];
+    WideSink sink{d};
+    sink.fine = either.result;
 
-    const Inference inference = walk({&sink});
+    const Inference inference = walk(d);
     check(inference.notes().empty(), "a multiplexer of two reals is a diagram");
-    check(is(inference.bound(either, Operation::source), 8.0f, fine_step, true),
+    check(is(inference.bound(either.result), 8.0f, fine_step, true),
           "a multiplexer has the largest magnitude and the finest step of its "
           "values, and can be negative if any of them can");
 }
 
 void test_the_identities() {
-    TwoKnobs knobs{8.0f, true, 1.0f, false};
+    Diagram d;
+    TwoKnobs knobs{d, 8.0f, true, 1.0f, false};
     Constant one{1.0f};
     Constant zero{0.0f};
     Product same{2};
-    same.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-    same.pins[Operation::sink + 1] = {&one, Constant::source};
+    same.operands[0] = knobs.a;
+    same.operands[1] = one.result;
     Sum also{2};
-    also.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-    also.pins[Operation::sink + 1] = {&zero, Constant::source};
-    WideSink sink;
-    sink.pins[WideSink::coarse] = {&same, Operation::source};
-    sink.pins[WideSink::fine]   = {&also, Operation::source};
+    also.operands[0] = knobs.a;
+    also.operands[1] = zero.result;
+    WideSink sink{d};
+    sink.coarse = same.result;
+    sink.fine   = also.result;
 
-    const Inference inference = walk({&sink});
+    const Inference inference = walk(d);
     check(inference.notes().empty(), "an identity changes no bound");
-    check(is(inference.bound(same, Operation::source), 8.0f, step, true),
+    check(is(inference.bound(same.result), 8.0f, step, true),
           "a product by one is the other factor, at its magnitude and step");
-    check(is(inference.bound(also, Operation::source), 8.0f, step, true),
+    check(is(inference.bound(also.result), 8.0f, step, true),
           "a sum with zero is the other operand");
 }
 
 void test_the_data_type_a_computation_takes() {
-    Parameter knobs({{DataType::natural, natural_max(2)},
-                     {DataType::real, real_bound(8.0f, step, true)}});
+    Diagram d;
+    Knobs knobs{d,
+                {{DataType::natural, natural_max(2)},
+                 {DataType::real, real_bound(8.0f, step, true)}}};
     {
         Comparator mixed;
-        mixed.pins[Operation::sink]     = {&knobs, 0};
-        mixed.pins[Operation::sink + 1] = {&knobs, 1};
-        CountSink sink{1};
-        sink.pins[CountSink::number] = {&mixed, Operation::source};
-        check(says(walk({&sink}), "data type"),
+        mixed.operands[0] = knobs[0];
+        mixed.operands[1] = knobs[1];
+        CountSink sink{d, 1};
+        sink.number = mixed.result;
+        check(says(walk(sink.number), "data type"),
               "a comparator of a natural and a real is refused");
     }
     {
         Sum mixed{2};
-        mixed.pins[Operation::sink]     = {&knobs, 0};
-        mixed.pins[Operation::sink + 1] = {&knobs, 1};
-        GainSink sink;
-        sink.pins[GainSink::gain] = {&mixed, Operation::source};
-        check(says(walk({&sink}), "data type"),
+        mixed.operands[0] = knobs[0];
+        mixed.operands[1] = knobs[1];
+        GainSink sink{d};
+        sink.gain = mixed.result;
+        check(says(walk(sink.gain), "data type"),
               "a natural in a sum is refused, since a natural is not "
               "arithmetic");
     }
 }
 
 void test_a_real_whose_step_is_one_or_more() {
-    Parameter knobs({{DataType::real, real_bound(8.0f, 1.0f, false)}});
-    GainSink sink;
-    sink.pins[GainSink::gain] = {&knobs, 0};
-    check(says(walk({&sink}), "step is one or more"),
+    Diagram d;
+    Knobs knobs{d, {{DataType::real, real_bound(8.0f, 1.0f, false)}}};
+    GainSink sink{d};
+    sink.gain = knobs[0];
+    check(says(walk(sink.gain), "step is one or more"),
           "a real stated at a step of one is refused");
 }
 
@@ -1776,49 +1733,52 @@ void test_the_bits_of_the_specs_examples() {
 }
 
 void test_a_state_through_a_product_closes_into_nothing() {
-    TwoKnobs knobs{8.0f, false, 1.0f, false};
-    State level;
+    Diagram d;
+    TwoKnobs knobs{d, 8.0f, false, 1.0f, false};
+    Delay level;
     Product scaled{2};
-    scaled.pins[Operation::sink]     = {&level, State::source};
-    scaled.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
-    level.pins[State::sink] = {&scaled, Operation::source, Overflow::saturate};
-    GainSink sink;
-    sink.pins[GainSink::gain] = {&level, State::source};
+    scaled.operands[0]     = level.result;
+    scaled.operands[1]     = knobs.b;
+    level.operand          = scaled.result;
+    level.operand.overflow = Overflow::saturate;
+    GainSink sink{d};
+    sink.gain = level.result;
 
-    const Inference inference = walk({&sink});
-    check(!inference.bound(level, State::source)
-                  && says(inference, "never settles"),
+    const Inference inference = walk(sink.gain);
+    check(!inference.bound(level.result) && says(inference, "never settles"),
           "a state fed back through a product with another value closes into "
           "nothing, and the diagram is refused");
 }
 
 void test_the_inference_refuses_a_loop_with_no_state() {
+    Diagram d;
     const char *refused = "depends on itself with no state between";
     {
         Sum stuck{1};
-        stuck.pins[Operation::sink] = {&stuck, Operation::source};
-        GainSink sink;
-        sink.pins[GainSink::gain] = {&stuck, Operation::source};
-        check(says(walk({&sink}), refused),
+        stuck.operands[0] = stuck.result;
+        GainSink sink{d};
+        sink.gain = stuck.result;
+        check(says(walk(sink.gain), refused),
               "a value that depends on itself is refused by the inference");
     }
     {
-        struct Ring : Node {
-            enum Pin { a, b, count };
+        struct Ring : Operation {
+            Source a{*this};
+            Sink b{*this};
 
-            Ring() : Node(count) {
-                pins[a] = PinRef{this, b};
-                pins[b] = PinRef{this, a};
+            Ring() {
+                a = b;
+                b = a;
             }
         };
 
         Ring ring;
-        GainSink sink;
-        sink.pins[GainSink::gain] = {&ring, Ring::a};
-        check(says(walk({&sink}), refused),
+        GainSink sink{d};
+        sink.gain = ring.a;
+        check(says(walk(sink.gain), refused),
               "and so are a card's pins wired in a ring");
         Walk backward;
-        backward.from(sink, GainSink::gain);
+        backward.from(sink.gain);
         check(backward.refusals().size() == 1
                       && backward.refusals().front().kind
                                  == Refusal::Kind::self_dependent,
@@ -1827,6 +1787,7 @@ void test_the_inference_refuses_a_loop_with_no_state() {
 }
 
 void test_the_walk_starts_from_the_sinks() {
+    Diagram d;
     {
         TwoEnvelopes voices;
         Walk walk;
@@ -1838,23 +1799,22 @@ void test_the_walk_starts_from_the_sinks() {
                       && count_of(walk, Step::Kind::state_write,
                                   &voices.mod.level)
                                  == 1,
-              "the backward walk starts from every sink the graph has");
+              "the backward walk starts from every sink the diagram has");
     }
     {
-        TwoKnobs knobs{2.0f, false, 2.0f, false};
+        TwoKnobs knobs{d, 2.0f, false, 2.0f, false};
         Sum shared{2};
-        shared.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-        shared.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
+        shared.operands[0] = knobs.a;
+        shared.operands[1] = knobs.b;
         Sum dead{2};
-        dead.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-        dead.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
-        WideSink sink;
-        sink.pins[WideSink::coarse] = {&shared, Operation::source};
-        sink.pins[WideSink::fine]   = {&shared, Operation::source};
+        dead.operands[0] = knobs.a;
+        dead.operands[1] = knobs.b;
+        WideSink sink{d};
+        sink.coarse = shared.result;
+        sink.fine   = shared.result;
 
-        Graph graph{&knobs, &shared, &dead, &sink};
         Walk walk;
-        walk.of(graph);
+        walk.of(d);
         check(count_of(walk, Step::Kind::operation, &shared) == 1,
               "a part that two sinks both need is computed once");
         check(count_of(walk, Step::Kind::operation, &dead) == 0,
@@ -1866,26 +1826,20 @@ void test_the_walk_starts_from_the_sinks() {
 
 // Sixteen channels that each hold a card, and thirty-two voices that each
 // select one channel's card. The multiplexer has one wire, to the card's pin.
-struct SelectedCards : CspGraph {
-    ChannelKnobs channels;
-    VoiceKnobs knobs;
-    VoiceSink sink;
+struct SelectedCards : Operation {
+    ChannelKnobs channels{*this};
+    VoiceKnobs knobs{*this};
+    VoiceSink sink{*this};
 
     Adder mix; // a card of every channel: two of its targets added
     Multiplexer selected{1};
 
     SelectedCards() {
-        mix.pins[Adder::value]  = {&channels, ChannelKnobs::target_attack};
-        mix.pins[Adder::change] = {&channels, ChannelKnobs::target_decay};
-        selected.pins[Multiplexer::node_index] = {&knobs, VoiceKnobs::channel};
-        selected.pins[Multiplexer::value]      = {&mix, Adder::sum};
-        sink.pins[VoiceSink::cutoff]           = {&selected, Operation::source};
-
-        add(channels);
-        add(knobs);
-        add(sink);
-        add(mix);
-        add(selected);
+        mix.value                = channels.target_attack;
+        mix.change               = channels.target_decay;
+        selected.operation_index = knobs.channel;
+        selected.value(0)        = mix.sum;
+        sink.cutoff              = selected.result;
     }
 };
 
@@ -1897,13 +1851,12 @@ void show_the_selected_cards() {
     std::printf("\nthirty-two voices, each selecting one card of sixteen:\n\n");
     std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
                 "bits");
-    show("a channel card's sum", inference, voices.mix, Adder::sum);
-    show("the sum a voice selects", inference, voices.selected,
-         Operation::source);
+    show("a channel card's sum", inference, voices.mix.sum);
+    show("the sum a voice selects", inference, voices.selected.result);
     std::printf("\n%-26s %10d\n", "of a card's sum there are",
-                inference.count(voices.mix, Adder::sum));
+                inference.count(voices.mix.sum));
     std::printf("%-26s %10d\n", "of the selected there are",
-                inference.count(voices.selected, Operation::source));
+                inference.count(voices.selected.result));
     for (const std::string &note : inference.notes()) {
         std::printf("NOTE %s\n", note.c_str());
     }
@@ -1911,24 +1864,24 @@ void show_the_selected_cards() {
 }
 
 void test_a_voice_selects_a_card_of_a_stack() {
+    Diagram d;
     {
         SelectedCards voices;
         Inference inference;
         inference.of(voices);
         check(inference.notes().empty(),
               "a stack of voices selecting from a stack of cards is a diagram");
-        check(inference.count(voices.mix, Adder::sum) == channel_count
-                      && inference.count(voices.selected, Operation::source)
-                                 == voice_count,
+        check(inference.count(voices.mix.sum) == channel_count
+                      && inference.count(voices.selected.result) == voice_count,
               "there are as many of the card as channels, and as many of what "
               "is selected as voices");
-        check(is(inference.bound(voices.selected, Operation::source), 4.0f,
-                 target_step, false),
+        check(is(inference.bound(voices.selected.result), 4.0f, target_step,
+                 false),
               "what is selected has the bound of the card's pin");
     }
     {
         SelectedCards voices;
-        voices.knobs.stated[VoiceKnobs::channel].bound = natural_max(7);
+        voices.knobs.channel.stated->bound = natural_max(7);
         Inference inference;
         inference.of(voices);
         check(says(inference, "its max is 7 and there are 16"),
@@ -1936,155 +1889,146 @@ void test_a_voice_selects_a_card_of_a_stack() {
     }
     {
         SelectedCards voices;
-        voices.sink.pins[VoiceSink::cutoff] = {&voices.mix, Adder::sum};
+        voices.sink.cutoff = voices.mix.sum;
         Inference inference;
         inference.of(voices);
         check(says(inference, "16 into 32"),
               "sixteen cards wired straight to thirty-two voices are refused");
     }
     {
-        Parameter pickers({{DataType::natural, natural_max(voice_count - 1)}});
-        pickers.size = voice_count;
-        Stacked values{voice_count};
-        Stacked sink{voice_count};
+        Knobs pickers{d,
+                      {{DataType::natural, natural_max(voice_count - 1),
+                        voice_count}}};
+        Stacked values{d, Side::source, voice_count};
+        Stacked sink{d, Side::sink, voice_count};
         Multiplexer selected{1};
-        selected.pins[Multiplexer::node_index] = {&pickers, 0};
-        selected.pins[Multiplexer::value]      = {&values, Stacked::value};
-        sink.pins[Stacked::value]              = {&selected, Operation::source};
-        check(walk({&sink}).notes().empty(),
-              "two stacks of one count select when a node index is wired");
+        selected.operation_index = pickers[0];
+        selected.value(0)        = values.value;
+        sink.value               = selected.result;
+        check(walk(sink.value).notes().empty(),
+              "two stacks of one count select when an operation index is wired");
 
-        pickers.stated[0].bound = natural_max(channel_count - 1);
-        check(says(walk({&sink}), "its max is 15 and there are 32"),
-              "and the index is then one of the nodes it selects among");
+        pickers[0].stated->bound = natural_max(channel_count - 1);
+        check(says(walk(sink.value), "its max is 15 and there are 32"),
+              "and the index is then one of the operations it selects among");
     }
 }
 
 // ---- what the signs settle is folded, and what fits a location ------------
 
-bool is_pin(const std::optional<PinRef> &held, const Node &node, int pin) {
-    return held && held->node == &node && held->pin == pin;
-}
-
 void test_what_the_signs_settle_of_a_comparison() {
-    TwoKnobs knobs{8.0f, true, 2.0f, false};
+    Diagram d;
+    TwoKnobs knobs{d, 8.0f, true, 2.0f, false};
     Constant zero{0.0f};
-    Negated minus_b{knobs, TwoKnobs::b};
+    Negated minus_b{knobs.b};
 
     Comparator zero_above_unsigned;
-    zero_above_unsigned.pins[Operation::sink]     = {&zero, Constant::source};
-    zero_above_unsigned.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
+    zero_above_unsigned.operands[0] = zero.result;
+    zero_above_unsigned.operands[1] = knobs.b;
     Comparator unsigned_above_zero;
-    unsigned_above_zero.pins[Operation::sink]     = {&knobs, TwoKnobs::b};
-    unsigned_above_zero.pins[Operation::sink + 1] = {&zero, Constant::source};
+    unsigned_above_zero.operands[0] = knobs.b;
+    unsigned_above_zero.operands[1] = zero.result;
     Comparator negation_above_unsigned;
-    negation_above_unsigned.pins[Operation::sink]     = {&minus_b,
-                                                         Operation::source};
-    negation_above_unsigned.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
+    negation_above_unsigned.operands[0] = minus_b.result;
+    negation_above_unsigned.operands[1] = knobs.b;
     Comparator signed_above_zero;
-    signed_above_zero.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-    signed_above_zero.pins[Operation::sink + 1] = {&zero, Constant::source};
+    signed_above_zero.operands[0] = knobs.a;
+    signed_above_zero.operands[1] = zero.result;
 
-    CountSink first{1};
-    CountSink second{1};
-    CountSink third{1};
-    CountSink fourth{1};
-    first.pins[CountSink::number]  = {&zero_above_unsigned, Operation::source};
-    second.pins[CountSink::number] = {&unsigned_above_zero, Operation::source};
-    third.pins[CountSink::number]  = {&negation_above_unsigned,
-                                      Operation::source};
-    fourth.pins[CountSink::number] = {&signed_above_zero, Operation::source};
+    CountSink first{d, 1};
+    CountSink second{d, 1};
+    CountSink third{d, 1};
+    CountSink fourth{d, 1};
+    first.number  = zero_above_unsigned.result;
+    second.number = unsigned_above_zero.result;
+    third.number  = negation_above_unsigned.result;
+    fourth.number = signed_above_zero.result;
 
-    const Inference inference = walk({&first, &second, &third, &fourth});
+    const Inference inference = walk(d);
     check(inference.notes().empty(), "the comparisons are a diagram");
-    check(inference.value(zero_above_unsigned, Operation::source) == 0.0f,
+    check(inference.value(zero_above_unsigned.result) == 0.0f,
           "zero is never higher than an unsigned value, so that folds to 0");
-    check(!inference.value(unsigned_above_zero, Operation::source),
+    check(!inference.value(unsigned_above_zero.result),
           "an unsigned value above zero is not settled: both may be zero");
-    check(inference.value(negation_above_unsigned, Operation::source) == 0.0f,
+    check(inference.value(negation_above_unsigned.result) == 0.0f,
           "a value that cannot be positive is never higher than one that "
           "cannot be negative");
-    check(!inference.value(signed_above_zero, Operation::source),
+    check(!inference.value(signed_above_zero.result),
           "a value that may be either is settled by no sign");
 }
 
 void test_what_the_signs_settle_of_a_maximum() {
-    TwoKnobs knobs{8.0f, true, 2.0f, false};
-    Parameter fine({{DataType::real, real_bound(1.0f, fine_step, false)}});
+    Diagram d;
+    TwoKnobs knobs{d, 8.0f, true, 2.0f, false};
+    Knobs fine{d, {{DataType::real, real_bound(1.0f, fine_step, false)}}};
     Constant zero{0.0f};
-    Negated minus_fine{fine, 0};
+    Negated minus_fine{fine[0]};
 
     Maximum kept{2};
-    kept.pins[Operation::sink]     = {&knobs, TwoKnobs::b};
-    kept.pins[Operation::sink + 1] = {&zero, Constant::source};
+    kept.operands[0] = knobs.b;
+    kept.operands[1] = zero.result;
     Minimum nothing{2};
-    nothing.pins[Operation::sink]     = {&knobs, TwoKnobs::b};
-    nothing.pins[Operation::sink + 1] = {&zero, Constant::source};
+    nothing.operands[0] = knobs.b;
+    nothing.operands[1] = zero.result;
     AbsoluteValue plain;
-    plain.pins[Operation::sink] = {&knobs, TwoKnobs::b};
+    plain.operands[0] = knobs.b;
     AbsoluteValue folding;
-    folding.pins[Operation::sink] = {&knobs, TwoKnobs::a};
+    folding.operands[0] = knobs.a;
     Maximum clipped{2};
-    clipped.pins[Operation::sink]     = {&knobs, TwoKnobs::a};
-    clipped.pins[Operation::sink + 1] = {&zero, Constant::source};
+    clipped.operands[0] = knobs.a;
+    clipped.operands[1] = zero.result;
     Maximum coarse{2};
-    coarse.pins[Operation::sink]     = {&minus_fine, Operation::source};
-    coarse.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
+    coarse.operands[0] = minus_fine.result;
+    coarse.operands[1] = knobs.b;
 
     Sum all{5};
-    int pin = Operation::sink;
-    for (const Node *node : std::initializer_list<const Node *>{
+    std::size_t at = 0;
+    for (const Computation *one : std::initializer_list<const Computation *>{
                  &kept, &nothing, &plain, &folding, &clipped}) {
-        all.pins[static_cast<std::size_t>(pin++)] =
-                PinRef{node, Operation::source};
+        all.operands[at++] = one->result;
     }
-    RoomySink sink;
-    sink.pins[RoomySink::value] = {&all, Operation::source};
-    WideSink finer;
-    finer.pins[WideSink::fine] = {&coarse, Operation::source};
+    RoomySink sink{d};
+    sink.value = all.result;
+    WideSink finer{d};
+    finer.fine = coarse.result;
 
-    const Inference inference = walk({&sink, &finer});
+    const Inference inference = walk(d);
     check(inference.notes().empty(), "the folded values are a diagram");
-    check(is_pin(inference.same_as(kept, Operation::source), knobs,
-                 TwoKnobs::b),
+    check(inference.same_as(kept.result) == &knobs.b,
           "a maximum of an unsigned value with zero is the value itself");
-    check(is_pin(inference.same_as(nothing, Operation::source), zero,
-                 Constant::source)
-                  && inference.value(nothing, Operation::source) == 0.0f,
+    check(inference.same_as(nothing.result) == &zero.result
+                  && inference.value(nothing.result) == 0.0f,
           "a minimum of an unsigned value with zero is zero");
-    check(is_pin(inference.same_as(plain, Operation::source), knobs,
-                 TwoKnobs::b),
+    check(inference.same_as(plain.result) == &knobs.b,
           "an absolute value of an unsigned value is the value");
-    check(!inference.same_as(folding, Operation::source)
-                  && !inference.same_as(clipped, Operation::source),
+    check(!inference.same_as(folding.result)
+                  && !inference.same_as(clipped.result),
           "a value that may be either is folded by no sign");
-    check(is_pin(inference.same_as(coarse, Operation::source), knobs,
-                 TwoKnobs::b)
-                  && is(inference.bound(coarse, Operation::source), 2.0f, step,
-                        false),
+    check(inference.same_as(coarse.result) == &knobs.b
+                  && is(inference.bound(coarse.result), 2.0f, step, false),
           "what is folded has its operand's bound, the step as well: 2^-14 "
           "where the operand it is not has 2^-20");
 }
 
 void test_the_program_writes_what_is_folded() {
-    TwoKnobs knobs{8.0f, true, 2.0f, false};
+    Diagram d;
+    TwoKnobs knobs{d, 8.0f, true, 2.0f, false};
     Constant zero{0.0f};
     Maximum kept{2};
-    kept.pins[Operation::sink]     = {&knobs, TwoKnobs::b};
-    kept.pins[Operation::sink + 1] = {&zero, Constant::source};
+    kept.operands[0] = knobs.b;
+    kept.operands[1] = zero.result;
     Comparator never;
-    never.pins[Operation::sink]     = {&zero, Constant::source};
-    never.pins[Operation::sink + 1] = {&knobs, TwoKnobs::b};
-    GainSink sink;
-    sink.pins[GainSink::gain] = {&kept, Operation::source};
-    CountSink flag{1};
-    flag.pins[CountSink::number] = {&never, Operation::source};
+    never.operands[0] = zero.result;
+    never.operands[1] = knobs.b;
+    GainSink sink{d};
+    sink.gain = kept.result;
+    CountSink flag{d, 1};
+    flag.number = never.result;
 
-    Graph graph{&knobs, &sink, &flag};
-    graph.label(knobs, TwoKnobs::b, "b");
-    graph.label(sink, GainSink::gain, "gain");
-    graph.label(flag, CountSink::number, "flag");
-    const std::string program = graph.program();
+    d.label(knobs.b, "b");
+    d.label(sink.gain, "gain");
+    d.label(flag.number, "flag");
+    const std::string program = d.program();
     check(has(program, "gain := b;"),
           "a maximum the signs settle is written as the operand it is");
     check(has(program, "flag := 0;"),
@@ -2092,100 +2036,97 @@ void test_the_program_writes_what_is_folded() {
 }
 
 void test_a_refused_diagram_has_no_program() {
+    Diagram d;
     const char *open_pin = "-- refused: a sink pin points at no source\n";
     const char *loop =
             "-- refused: a value that depends on itself with no state between\n";
-    TwoKnobs knobs{2.0f, false, 2.0f, false};
+    TwoKnobs knobs{d, 2.0f, false, 2.0f, false};
     {
         // a card with one of its two operands left unwired
         Adder adder;
-        adder.pins[Adder::value] = {&knobs, TwoKnobs::a};
-        RoomySink sink;
-        sink.pins[RoomySink::value] = {&adder, Adder::sum};
-        Graph graph{&knobs, &sink, &adder};
-        check(graph.program() == open_pin,
+        adder.value = knobs.a;
+        RoomySink sink{d};
+        sink.value = adder.sum;
+        check(d.program() == open_pin,
               "a card's pin left unwired: the refusal stands in the program's "
               "place");
     }
     {
         Sum half{2};
-        half.pins[Operation::sink] = {&knobs, TwoKnobs::a};
-        RoomySink sink;
-        sink.pins[RoomySink::value] = {&half, Operation::source};
-        Graph graph{&knobs, &sink, &half};
-        check(graph.program() == open_pin,
+        half.operands[0] = knobs.a;
+        RoomySink sink{d};
+        sink.value = half.result;
+        check(d.program() == open_pin,
               "and so it does for a sum with an operand left unwired");
     }
     {
-        State kept;
-        RoomySink sink;
-        sink.pins[RoomySink::value] = {&kept, State::source};
-        Graph graph{&sink, &kept};
-        check(graph.program() == open_pin,
+        Delay kept;
+        RoomySink sink{d};
+        sink.value = kept.result;
+        check(d.program() == open_pin,
               "and for a state that nothing is written into");
     }
     {
         Sum stuck{1};
-        stuck.pins[Operation::sink] = {&stuck, Operation::source};
-        RoomySink sink;
-        sink.pins[RoomySink::value] = {&stuck, Operation::source};
-        Graph graph{&sink, &stuck};
-        check(graph.program() == loop,
+        stuck.operands[0] = stuck.result;
+        RoomySink sink{d};
+        sink.value = stuck.result;
+        check(d.program() == loop,
               "a value that depends on itself has no program either");
     }
     {
         // two sinks read the one faulty card: the refusal is given once
         Adder adder;
-        adder.pins[Adder::value] = {&knobs, TwoKnobs::a};
-        RoomySink first;
-        RoomySink second;
-        first.pins[RoomySink::value]  = {&adder, Adder::sum};
-        second.pins[RoomySink::value] = {&adder, Adder::sum};
-        Graph graph{&knobs, &first, &second, &adder};
-        check(graph.program() == open_pin, "a refusal is given once");
+        adder.value = knobs.a;
+        RoomySink first{d};
+        RoomySink second{d};
+        first.value  = adder.sum;
+        second.value = adder.sum;
+        check(d.program() == open_pin, "a refusal is given once");
     }
 }
 
 void test_a_value_fits_on_each_side_of_zero() {
-    struct UnsignedSink : Parameter {
-        enum Pin { value, count };
+    Diagram d;
+    struct UnsignedSink {
+        explicit UnsignedSink(Operation &diagram)
+            : value{diagram, {DataType::real, real_bound(8.0f, step, false)}} {}
 
-        UnsignedSink()
-            : Parameter({{DataType::real, real_bound(8.0f, step, false)}}) {}
+        Sink value;
     };
 
     const char *refused = "does not fit the location it is written into";
-    TwoKnobs knobs{8.0f, true, 2.0f, false};
-    Negated minus_b{knobs, TwoKnobs::b};
+    TwoKnobs knobs{d, 8.0f, true, 2.0f, false};
+    Negated minus_b{knobs.b};
     {
-        UnsignedSink sink;
-        sink.pins[UnsignedSink::value] = {&knobs, TwoKnobs::a};
-        check(says(walk({&sink}), refused),
+        UnsignedSink sink{d};
+        sink.value = knobs.a;
+        check(says(walk(sink.value), refused),
               "a signed 8 does not fit an unsigned location of 8");
     }
     {
-        UnsignedSink sink;
-        sink.pins[UnsignedSink::value] = {&minus_b, Operation::source};
-        check(says(walk({&sink}), refused),
+        UnsignedSink sink{d};
+        sink.value = minus_b.result;
+        check(says(walk(sink.value), refused),
               "nor does a value of 2 that cannot be positive");
     }
     {
-        UnsignedSink sink;
-        sink.pins[UnsignedSink::value] = {&knobs, TwoKnobs::a,
-                                          Overflow::saturate};
-        check(walk({&sink}).notes().empty(),
-              "a sink pin that saturates permits it, at the edge that is zero");
+        UnsignedSink sink{d};
+        sink.value          = knobs.a;
+        sink.value.overflow = Overflow::saturate;
+        check(walk(sink.value).notes().empty(),
+              "a pin that saturates permits it, at the edge that is zero");
     }
     {
-        GainSink sink;
-        sink.pins[GainSink::gain] = {&minus_b, Operation::source};
-        check(walk({&sink}).notes().empty(),
+        GainSink sink{d};
+        sink.gain = minus_b.result;
+        check(walk(sink.gain).notes().empty(),
               "a value that cannot be positive fits a signed location");
     }
     {
-        GainSink sink;
-        sink.pins[GainSink::gain] = {&knobs, TwoKnobs::b};
-        check(walk({&sink}).notes().empty(),
+        GainSink sink{d};
+        sink.gain = knobs.b;
+        check(walk(sink.gain).notes().empty(),
               "and an unsigned value fits a signed location of more");
     }
 }
