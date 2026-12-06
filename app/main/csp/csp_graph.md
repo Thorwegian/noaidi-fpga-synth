@@ -252,13 +252,15 @@ Such a bound is **enforced**: a bound that could follow what feeds it is inferre
 from it, so a bound that does not fit is one the diagram states rather than
 derives, and the excess is what the diagram still owes at that spot.
 
-**A pin that is fed says what it does with a value too wide for it.** Its
-*overflow* is `refuse`, `saturate` or `wrap`, and `refuse` is what every pin
-starts as: the
-diagram is then refused, as above. `Saturate` and `wrap` permit the magnitude to
-shrink at that pin, and tell the compiler what to emit where the value crosses the
-bound: the edge, or the mask. The bound itself does not move; what moves is the
-permission to arrive outside it.
+**A location says what it does with a value too wide for it, where it is
+declared.** Its *overflow* is `refuse`, `saturate` or `wrap`, and `refuse` is
+what every location starts as: the diagram is then refused, as above. `Saturate`
+and `wrap` permit the magnitude to shrink where the value arrives, and tell the
+compiler what to emit where the value crosses the bound: the edge, or the mask.
+The bound itself does not move; what moves is the permission to arrive outside
+it. A location has one pin that is fed, so its overflow is a fact about the
+location and not about what is written into it: a phase goes round and a level
+takes the edge, whatever feeds them.
 
 **The walk establishes bounds, never values.** The model has no evaluator:
 nothing in it computes a value at a pass. What it computes is a bound, a
@@ -278,7 +280,7 @@ as either. An assignment puts what receives first, as programmers read code.
   value with no label is written where it is read;
 - a state that is read gives last pass's value, so the states are assigned last,
   together;
-- what a pin does with a value too wide for it is written where the value
+- what a location does with a value too wide for it is written where the value
   is assigned, as `saturate` or `wrap`;
 - a multiplexer of two pins is a choice by a condition, and of more a case. A
   stack is declared as an array, an assignment between stacks stands for every
@@ -560,11 +562,24 @@ it is the step of the smallest change, which is the step of what the change read
 - **A wire is an assignment between pins, what receives first**: this pin is fed
   by that one. A pin is fed by one pin and may feed many, so what feeds a pin is
   the pin's own to keep, and a wire is nothing more than that.
+- **An expression builds operations.** `a + b` is a sum and `a * b` a product;
+  `-a` is a product by -1 and `a - b` a sum with one; `a > b` is a comparator;
+  `abs`, `min` and `max` are the computations of those names; and a number
+  stands for a constant. It is shorthand: what an expression builds is what the
+  wiring written out builds, operand for operand.
+- **A delay is read and written by its name.** In an expression it is what it
+  gives, last pass's value, and what is assigned to it is what it is given:
+  `phase = phase + rate`. `phase += rate` says the same, and only a delay has
+  it, since any other value added to itself would depend on itself.
+- **An operation that an expression builds has no name, and the pin it feeds
+  keeps it.** A value that is read in more than one place, or that a person will
+  want to find, is given a name first, as a `Value`, and is computed once.
 - **An operation that holds a diagram has the operations of its inside as
   members**, and its constructor wires them. It is written as one of itself,
   from inside its own wall: it reads its own sources and feeds its own sinks,
   and of the operations it holds it feeds the sources and reads the sinks.
-- **A parameter is a pin that states its bound**, where it is declared.
+- **A parameter is a pin that states its bound**, where it is declared. A sink
+  parameter says its overflow there as well, and so does a delay.
 - **A pin that states nothing passes a value through its wall.** Its data type,
   its bound, its step and its count are those of the pin that feeds it, and the
   walk passes through it. What is recognised in a diagram is recognised through
@@ -640,7 +655,7 @@ it is the step of the smallest change, which is the step of what the change read
 - a real whose step is one or more,
 - an operand or a result whose bound the walk never settles,
 - a value that reaches further on either side of zero than the location it is
-  written into, at a pin that refuses the shrink.
+  written into, where the location refuses the shrink.
 
 ## What is not the diagram's
 
