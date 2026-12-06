@@ -296,8 +296,10 @@ compute at sample time. So a value made only of the firmware's words is the
 firmware's to compute, and reaches the CSP as one word. The bend is a
 channel's word and stays one: the firmware sends it once and the CSP adds it
 to each of the channel's voices, since sending it for every voice would spend
-the link on copies. Key tracking times the note is computed in the control
-program, in each voice, and is the firmware's by this rule (#711).
+the link on copies. Two products in the control program are the firmware's
+by this rule and are computed every pass all the same: key tracking times
+the note, in each voice, and key tracking times the bend, in each channel
+(#711).
 
 **Codified as [csp2_isa.md](csp2_isa.md)** (the instruction set) and
 [csp2_architecture.md](csp2_architecture.md) (the machine). In brief:
