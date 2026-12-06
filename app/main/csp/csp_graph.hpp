@@ -309,7 +309,8 @@ public:
     // The diagram written as a program, in the manner of Pascal and Ada: what
     // the backward walk ends in. Every labelled value is declared with its
     // bound as its type, and there is one assignment for each sink and each
-    // state.
+    // state. Where the backward walk refuses the diagram there is no program,
+    // and its refusals are given in the program's place.
     std::string program() const;
 
 private:

@@ -2091,6 +2091,61 @@ void test_the_program_writes_what_is_folded() {
           "and a comparison they settle as the number it is");
 }
 
+void test_a_refused_diagram_has_no_program() {
+    const char *open_pin = "-- refused: a sink pin points at no source\n";
+    const char *loop =
+            "-- refused: a value that depends on itself with no state between\n";
+    TwoKnobs knobs{2.0f, false, 2.0f, false};
+    {
+        // a card with one of its two operands left unwired
+        Adder adder;
+        adder.pins[Adder::value] = {&knobs, TwoKnobs::a};
+        RoomySink sink;
+        sink.pins[RoomySink::value] = {&adder, Adder::sum};
+        Graph graph{&knobs, &sink, &adder};
+        check(graph.program() == open_pin,
+              "a card's pin left unwired: the refusal stands in the program's "
+              "place");
+    }
+    {
+        Sum half{2};
+        half.pins[Operation::sink] = {&knobs, TwoKnobs::a};
+        RoomySink sink;
+        sink.pins[RoomySink::value] = {&half, Operation::source};
+        Graph graph{&knobs, &sink, &half};
+        check(graph.program() == open_pin,
+              "and so it does for a sum with an operand left unwired");
+    }
+    {
+        State kept;
+        RoomySink sink;
+        sink.pins[RoomySink::value] = {&kept, State::source};
+        Graph graph{&sink, &kept};
+        check(graph.program() == open_pin,
+              "and for a state that nothing is written into");
+    }
+    {
+        Sum stuck{1};
+        stuck.pins[Operation::sink] = {&stuck, Operation::source};
+        RoomySink sink;
+        sink.pins[RoomySink::value] = {&stuck, Operation::source};
+        Graph graph{&sink, &stuck};
+        check(graph.program() == loop,
+              "a value that depends on itself has no program either");
+    }
+    {
+        // two sinks read the one faulty card: the refusal is given once
+        Adder adder;
+        adder.pins[Adder::value] = {&knobs, TwoKnobs::a};
+        RoomySink first;
+        RoomySink second;
+        first.pins[RoomySink::value]  = {&adder, Adder::sum};
+        second.pins[RoomySink::value] = {&adder, Adder::sum};
+        Graph graph{&knobs, &first, &second, &adder};
+        check(graph.program() == open_pin, "a refusal is given once");
+    }
+}
+
 void test_a_value_fits_on_each_side_of_zero() {
     struct UnsignedSink : Parameter {
         enum Pin { value, count };
@@ -2145,6 +2200,7 @@ int main() {
     test_what_the_signs_settle_of_a_comparison();
     test_what_the_signs_settle_of_a_maximum();
     test_the_program_writes_what_is_folded();
+    test_a_refused_diagram_has_no_program();
     test_a_value_fits_on_each_side_of_zero();
     test_a_sum_is_counted_on_each_side_of_zero();
     test_a_product_multiplies_signs();

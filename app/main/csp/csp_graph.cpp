@@ -1565,6 +1565,21 @@ private:
 } // namespace
 
 std::string CspGraph::program() const {
+    // a pin left without a source, or a value that depends on itself, leaves
+    // no expression to write, so what refuses the diagram stands in the
+    // program's place
+    Walk backward;
+    backward.of(*this);
+    if (!backward.refusals().empty()) {
+        std::string refused;
+        for (const Refusal &refusal : backward.refusals()) {
+            const std::string line = "-- refused: " + refusal.what + "\n";
+            if (refused.find(line) == std::string::npos) {
+                refused += line;
+            }
+        }
+        return refused;
+    }
     Inference inference;
     inference.of(*this);
     return Program(*this, inference).text();
