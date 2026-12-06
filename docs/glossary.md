@@ -97,6 +97,10 @@ control signal once a pass. The instruction set is
 [csp2_isa.md](csp2_isa.md), the machine
 [csp2_architecture.md](csp2_architecture.md).
 
+- **dynamic** — moving in time between MIDI messages. Nothing in MIDI is
+  dynamic: a message is a discrete event, and the firmware turns it into
+  states, the words it writes. The CSP makes them dynamic once a pass
+  (modulation time) and the partial pipeline every sample (sample time).
 - **pass** — one run of the control program: every fourth 96 kHz sample,
   24 kHz, 3072 cycles, of which instructions issue in the first 3008
   (#268). The pass's tail holds the drain, the write window, the pass
