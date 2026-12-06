@@ -2536,14 +2536,10 @@ struct Voice : Operation {
     }
 };
 
-// A range that includes its top. A value is less than its extent, so the
-// extent is one step past the top.
-Bound up_to(float top, float increment, bool is_signed) {
-    return real_bound(top + increment, increment, is_signed);
-}
-
 // What a preset and a key can ask for (docs/storage_format.md), in the sound
-// engine's unit: octaves, at twelve semitones each.
+// engine's unit: octaves, at twelve semitones each. Each is the extent of its
+// range, so the highest code a parameter holds is one step short of it, as a
+// format's is.
 constexpr float semitones_an_octave = 12.0f;
 // MIDI note 127, counted from middle C's 60
 constexpr float highest_note = 67.0f / semitones_an_octave;
@@ -2583,20 +2579,23 @@ struct Instrument : Operation {
     Source channel_cutoff{*this, word(channel_count)};
     // the engine holds the cut depth as a quarter of itself in a word, so its
     // step is four of a word's
-    Source mod_cut_amount{*this,
-                          every_channel(up_to(cut_depth, 4.0f * step, true))};
-    Source mod_pit_amount{*this, every_channel(up_to(pitch_depth, step, true))};
-    Source key_track{*this, every_channel(up_to(full_tracking, step, false))};
+    Source mod_cut_amount{
+            *this, every_channel(real_bound(cut_depth, 4.0f * step, true))};
+    Source mod_pit_amount{*this,
+                          every_channel(real_bound(pitch_depth, step, true))};
+    Source key_track{*this,
+                     every_channel(real_bound(full_tracking, step, false))};
 
     // what every voice is given
     Source channel{
             *this,
             {DataType::natural, natural_max(channel_count - 1), voice_count}};
     Source gate{*this, {DataType::natural, natural_max(1), voice_count}};
-    Source note{*this, every_voice(up_to(highest_note, step, true))};
+    Source note{*this, every_voice(real_bound(highest_note, step, true))};
     Source amp_velocity{*this,
-                        every_voice(up_to(full_amp_amount, step, false))};
-    Source mod_velocity{*this, every_voice(up_to(full_mod_amount, step, true))};
+                        every_voice(real_bound(full_amp_amount, step, false))};
+    Source mod_velocity{*this,
+                        every_voice(real_bound(full_mod_amount, step, true))};
 
     // what every voice gives its partials, each a word. The pitch and the
     // cutoff take the edge, as the engine's sums do.
@@ -2640,6 +2639,9 @@ struct Instrument : Operation {
         name_envelope(voice.amp, "amp");
         name_envelope(voice.mod, "mod");
         label(voice.modulation, "modulation");
+        label(voice.pitch_modulation, "pitch_modulation");
+        label(voice.cutoff_modulation, "cutoff_modulation");
+        label(voice.cutoff_tracking, "cutoff_tracking");
         label(pitch, "pitch");
         label(cutoff, "cutoff");
         label(gain, "gain");
@@ -2737,11 +2739,10 @@ void test_the_voice() {
     // what each part of the pitch and of the cutoff reaches on its own, from
     // the ranges the parameters state
     const float sum_tolerance   = 1e-3f;
-    const float note            = highest_note + step;
-    const float modulation      = 2.0f * (full_mod_amount + step);
-    const float pitch_modulated = modulation * (pitch_depth + step);
-    const float cut_modulated   = modulation * (cut_depth + 4.0f * step);
-    const float tracked         = note * (full_tracking + step);
+    const float modulation      = 2.0f * full_mod_amount;
+    const float pitch_modulated = modulation * pitch_depth;
+    const float cut_modulated   = modulation * cut_depth;
+    const float tracked         = highest_note * full_tracking;
     check(is(inference.bound(voice.modulation), modulation, step, true,
              sum_tolerance),
           "the mod level of 2 at an amount of 2 either way is a modulation of "
@@ -2755,15 +2756,15 @@ void test_the_voice() {
           "the modulation moves the pitch by 16 octaves and the cutoff by 43, "
           "and the note's tracking moves the cutoff by 11");
     check(is(inference.bound(*instrument.pitch.source),
-             note + 8.0f + pitch_modulated, step, true, sum_tolerance),
+             highest_note + 8.0f + pitch_modulated, step, true, sum_tolerance),
           "the pitch is the note's 5.6, the channel's 8 and the modulation's "
           "16: 29.6");
     check(is(inference.bound(*instrument.cutoff.source),
              cut_modulated + tracked + 8.0f, step, true, sum_tolerance),
           "the cutoff is the modulation's 43, the tracking's 11 and the "
           "channel's 8: 62.2");
-    check(is(inference.bound(*instrument.gain.source),
-             2.0f * (full_amp_amount + step), step, false, sum_tolerance),
+    check(is(inference.bound(*instrument.gain.source), 2.0f * full_amp_amount,
+             step, false, sum_tolerance),
           "the gain is the level's 2 at an amount of 1, and fits its word");
 
     Walk walk;
@@ -2780,14 +2781,26 @@ void test_the_voice() {
     check(has(program, "gain := amp_level * amp_velocity;"),
           "the gain is the amp envelope at the note's amount");
     check(has(program,
-              "pitch := saturate (note + channel_pitch (channel) + modulation "
-              "* mod_pit_amount (channel));"),
-          "the pitch is the note, its channel's pitch and the modulation");
+              "pitch_modulation := modulation * mod_pit_amount (channel);")
+                  && has(program, "pitch := saturate (note + channel_pitch "
+                                  "(channel) + pitch_modulation);"),
+          "the pitch is the note, its channel's pitch and the modulation's "
+          "share");
     check(has(program,
-              "cutoff := saturate (modulation * mod_cut_amount (channel) + "
-              "note * key_track (channel) + channel_cutoff (channel));"),
-          "the cutoff is the modulation, the tracking of the note and its "
-          "channel's cutoff, with no shift");
+              "cutoff_modulation := modulation * mod_cut_amount (channel);")
+                  && has(program,
+                         "cutoff_tracking := note * key_track (channel);")
+                  && has(program,
+                         "cutoff := saturate (cutoff_modulation + "
+                         "cutoff_tracking + channel_cutoff (channel));"),
+          "the cutoff is the modulation's share, the tracking of the note and "
+          "its channel's cutoff, with no shift");
+    check(has(program, "key_track          : array (0 .. 15) of delta "
+                       "2.0**(-14) range 0.0 .. 2.0;")
+                  && has(program, "cutoff_modulation  : array (0 .. 31) of "
+                                  "delta 2.0**(-14) range -43.0 .. 43.0;"),
+          "a parameter is declared at the range it states, and each part of "
+          "the cutoff at the range it reaches");
     check(has(program,
               "amp_target := (case amp_stage is when 0 => amp_target_attack "
               "(channel), when 1 => amp_target_decay (channel), when 2 => "
@@ -2798,9 +2811,9 @@ void test_the_voice() {
     Instrument refusing{Overflow::refuse};
     Inference refused;
     refused.of(refusing);
-    check(says(refused, "{magnitude 29.5841, step 2^-14, signed} against "
+    check(says(refused, "{magnitude 29.5833, step 2^-14, signed} against "
                         "{magnitude 8.0000, step 2^-14, signed}")
-                  && says(refused, "{magnitude 62.1694, step 2^-14, signed}"),
+                  && says(refused, "{magnitude 62.1667, step 2^-14, signed}"),
           "a voice whose sinks say nothing of overflow is refused: the pitch "
           "and the cutoff reach past a word");
 }
