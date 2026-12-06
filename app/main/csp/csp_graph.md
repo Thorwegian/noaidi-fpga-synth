@@ -246,6 +246,11 @@ read and for a compiler to be handed, and it is not meant to compile as either.
 - what the signs settle is written folded, and a product by -1 as a negation;
 - a card is not written. Its pins are wiring, so the program is flat.
 
+Where the backward walk refuses the diagram there is no program: a pin left
+without a source, or a value that depends on itself with no state in between,
+leaves no expression to write. The graph then gives what refuses the diagram in
+the program's place, each refusal as a comment line.
+
 ## The computations
 
 Everything between locations is a computation, and computations are exact: they
