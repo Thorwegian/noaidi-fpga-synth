@@ -137,9 +137,11 @@ struct EnvelopeKnobs {
 struct GainSink {
     // a magnitude of 8 at a step of 2^-14, which is Q4.14: the word's values
     // are less than 8
-    explicit GainSink(Operation &diagram, int count = 1)
-        : gain{diagram, {DataType::real, real_bound(8.0f, step, true), count}} {
-    }
+    explicit GainSink(Operation &diagram, int count = 1,
+                      Overflow overflow = Overflow::refuse)
+        : gain{diagram,
+               {DataType::real, real_bound(8.0f, step, true), count},
+               overflow} {}
 
     Sink gain;
 };
@@ -179,24 +181,25 @@ struct EnvelopeCard : Operation {
     // tables of targets and rates hold for it are both written with it.
     enum Stage { attack, decay, release };
 
-    Delay level;     // a state, and nothing states its bound
+    Delay level{Overflow::saturate}; // a level takes the edge
     Delay stage;     // a state of its own: the diagram drives the machine
     Delay last_gate; // the gate a pass ago, to tell a key going down
 
-    Constant one{1.0f};        // recognised: a comparator's scale
-    Constant minus_one{-1.0f}; // recognised: a negation
     Constant attack_stage{DataType::natural, attack, natural_max(release)};
     Constant decay_stage{DataType::natural, decay, natural_max(release)};
     Constant release_stage{DataType::natural, release, natural_max(release)};
 
     Multiplexer target{3};
     Multiplexer rate{3};
-    Sum distance{2};
-    Product negated{2};
-    Product step_product{2};
-    Sum raised{2};
-    Comparator reached;
-    Comparator pressed;             // the pass in which the key goes down
+
+    // each pass the level covers the rate's share of the distance to its target
+    Value distance     = target.result - level;
+    Value step_product = rate.result * distance;
+    Value raised       = level + step_product;
+
+    Value reached = level > 1.0f;     // at or above full scale
+    Value pressed = gate > last_gate; // the pass in which the key goes down
+
     Multiplexer while_held{2};      // at full scale it is decay, else it stays
     Multiplexer unless_released{2}; // the gate up is release
     Multiplexer next_stage{2};      // and a key going down is attack
@@ -212,32 +215,13 @@ struct EnvelopeCard : Operation {
         rate.value(decay)   = rate_decay;
         rate.value(release) = rate_release;
 
-        negated.operands[0] = level.result;
-        negated.operands[1] = minus_one.result;
-
-        distance.operands[0] = target.result;
-        distance.operands[1] = negated.result;
-
-        step_product.operands[0] = rate.result;
-        step_product.operands[1] = distance.result;
-
-        raised.operands[0]     = level.result;
-        raised.operands[1]     = step_product.result;
-        level.operand          = raised.result;
-        level.operand.overflow = Overflow::saturate;
-
-        reached.operands[0] = level.result;
-        reached.operands[1] = one.result;
-
-        // the key goes down in the pass where the gate is above its last value
-        last_gate.operand   = gate;
-        pressed.operands[0] = gate;
-        pressed.operands[1] = last_gate.result;
+        level     = raised;
+        last_gate = gate;
 
         // the stage is not looked up to find what follows it: a key going down
         // is attack, the gate up is release, and a held key goes on to decay at
         // full scale and otherwise stays where it is
-        while_held.pin_index = reached.result;
+        while_held.pin_index = reached;
         while_held.value(0)  = stage.result;
         while_held.value(1)  = decay_stage.result;
 
@@ -245,12 +229,12 @@ struct EnvelopeCard : Operation {
         unless_released.value(0)  = release_stage.result;
         unless_released.value(1)  = while_held.result;
 
-        next_stage.pin_index = pressed.result;
+        next_stage.pin_index = pressed;
         next_stage.value(0)  = unless_released.result;
         next_stage.value(1)  = attack_stage.result;
-        stage.operand        = next_stage.result;
+        stage                = next_stage.result;
 
-        output = level.result;
+        output = level;
     }
 };
 
@@ -287,8 +271,8 @@ struct Envelope : Operation {
         label(card.last_gate.result, "last_gate");
         label(card.target.result, "target");
         label(card.rate.result, "rate");
-        label(card.reached.result, "full");
-        label(card.pressed.result, "pressed");
+        label(card.reached, "full");
+        label(card.pressed, "pressed");
         label(sink.gain, "gain");
     }
 };
@@ -318,45 +302,17 @@ struct Lfo : Operation {
     LfoKnobs knobs{*this};
     WaveSink sink{*this};
 
-    Delay phase;
-    Sum advance{2}; // the phase and the rate: a sum that wraps at the turn
+    Delay phase{Overflow::wrap}; // a phase goes round
 
-    Constant half{0.5f}; // a constant's bound is its value
-    Constant four{4.0f};
-    Constant one{1.0f};
-    Constant minus_one{-1.0f};
-
-    Product negated_half{2};
-    Sum offset{2};
-    AbsoluteValue folded;
-    Product scaled{2};
-    Product negated_one{2};
-    Sum wave{2};
+    Value advance = phase + knobs.rate; // a sum that wraps at the turn
+    Value offset  = phase - 0.5f;       // a constant's bound is its value
+    Value folded  = abs(offset);
+    Value scaled  = 4.0f * folded;
+    Value wave    = scaled - 1.0f;
 
     Lfo() {
-        advance.operands[0]    = phase.result;
-        advance.operands[1]    = knobs.rate;
-        phase.operand          = advance.result;
-        phase.operand.overflow = Overflow::wrap;
-
-        negated_half.operands[0] = half.result;
-        negated_half.operands[1] = minus_one.result;
-
-        offset.operands[0] = phase.result;
-        offset.operands[1] = negated_half.result;
-
-        folded.operands[0] = offset.result;
-
-        scaled.operands[0] = four.result;
-        scaled.operands[1] = folded.result;
-
-        negated_one.operands[0] = one.result;
-        negated_one.operands[1] = minus_one.result;
-
-        wave.operands[0] = scaled.result;
-        wave.operands[1] = negated_one.result;
-
-        sink.wave = wave.result;
+        phase     = advance;
+        sink.wave = wave;
 
         label(knobs.rate, "rate");
         label(phase.result, "phase");
@@ -483,8 +439,7 @@ void test_the_stage_is_the_set_it_selects() {
           "the stage's set runs from zero to two, three values");
     check(stage && bits(*stage, DataType::natural) == 2,
           "and two bits hold them");
-    const std::optional<Bound> reached =
-            inference.bound(envelope.card.reached.result);
+    const std::optional<Bound> reached = inference.bound(envelope.card.reached);
     check(reached && reached->max == 1
                   && bits(*reached, DataType::natural) == 1,
           "a comparator's set is a bit, and it takes one bit");
@@ -507,8 +462,7 @@ void test_the_gate_drives_the_stage() {
             inference.bound(envelope.card.last_gate.result);
     check(last_gate && last_gate->max == 1,
           "the gate a pass ago is the gate's set");
-    const std::optional<Bound> pressed =
-            inference.bound(envelope.card.pressed.result);
+    const std::optional<Bound> pressed = inference.bound(envelope.card.pressed);
     check(pressed && pressed->max == 1
                   && bits(*pressed, DataType::natural) == 1,
           "a key going down is a truth, and it takes one bit");
@@ -588,9 +542,8 @@ void test_a_sum_adds_magnitudes() {
           "a word written into a word fits, and the walk says nothing");
 
     // the same sum into a sink that permits the shrink is no fault at all
-    GainSink clipping{d};
+    GainSink clipping{d, 1, Overflow::saturate};
     clipping.gain             = sum.result;
-    clipping.gain.overflow    = Overflow::saturate;
     const Inference permitted = walk(clipping.gain);
     check(permitted.notes().empty(),
           "a sink that saturates permits the magnitude to shrink at its pin");
@@ -665,7 +618,7 @@ void test_the_recognised_constants() {
 
 void test_a_natural_where_a_real_belongs() {
     Envelope envelope;
-    envelope.card.unless_released.pin_index = envelope.card.distance.result;
+    envelope.card.unless_released.pin_index = envelope.card.distance;
 
     Inference inference;
     inference.of(envelope);
@@ -716,16 +669,15 @@ void show_the_listing() {
     show("rate release", inference, envelope.knobs.rate_release);
     show("the target the stage picks", inference, envelope.card.target.result);
     show("the rate the stage picks", inference, envelope.card.rate.result);
-    show("the distance to the target", inference,
-         envelope.card.distance.result);
-    show("the change each pass", inference, envelope.card.step_product.result);
-    show("the level's next value", inference, envelope.card.raised.result);
+    show("the distance to the target", inference, envelope.card.distance);
+    show("the change each pass", inference, envelope.card.step_product);
+    show("the level's next value", inference, envelope.card.raised);
     show("the level, a state", inference, envelope.card.level.result);
     show("the stage's next value", inference, envelope.card.next_stage.result);
     show("the stage, a state", inference, envelope.card.stage.result);
-    show("at or above full scale", inference, envelope.card.reached.result);
+    show("at or above full scale", inference, envelope.card.reached);
     show("the gate a pass ago", inference, envelope.card.last_gate.result);
-    show("the key going down", inference, envelope.card.pressed.result);
+    show("the key going down", inference, envelope.card.pressed);
     show("the gain, a parameter", inference, envelope.sink.gain);
     for (const std::string &note : inference.notes()) {
         std::printf("NOTE %s\n", note.c_str());
@@ -742,12 +694,12 @@ void show_the_lfo() {
     std::printf("%-26s %10s %12s  %-9s %s\n", "", "magnitude", "step", "sign",
                 "bits");
     show("rate, the knob", inference, lfo.knobs.rate);
-    show("the phase's change", inference, lfo.advance.result);
+    show("the phase's change", inference, lfo.advance);
     show("the phase, a state", inference, lfo.phase.result);
-    show("the phase less a half", inference, lfo.offset.result);
-    show("folded", inference, lfo.folded.result);
-    show("four times", inference, lfo.scaled.result);
-    show("one less", inference, lfo.wave.result);
+    show("the phase less a half", inference, lfo.offset);
+    show("folded", inference, lfo.folded);
+    show("four times", inference, lfo.scaled);
+    show("one less", inference, lfo.wave);
     show("the wave, a parameter", inference, lfo.sink.wave);
     for (const std::string &note : inference.notes()) {
         std::printf("NOTE %s\n", note.c_str());
@@ -777,7 +729,8 @@ void test_the_program() {
     check(has(wave, "wave := 4.0 * abs (phase - 0.5) - 1.0;"),
           "a sink is one assignment, its constants folded into the expression");
     check(has(wave, "phase := wrap (phase + rate);"),
-          "a state is assigned where the pin that is fed says what overflow does");
+          "a state's assignment says what its delay does with a value too wide "
+          "for it");
     check(has(wave, "wave  : delta 2.0**(-14) range -8.0 .. 8.0;"),
           "a value is declared with its bound as its type");
 
@@ -803,10 +756,12 @@ void test_the_program() {
 // A parameter of one real, on either side of its diagram, standing for a stack of
 // that many operations.
 struct Stacked {
-    Stacked(Operation &diagram, Side side, int copies)
+    Stacked(Operation &diagram, Side side, int copies,
+            Overflow overflow = Overflow::refuse)
         : value{diagram,
                 side,
-                {DataType::real, real_bound(8.0f, step, true), copies}} {}
+                {DataType::real, real_bound(8.0f, step, true), copies},
+                overflow} {}
 
     Pin value;
 };
@@ -1158,7 +1113,7 @@ void test_the_change_takes_the_level_step() {
     inference.of(envelope);
 
     const std::optional<Bound> change =
-            inference.bound(envelope.card.step_product.result);
+            inference.bound(envelope.card.step_product);
     check(is(change, 2.0f, rate_step * target_step, true),
           "the change each pass takes the level's step, 2^-20 times 2^-10");
     check(change && bits(*change, DataType::real) == 32,
@@ -1220,7 +1175,7 @@ void test_the_lfo() {
     check(phase && bits(*phase, DataType::real) == 20,
           "one turn at 2^-20 takes 20 bits");
 
-    const std::optional<Bound> wave = inference.bound(lfo.wave.result);
+    const std::optional<Bound> wave = inference.bound(lfo.wave);
     check(is(wave, 4.0f, step, true),
           "the wave is carried at the sink's step, and bounded at 4.0");
     check(wave && bits(*wave, DataType::real) == 17,
@@ -1397,13 +1352,12 @@ void test_a_state_closed_through_a_card() {
     Diagram d;
     LfoKnobs knobs{d};
     WaveSink sink{d};
-    Delay phase;
+    Delay phase{Overflow::wrap};
     Adder advance;
-    advance.value          = phase.result;
-    advance.change         = knobs.rate;
-    phase.operand          = advance.sum;
-    phase.operand.overflow = Overflow::wrap;
-    sink.wave              = phase.result;
+    advance.value  = phase.result;
+    advance.change = knobs.rate;
+    phase.operand  = advance.sum;
+    sink.wave      = phase.result;
 
     const Inference inference = walk(sink.wave);
     check(inference.notes().empty(),
@@ -1439,23 +1393,21 @@ void test_the_counts_a_card_is_given() {
     {
         Stacked channels{d, Side::source, channel_count};
         Stacked voices{d, Side::source, voice_count};
-        Stacked sink{d, Side::sink, voice_count};
+        Stacked sink{d, Side::sink, voice_count, Overflow::saturate};
         Adder card;
-        card.value          = channels.value;
-        card.change         = voices.value;
-        sink.value          = card.sum;
-        sink.value.overflow = Overflow::saturate;
+        card.value  = channels.value;
+        card.change = voices.value;
+        sink.value  = card.sum;
         check(says(walk(sink.value), "16 into 32"),
               "two stacks of different counts are refused in a card as well");
     }
     {
         Stacked knob{d, Side::source, 1};
-        Stacked sink{d, Side::sink, voice_count};
+        Stacked sink{d, Side::sink, voice_count, Overflow::saturate};
         Adder card;
         card.value                = knob.value;
         card.change               = knob.value;
         sink.value                = card.sum;
-        sink.value.overflow       = Overflow::saturate;
         const Inference inference = walk(sink.value);
         check(inference.notes().empty() && inference.count(card.sum) == 1,
               "what nothing stacked feeds is one value, whatever reads it");
@@ -1735,12 +1687,11 @@ void test_the_bits_of_the_specs_examples() {
 void test_a_state_through_a_product_closes_into_nothing() {
     Diagram d;
     TwoKnobs knobs{d, 8.0f, false, 1.0f, false};
-    Delay level;
+    Delay level{Overflow::saturate};
     Product scaled{2};
-    scaled.operands[0]     = level.result;
-    scaled.operands[1]     = knobs.b;
-    level.operand          = scaled.result;
-    level.operand.overflow = Overflow::saturate;
+    scaled.operands[0] = level.result;
+    scaled.operands[1] = knobs.b;
+    level.operand      = scaled.result;
     GainSink sink{d};
     sink.gain = level.result;
 
@@ -2089,8 +2040,11 @@ void test_a_refused_diagram_has_no_program() {
 void test_a_value_fits_on_each_side_of_zero() {
     Diagram d;
     struct UnsignedSink {
-        explicit UnsignedSink(Operation &diagram)
-            : value{diagram, {DataType::real, real_bound(8.0f, step, false)}} {}
+        explicit UnsignedSink(Operation &diagram,
+                              Overflow overflow = Overflow::refuse)
+            : value{diagram,
+                    {DataType::real, real_bound(8.0f, step, false)},
+                    overflow} {}
 
         Sink value;
     };
@@ -2111,9 +2065,8 @@ void test_a_value_fits_on_each_side_of_zero() {
               "nor does a value of 2 that cannot be positive");
     }
     {
-        UnsignedSink sink{d};
-        sink.value          = knobs.a;
-        sink.value.overflow = Overflow::saturate;
+        UnsignedSink sink{d, Overflow::saturate};
+        sink.value = knobs.a;
         check(walk(sink.value).notes().empty(),
               "a pin that saturates permits it, at the edge that is zero");
     }
@@ -2197,15 +2150,14 @@ void test_a_wire_runs_from_a_source_to_a_sink() {
             Source value{*this};
             Sink sum{*this};
 
-            Delay last;
+            Delay last{Overflow::saturate};
             Sum added{2};
 
             Echo() {
-                last.operand          = sum;
-                last.operand.overflow = Overflow::saturate;
-                added.operands[0]     = value;
-                added.operands[1]     = last.result;
-                sum                   = added.result;
+                last.operand      = sum;
+                added.operands[0] = value;
+                added.operands[1] = last.result;
+                sum               = added.result;
             }
         };
 
@@ -2301,12 +2253,11 @@ void test_a_bound_is_stated_at_the_outermost_wall() {
 void test_a_sink_reads_what_is_written_into_a_state() {
     Diagram d;
     TwoKnobs knobs{d, 1.0f, false, 1.0f, false};
-    Delay held;
+    Delay held{Overflow::wrap};
     Sum total{2};
-    total.operands[0]     = held.result;
-    total.operands[1]     = knobs.a;
-    held.operand          = total.result;
-    held.operand.overflow = Overflow::wrap;
+    total.operands[0] = held.result;
+    total.operands[1] = knobs.a;
+    held.operand      = total.result;
     GainSink out{d};
     out.gain = total.result;
     d.label(knobs.a, "x");
@@ -2331,6 +2282,155 @@ void test_a_sink_reads_what_is_written_into_a_state() {
           "and the state is assigned the same sum, last");
 }
 
+// ---- expressions ------------------------------------------------------------
+
+// The LFO written as its program reads, with no value named but the phase.
+struct LfoInTwoLines : Operation {
+    LfoKnobs knobs{*this};
+    WaveSink sink{*this};
+
+    Delay phase{Overflow::wrap};
+
+    LfoInTwoLines() {
+        phase += knobs.rate;
+        sink.wave = 4.0f * abs(phase - 0.5f) - 1.0f;
+
+        label(knobs.rate, "rate");
+        label(phase.result, "phase");
+        label(sink.wave, "wave");
+    }
+};
+
+// The line a sink is assigned in, when it is fed what an expression gives of
+// an unsigned knob a and a signed knob b.
+template <typename Expression>
+std::string assigned(Expression expression) {
+    Diagram d;
+    TwoKnobs knobs{d, 2.0f, false, 2.0f, true};
+    RoomySink out{d};
+    out.value = expression(knobs.a, knobs.b);
+    d.label(knobs.a, "a");
+    d.label(knobs.b, "b");
+    d.label(out.value, "out");
+    const std::string program = d.program();
+    const std::size_t at      = program.find("out := ");
+    return at == std::string::npos
+                   ? program
+                   : program.substr(at, program.find('\n', at) - at);
+}
+
+// Only a delay is added to: anything else that added to itself would depend on
+// itself.
+template <typename Target>
+concept AddedTo = requires(Target &target, Value change) { target += change; };
+static_assert(AddedTo<Delay> && !AddedTo<Source> && !AddedTo<Value>);
+
+// A location's overflow is said where it is declared, and not again.
+template <typename Location>
+concept SaysItsOverflowLater = requires(Location &location) {
+    location.operand.overflow = Overflow::wrap;
+};
+static_assert(!SaysItsOverflowLater<Delay>);
+
+void test_an_expression_builds_operations() {
+    using Knob = const Pin &;
+    check(assigned([](Knob a, Knob b) {
+              return a + b * a;
+          }) == "out := a + b * a;",
+          "a sum and a product, the product binding tighter");
+    check(assigned([](Knob a, Knob b) {
+              return (a + b) * a;
+          }) == "out := (a + b) * a;",
+          "and what is written in brackets is built first");
+    check(assigned([](Knob a, Knob b) {
+              return a - b;
+          }) == "out := a - b;",
+          "a difference is a sum with a negation");
+    check(assigned([](Knob, Knob b) {
+              return -b;
+          }) == "out := -b;",
+          "a negation is a product by -1");
+    check(assigned([](Knob a, Knob b) {
+              return 0.5f * a + b;
+          }) == "out := 0.5 * a + b;",
+          "a number stands for a constant");
+    check(assigned([](Knob a, Knob b) {
+              return max(a, b) + min(a, b);
+          }) == "out := max (a, b) + min (a, b);",
+          "a maximum and a minimum");
+    check(assigned([](Knob, Knob b) {
+              return abs(b);
+          }) == "out := abs (b);",
+          "and an absolute value");
+    check(assigned([](Knob a, Knob b) {
+              return a + b + a;
+          }) == "out := a + b + a;",
+          "a sum of three is a sum of a sum, and reads as one");
+
+    Diagram d;
+    TwoKnobs knobs{d, 2.0f, false, 2.0f, true};
+    {
+        const Value sum   = knobs.a + knobs.b;
+        const auto *built = dynamic_cast<const Sum *>(&sum.pin->owner);
+        check(built != nullptr && built->operands.size() == 2
+                      && built->operands[0].source == &knobs.a
+                      && built->operands[1].source == &knobs.b,
+              "a sum of two values is a Sum fed the two, in the order written");
+    }
+    {
+        const Value higher = knobs.a > knobs.b;
+        const auto *built =
+                dynamic_cast<const Comparator *>(&higher.pin->owner);
+        check(built != nullptr && built->operands[0].source == &knobs.a
+                      && built->operands[1].source == &knobs.b,
+              "a comparison is a Comparator: the first is the one that may be "
+              "higher");
+    }
+    {
+        // a value with a name, read by two sinks
+        const Value twice = knobs.a + knobs.b;
+        WideSink sink{d};
+        sink.coarse = twice;
+        sink.fine   = twice;
+        Walk walk;
+        walk.of(d);
+        check(walk.refusals().empty()
+                      && count_of(walk, Step::Kind::operation,
+                                  &twice.pin->owner)
+                                 == 1,
+              "a named value read in two places is computed once");
+    }
+}
+
+void test_a_delay_is_read_and_written_by_its_name() {
+    check(LfoInTwoLines().program() == Lfo().program(),
+          "the LFO written as two expressions is the program of the LFO "
+          "written value by value");
+    check(has(LfoInTwoLines().program(), "phase := wrap (phase + rate);"),
+          "a delay that is added to is given itself and the change");
+
+    Diagram d;
+    TwoKnobs knobs{d, 8.0f, false, 1.0f, false};
+    Delay first;
+    Delay second;
+    first  = knobs.a;
+    second = first;
+    check(first.operand.source == &knobs.a,
+          "what is assigned to a delay is what it is given");
+    check(second.operand.source == &first.result,
+          "and a delay that is read is what it gives");
+    GainSink sink{d};
+    sink.gain = second;
+    check(is(walk(sink.gain).bound(second.result), 8.0f, step, false),
+          "so a delay given another's value has that state's bound");
+
+    Delay kept{Overflow::saturate};
+    check(kept.operand.overflow == Overflow::saturate
+                  && first.operand.overflow == Overflow::refuse,
+          "a delay says its overflow where it is declared, and one that says "
+          "nothing refuses");
+}
+
 int main() {
     show_the_listing();
     show_the_lfo();
@@ -2338,6 +2438,8 @@ int main() {
     show_the_selection();
     show_the_cards();
     show_the_selected_cards();
+    test_an_expression_builds_operations();
+    test_a_delay_is_read_and_written_by_its_name();
     test_a_wire_runs_from_a_source_to_a_sink();
     test_a_wire_passes_a_wall_at_a_pin();
     test_a_bound_is_stated_at_the_outermost_wall();

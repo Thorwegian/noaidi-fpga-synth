@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <initializer_list>
 
 namespace csp::graph {
 
@@ -243,12 +244,26 @@ std::string to_text(const Bound &bound, DataType type) {
 
 // ---- pins -----------------------------------------------------------------
 
-Pin::Pin(Operation &owner, Side side) : owner(owner), side(side) {
+Pin::Pin(Operation &owner, Side side, Overflow overflow)
+    : owner(owner), side(side), overflow(overflow) {
     (side == Side::source ? owner.sources_ : owner.sinks_).push_back(this);
 }
 
-Pin::Pin(Operation &owner, Side side, Stated stated) : Pin(owner, side) {
+Pin::Pin(Operation &owner, Side side, Stated stated, Overflow overflow)
+    : Pin(owner, side, overflow) {
     this->stated = stated;
+}
+
+Pin &Pin::operator=(const Pin &from) {
+    source = &from;
+    kept_.reset();
+    return *this;
+}
+
+Pin &Pin::operator=(const Value &given) {
+    source = given.pin;
+    kept_  = given.made;
+    return *this;
 }
 
 Pin::~Pin() {
@@ -297,6 +312,76 @@ std::optional<Bound> Constant::bound() const {
     bound.step      = bound.magnitude;
     bound.sign      = value < 0.0f ? Sign::non_positive : Sign::non_negative;
     return bound;
+}
+
+// ---- expressions ----------------------------------------------------------
+
+namespace {
+
+// A computation an expression builds, fed its operands in the order they are
+// written.
+Value built(const std::shared_ptr<Computation> &made,
+            std::initializer_list<Value> operands) {
+    std::size_t at = 0;
+    for (const Value &operand : operands) {
+        made->operands[at++] = operand;
+    }
+    return Value{made->result, made};
+}
+
+} // namespace
+
+Value::Value(float number) {
+    const auto constant = std::make_shared<Constant>(number);
+    pin                 = &constant->result;
+    made                = constant;
+}
+
+Delay &Delay::operator=(const Value &given) {
+    operand = given;
+    return *this;
+}
+
+Delay &Delay::operator=(const Delay &from) {
+    operand = from.result;
+    return *this;
+}
+
+Delay &Delay::operator+=(const Value &change) {
+    operand = Value{*this} + change;
+    return *this;
+}
+
+Value operator+(const Value &augend, const Value &addend) {
+    return built(std::make_shared<Sum>(2), {augend, addend});
+}
+
+Value operator*(const Value &multiplicand, const Value &multiplier) {
+    return built(std::make_shared<Product>(2), {multiplicand, multiplier});
+}
+
+Value operator-(const Value &negated) {
+    return negated * -1.0f;
+}
+
+Value operator-(const Value &minuend, const Value &subtrahend) {
+    return minuend + -subtrahend;
+}
+
+Value operator>(const Value &higher, const Value &lower) {
+    return built(std::make_shared<Comparator>(), {higher, lower});
+}
+
+Value abs(const Value &folded) {
+    return built(std::make_shared<AbsoluteValue>(), {folded});
+}
+
+Value min(const Value &one, const Value &other) {
+    return built(std::make_shared<Minimum>(2), {one, other});
+}
+
+Value max(const Value &one, const Value &other) {
+    return built(std::make_shared<Maximum>(2), {one, other});
 }
 
 // ---- walking it -----------------------------------------------------------

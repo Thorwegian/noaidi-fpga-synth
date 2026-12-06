@@ -24,6 +24,7 @@
 
 #include <cstddef>
 #include <deque>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -33,8 +34,8 @@ namespace csp::graph {
 
 enum class DataType { natural, real };
 
-// What a pin that is fed does with a value too wide for it: refuse the diagram,
-// or let the magnitude shrink here, at the edge or around it.
+// What a location does with a value too wide for it: refuse the diagram, or let
+// the magnitude shrink where the value arrives, at the edge or around it.
 enum class Overflow { refuse, saturate, wrap };
 
 // Which side of zero a value can be on. It is not a bit: that a value cannot be
@@ -72,6 +73,7 @@ std::string to_text(const Bound &bound, DataType type);
 std::string step_text(float step);
 
 class Operation;
+struct Value;
 
 // ---- pins -----------------------------------------------------------------
 
@@ -92,29 +94,35 @@ struct Stated {
 // Where a value passes through its operation's wall. A pin is fed by one pin
 // and may feed many, so what feeds it is its own to keep: a wire is that and
 // nothing more, and the value and its bound live at the pin that feeds. A pin
-// that states its bound is a parameter. A pin does not outlive its operation.
+// that states its bound is a parameter. The pin a location is fed at says what
+// the location does with a value too wide for it, where it is declared. A pin
+// does not outlive its operation.
 struct Pin {
-    Pin(Operation &owner, Side side);
-    Pin(Operation &owner, Side side, Stated stated);
+    Pin(Operation &owner, Side side, Overflow overflow = Overflow::refuse);
+    Pin(Operation &owner, Side side, Stated stated,
+        Overflow overflow = Overflow::refuse);
     Pin(const Pin &) = delete;
     ~Pin();
 
     // a wire, what receives first: this pin is fed by that one
-    Pin &operator=(const Pin &from) {
-        source = &from;
-        return *this;
-    }
+    Pin &operator=(const Pin &from);
+    // and by what an expression gives, whose unnamed operation it keeps
+    Pin &operator=(const Value &given);
 
     Operation &owner;
     const Side side;
+    const Overflow overflow;
     const Pin *source = nullptr;
-    Overflow overflow = Overflow::refuse;
     std::optional<Stated> stated;
+
+private:
+    std::shared_ptr<const Operation> kept_;
 };
 
 // A pin on its operation's source side: what the operation is given.
 struct Source : Pin {
-    explicit Source(Operation &owner) : Pin(owner, Side::source) {}
+    explicit Source(Operation &owner, Overflow overflow = Overflow::refuse)
+        : Pin(owner, Side::source, overflow) {}
     Source(Operation &owner, Stated stated)
         : Pin(owner, Side::source, stated) {}
 
@@ -124,7 +132,8 @@ struct Source : Pin {
 // A pin on its operation's sink side: what the operation delivers.
 struct Sink : Pin {
     explicit Sink(Operation &owner) : Pin(owner, Side::sink) {}
-    Sink(Operation &owner, Stated stated) : Pin(owner, Side::sink, stated) {}
+    Sink(Operation &owner, Stated stated, Overflow overflow = Overflow::refuse)
+        : Pin(owner, Side::sink, stated, overflow) {}
 
     using Pin::operator=;
 };
@@ -268,9 +277,19 @@ struct Multiplexer : Computation {
 
 // The one operation with a memory: z^-1. What it is given this pass it gives
 // the next, and what it holds between them is a state. The pass writes it and
-// the next pass reads it, and nothing else does.
+// the next pass reads it, and nothing else does. It is read and written by its
+// name: read, it is what it gives, and what is assigned to it is what it is
+// given.
 struct Delay : Operation {
-    Source operand{*this};
+    explicit Delay(Overflow overflow = Overflow::refuse)
+        : operand(*this, overflow) {}
+
+    Delay &operator=(const Value &given);
+    Delay &operator=(const Delay &from);
+    // what it gives with a change added, given back to it
+    Delay &operator+=(const Value &change);
+
+    Source operand;
     Sink result{*this};
 };
 
@@ -295,6 +314,40 @@ struct Constant : Operation {
     float value   = 0.0f;
     std::optional<Bound> stated;
 };
+
+// ---- expressions ----------------------------------------------------------
+
+// A value in an expression: the pin it lives at, and the operation the
+// expression built to give it, where it built one. A value with a name of its
+// own is read wherever the name is written, and is computed once.
+struct Value {
+    Value(const Pin &pin) : pin(&pin) {}
+    // what a delay gives: last pass's value
+    Value(const Delay &delay) : pin(&delay.result) {}
+    // a number stands for a constant
+    Value(float number);
+    Value(const Pin &pin, std::shared_ptr<const Operation> made)
+        : pin(&pin), made(std::move(made)) {}
+
+    operator const Pin &() const {
+        return *pin;
+    }
+
+    const Pin *pin;
+    std::shared_ptr<const Operation> made;
+};
+
+// Shorthand for the wiring written out: each builds the one computation and
+// feeds its operands in the order they are written. A negation is a product by
+// -1, and a difference is a sum with one.
+Value operator+(const Value &augend, const Value &addend);
+Value operator*(const Value &multiplicand, const Value &multiplier);
+Value operator-(const Value &negated);
+Value operator-(const Value &minuend, const Value &subtrahend);
+Value operator>(const Value &higher, const Value &lower);
+Value abs(const Value &folded);
+Value min(const Value &one, const Value &other);
+Value max(const Value &one, const Value &other);
 
 // ---- walking it -----------------------------------------------------------
 
