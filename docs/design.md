@@ -288,18 +288,16 @@ Authoritative detail: [memory_map.md](memory_map.md). Key stances:
 
 ## Modulation
 
-**Each part computes at its own time, and nothing in MIDI is dynamic.** A
-MIDI message is a discrete event, and the firmware turns it into states: the
-words it writes, computed at the message that changes them (MIDI time). The
-CSP makes those states dynamic once a pass (modulation time): the envelopes,
-the LFOs, and every sum and product that has one of them as a term. The
-partials make them dynamic every sample (sample time). So a value made only
-of the firmware's words is the firmware's to compute, and reaches the CSP as
-one word. The bend is a channel's word and stays one: the firmware sends it
-once and the CSP adds it to each of the channel's voices, since sending it
-for every voice would spend the link on copies. Key tracking times the note
-is computed in the control program, in each voice, and is the firmware's by
-this rule (#711).
+**Each part computes at its own time.** The firmware computes at MIDI time:
+at an event it works out the states the event changes, and writes them as
+words. The CSP computes at modulation time, once a pass: the envelopes, the
+LFOs, and every sum and product that has one of them as a term. The partials
+compute at sample time. So a value made only of the firmware's words is the
+firmware's to compute, and reaches the CSP as one word. The bend is a
+channel's word and stays one: the firmware sends it once and the CSP adds it
+to each of the channel's voices, since sending it for every voice would spend
+the link on copies. Key tracking times the note is computed in the control
+program, in each voice, and is the firmware's by this rule (#711).
 
 **Codified as [csp2_isa.md](csp2_isa.md)** (the instruction set) and
 [csp2_architecture.md](csp2_architecture.md) (the machine). In brief:
