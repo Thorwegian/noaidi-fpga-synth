@@ -314,7 +314,7 @@ module top (
     wire signed [23:0] out_right = test_tone_sync ? tone_sample : lpf_r;
 
     //----------------------------------------------------------------
-    // 96 kHz S/PDIF transmitter (parked on pin 86) and the I2S master
+    // 96 kHz S/PDIF transmitter (pin 27, the listening path) and the I2S master
     //----------------------------------------------------------------
     spdif_tx u_spdif (
         .clk         (sysclk),

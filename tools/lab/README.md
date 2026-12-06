@@ -65,6 +65,13 @@ flowchart LR
   firmware: `git status -sb` on the lab computer's checkout first, then rebuild.
   Silence after a power cycle is just an empty FPGA, and a stale tree only
   looks like a design fault.
+- **The capture is the 48 kHz tap, and it is the agent's debug port.** The card
+  records the TOSLINK stream on pin 86 (`spdif48_out` in `rtl/constraints.cst`),
+  not the 96 kHz stream on pin 27, which is the listening path. The tap is there
+  for an agent to measure what the engine computes, and that is why it halves
+  the rate through a half-band filter (`rtl/dsp/halfband_decimator.sv`; its
+  figures are in `docs/design.md`): a product that the halving folded back
+  would stand in the measurement as if the engine had made it.
 - **The capture card must be told which input to use.** The saved ALSA state
   is applied only to a card that is up at boot, so a card that dies and
   re-enumerates on its own keeps the driver's defaults: the capture switches
