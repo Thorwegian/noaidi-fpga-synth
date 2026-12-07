@@ -290,16 +290,14 @@ Authoritative detail: [memory_map.md](memory_map.md). Key stances:
 
 **Each part computes at its own time.** The firmware computes at MIDI time:
 at an event it works out the states the event changes, and writes them as
-words. The CSP computes at modulation time, once a pass: the envelopes, the
-LFOs, and every sum and product that has one of them as a term. The partials
-compute at sample time. So a value made only of the firmware's words is the
-firmware's to compute, and reaches the CSP as one word. The bend is a
-channel's word and stays one: the firmware sends it once and the CSP adds it
-to each of the channel's voices, since sending it for every voice would spend
-the link on copies. Two products in the control program are the firmware's
-by this rule and are computed every pass all the same: key tracking times
-the note, in each voice, and key tracking times the bend, in each channel
-(#711).
+words. The CSP computes at modulation time, once a pass, and the partials at
+sample time. A state is written at the level of its event: a key writes its
+voice's words, a bend or a knob its channel's. Where a channel's word meets
+a voice's, the control program does the arithmetic, so an event of a channel
+is never sent again for every voice: the bend is added to each voice's pitch
+there, and key tracking is multiplied by each voice's note there. Key
+tracking times the bend is computed there too, which keeps a bend to one
+word.
 
 **Codified as [csp2_isa.md](csp2_isa.md)** (the instruction set) and
 [csp2_architecture.md](csp2_architecture.md) (the machine). In brief:
