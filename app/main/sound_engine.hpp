@@ -235,9 +235,9 @@ public:
         // they are the program's where an LFO moves them, and it reaches
         // them at offsets 0–2 from a block whose address is a multiple of
         // 16; where no LFO does they are the engine's. The rest are the
-        // engine's always, what only a parameter moves: a word for each of the eight oscillator and unison
-        // positions for the detune, the cutoff's offset and the gain on each
-        // side, and one for each oscillator's mode.
+        // engine's always, what only a parameter moves: a word for each of
+        // the eight oscillator and unison positions for the detune and for
+        // the gain on each side, and one for each oscillator's mode.
         struct ChannelSink {
             static constexpr int base =
                     VoiceSink::base + voice_count * VoiceSink::block;
@@ -248,8 +248,6 @@ public:
             static constexpr int resonance = 2;
             // the tune and the unison spread, in octaves
             static constexpr int detune = 4;
-            // the tracking of tune and spread
-            static constexpr int cutoff_offset = 12;
             // the pan, the spread and the mix, linear
             static constexpr int gain_left = 20, gain_right = 28;
             // waveform [2:0], cascade [3], filter type [5:4]

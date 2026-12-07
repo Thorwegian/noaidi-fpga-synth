@@ -444,7 +444,9 @@ SoundEngine::Pointers pointers_of(int voice, int channel, int slot,
             index(voice_sinks + VoiceSink::pitch),
             index(sinks + ChannelSink::detune + slot),
             index(voice_sinks + VoiceSink::cutoff),
-            index(sinks + ChannelSink::cutoff_offset + slot),
+            // a partial's cutoff is its voice's: the channel adds nothing,
+            // so an oscillator's tune and spread do not move its filter
+            index(Wiring::zero_sink),
             index(voice_sinks + VoiceSink::gain),
             index(sinks + ChannelSink::gain_left + slot),
             index(sinks + ChannelSink::gain_right + slot),
@@ -690,7 +692,6 @@ void SoundEngine::commit_channel(int c, bool whole, Writes &writes) {
                                || now.filter.type != was.filter.type
                                || now.filter.slope != was.filter.slope
                                || now.filter.resonance != was.filter.resonance
-                               || now.filter.key_track != was.filter.key_track
                                || now.part.volume != was.part.volume
                                || now.part.pan != was.part.pan;
 
@@ -840,9 +841,9 @@ void SoundEngine::lfo(int c, int which, Writes &writes) const {
 }
 
 // The preset's sound in the channel's sinks and registers that depend on the
-// voice structure: each partial's detune, cutoff offset and gain on each
-// side (the preset's volume is in these), the oscillators' modes and pulse
-// widths, the resonance.
+// voice structure: each partial's detune and its gain on each side (the
+// preset's volume is in these), the oscillators' modes and pulse widths, the
+// resonance.
 void SoundEngine::sound(int c, Writes &writes) const {
     using ChannelSink            = Wiring::ChannelSink;
     const preset_t &preset       = committed_[static_cast<size_t>(c)];
@@ -851,16 +852,12 @@ void SoundEngine::sound(int c, Writes &writes) const {
     const int sounding =
             voicing(preset.voice.structure, preset.voice.unison_detune, plan);
     const int sinks = ChannelSink::base + ChannelSink::block * c;
-    for (int slot = 0; slot < partials_per_voice; ++slot) {
-        const Voicing &partial = plan[static_cast<size_t>(slot)];
+    for (size_t slot = 0; slot < plan.size(); ++slot) {
+        const Voicing &partial = plan[slot];
         const float pitch = partial.active ? preset.osc[partial.oscillator].tune
                                                      + partial.detune
                                            : 0.0f;
         put(writes, sinks + ChannelSink::detune + slot, octaves(pitch));
-        // the cutoff follows the partial's own tune and spread at the
-        // tracking's ratio; the note and the bend follow it in the voices
-        put(writes, sinks + ChannelSink::cutoff_offset + slot,
-            octaves(pitch * preset.filter.key_track / 100.0f));
         const Gains gain = partial.active ? gains(preset, partial, sounding)
                                           : Gains{0.0f, 0.0f};
         put(writes, sinks + ChannelSink::gain_left + slot, word(gain.left));

@@ -296,8 +296,9 @@ registers running its program once per pass (3072 cycles, 24 kHz): the
 envelopes (RC, one step a pass), the LFOs (four shapes), and each voice's
 pitch (note + bend + pitch LFOs + tune), cutoff (envelope + key tracking +
 cutoff knob) and gain (envelope × velocity × volume). A partial's effective
-pitch is its voice's word plus its channel's (detune), its cutoff likewise,
-its gain the product of its voice's and its channel's, each saturating into
+pitch is its voice's word plus its channel's (detune), its cutoff its voice's
+word alone (the channel's share is the zero word), its gain the product of
+its voice's and its channel's, each saturating into
 the parameter's legal range; the extremes clamp, nothing wraps. One format
 (signed Q4.14 words; octaves for pitch, cutoff and resonance, linear for
 gain). Velocity and other per-note values are firmware writes to a voice's
