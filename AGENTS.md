@@ -65,7 +65,7 @@
   - Say as little as possible. The ESP32 sends a setting once, and only when it changes. Whatever changes from pass to pass is computed on the CSP's side.
   - The ESP32 instructs, the CSP decides. A value takes effect when the CSP takes it out of the queue in its own write window, not when it is sent.
   - Nothing is sent in vain. The ESP32 counts what it has queued and commits before the 511 are full. A refused value is a fault to fix, never ordinary traffic.
-  - The queue is the only shared ground. It is the one place where the two clocks meet. Everything on either side of it is that party's own business.
+  - Neither party asks the other. A party that needs something requests it: the APU with an interrupt request (IRQ) on a line of its own, and the ESP32 answers in one fast transfer (DMA).
 
 - Apply principles of universal design in user interfaces (and user-adjacent interfaces such as MIDI).
 
