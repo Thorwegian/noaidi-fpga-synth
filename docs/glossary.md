@@ -50,6 +50,10 @@ a bit count follows only where a reader needs it.
   the CSP is global by intent: every register the firmware calls "global"
   (bend, the wheel's cutoff, volume) is a channel register that coincides
   with global scope while exactly one channel exists.
+- **MIDI time**, **modulation time**, **sample time** — when a value can
+  change, and so which part computes it: at a MIDI message (the firmware),
+  once a pass (the CSP), every sample (the partial pipeline)
+  ([design.md](design.md), Modulation).
 - **preset** — a sound: the active one (`preset_t`) or a stored file
   ([storage_format.md](storage_format.md)). Not the parameter values in the
   FPGA, which are all live.

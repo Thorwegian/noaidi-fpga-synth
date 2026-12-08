@@ -288,16 +288,22 @@ Authoritative detail: [memory_map.md](memory_map.md). Key stances:
 
 ## Modulation
 
-**Each part computes at its own time.** The firmware computes at MIDI time:
-at an event it works out the states the event changes, and writes them as
-words. The CSP computes at modulation time, once a pass, and the partials at
-sample time. A state is written at the level of its event: a key writes its
-voice's words, a bend or a knob its channel's. Where a channel's word meets
-a voice's, the control program does the arithmetic, so an event of a channel
-is never sent again for every voice: the bend is added to each voice's pitch
-there, and key tracking is multiplied by each voice's note there. Key
-tracking times the bend is computed there too, which keeps a bend to one
-word.
+**Each part computes at its own time.**
+
+| Part | Its time | What it computes |
+|---|---|---|
+| the firmware (ESP32) | **MIDI time**: at a message (a key, a knob, a bend, a preset) | the values the message changes, each written once to the register or sink it belongs to |
+| the CSP (FPGA) | **modulation time**: once a pass, 24 kHz | what moves between two messages: the envelopes, the LFOs, and each voice's pitch, cutoff and gain, which are made of them |
+| the partial pipeline (FPGA) | **sample time**: every sample, 96 kHz | the sound itself: every partial's oscillator, filter and gain, and the mix |
+
+Every value the firmware writes crosses the SPI link (Control plane, above),
+so it writes a value once, at the value's own scope (the scope ladder,
+[glossary.md](glossary.md)): a key's values to its voice's registers, a
+bend's or a knob's to its channel's. From a channel to its voices the
+control program does the arithmetic, once a pass, so the firmware never
+writes a channel's value again for every voice: the bend is one register of
+the channel, added to each voice's pitch, and key tracking is one register
+of the channel, multiplied by each voice's note and by the channel's bend.
 
 **Codified as [csp2_isa.md](csp2_isa.md)** (the instruction set) and
 [csp2_architecture.md](csp2_architecture.md) (the machine). In brief:
