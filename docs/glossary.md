@@ -174,6 +174,8 @@ control signal once a pass. The instruction set is
 
 ## The control plane
 
+- **APU** — the Tang Nano 20K: the FPGA board, which does the arithmetic
+  of the sound. The ESP32 is the other party of the SPI bus.
 - **the door** — the write FIFO's address, `0x06000`: a dword written to
   it queues a write of its 18-bit value to the register or sink its top 12
   bits name ([memory_map.md](memory_map.md)).

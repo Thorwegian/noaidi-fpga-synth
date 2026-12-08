@@ -60,6 +60,13 @@
 
 - When designing an IP core (such as the CSP), rely mostly on Berkley, Princeton and Stanford research.
 
+- The SPI bus between the ESP32 and the APU:
+  - Two parties, one narrow channel. The ESP32 has the connections to the outside world, and the APU has the arithmetic. SPI between them is a necessary evil.
+  - Say as little as possible. The ESP32 sends a setting once, and only when it changes. Whatever changes from pass to pass is computed on the CSP's side.
+  - The ESP32 instructs, the CSP decides. A value takes effect when the CSP takes it out of the queue in its own write window, not when it is sent.
+  - Nothing is sent in vain. The ESP32 counts what it has queued and commits before the 511 are full. A refused value is a fault to fix, never ordinary traffic.
+  - Neither party asks the other. A party that needs something requests it: the APU with an interrupt request (IRQ) on a line of its own, and the ESP32 answers in one fast transfer (DMA).
+
 - Apply principles of universal design in user interfaces (and user-adjacent interfaces such as MIDI).
 
 - Agents *must* update comments and docs so they match the code before *every* commit.
