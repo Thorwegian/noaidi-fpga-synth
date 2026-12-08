@@ -223,20 +223,20 @@ octave down and 7 cents flat.
 | `resonance` | Q, or `inf` | 0.707 … 32, or `inf` |
 | `key_track` | percent | 0 … 200 |
 
-**Cutoff.** The filter tracks the final pitch, not just the key. For a
-partial, the filter's frequency is
+**Cutoff.** The filter tracks the final pitch, not just the key: a
+voice's note with the channel's bend. The tracking puts a voice's filters
+at
 
-    cutoff × 2^((partial_pitch − 60 + pitch_modulation) / 12 × key_track / 100)
+    cutoff × 2^((note − 60 + bend) / 12 × key_track / 100)
 
-where `partial_pitch` is the partial's own pitch as a MIDI note number
-(the note + the oscillator's `tune` + its unison detune) and
-`pitch_modulation` is the pitch bend plus the pitch LFOs, in semitones.
-So at 100 %, an octave of pitch from any source moves the filter an
-octave. `cutoff` is the filter's frequency for note 60 with `tune` 0
-and no modulation.
+where `note` is the MIDI note number and `bend` is the pitch bend in
+semitones. So at 100 %, an octave of either moves the filter an octave.
+An oscillator's `tune`, its unison detune and the pitch LFOs do not move
+the filter: the tracking is the same for every partial of a voice.
+`cutoff` is the filter's frequency for note 60 with no bend.
 
 C4 is the reference that key tracking pivots on, so at 0 % key
-tracking `cutoff` is the frequency for every note, tuning and bend.
+tracking `cutoff` is the frequency for every note and bend.
 
 The gateware clamps the cutoff at `FC_MAX` (14.4 kHz), its
 measured-clean limit, so `cutoff` stops there. The range starts at MIDI

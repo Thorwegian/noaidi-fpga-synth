@@ -842,8 +842,12 @@ void test_sound() {
           "the middle one is in tune");
     check(state.at(sinks + ChannelSink::detune + 7) == 8192,
           "the second oscillator is tuned: six semitones are half an octave");
-    check(state.at(sinks + ChannelSink::cutoff_offset + 7) == 16384,
-          "and its cutoff follows twice as far");
+    // the tracking is the cutoff's: its knob sends no partial's word
+    preset.filter.key_track = 100.0f;
+    engine.commit();
+    check(played.link.swaps.back().size() == 2,
+          "a turn of the key track knob sends the cutoff's two words and no "
+          "partial's");
     // a stereo spread of 100 % mutes the far side of a leaning partial
     check(state.at(sinks + ChannelSink::gain_left + 0) > 0
                   && state.at(sinks + ChannelSink::gain_right + 0) == 0,
@@ -953,6 +957,10 @@ void test_pointers() {
                              + VoiceSink::pitch,
           "the voice's pitch");
     check(first[1] == channel_sinks + ChannelSink::detune + 2, "its detune");
+    check(first[3] == Wiring::zero_sink - csp::sink_base
+                  && second[3] == first[3],
+          "the channel adds nothing to a partial's cutoff: tune and spread "
+          "do not move the filter");
     check(first[7] == channel_sinks + ChannelSink::duty_0,
           "the first oscillator's duty");
     check(second[7] == channel_sinks + ChannelSink::duty_1, "the second's");

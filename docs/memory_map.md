@@ -261,7 +261,7 @@ The ten words, as the partial pipeline reads them (all Q4.14):
 | Sink | Word | Effective value |
 |---|---|---|
 | pitch | voice + channel | octaves from middle C, plus the pipeline's reference (`0x1400`, UQ4.10): note, bend and pitch LFOs, tune and unison detune |
-| cutoff | voice + channel | likewise, clamped to the flat `FC_MAX` |
+| cutoff | voice + channel | likewise, clamped to the flat `FC_MAX`. The firmware leaves the channel's pointer on the zero word, so a partial's cutoff is its voice's |
 | resonance | one | octaves of Q above Butterworth, never below zero |
 | duty | one | pulse width, 1.0 being the rail (`2^23`) |
 | gain | voice × (left, right) | all linear (#176): the voice's word is the gain itself (the envelope's level × the velocity's amount), clamped at unity, silent at zero and below; the channel's left and right are linear; the product signed, clamped to ±8.0. Loudness laws (velocity, sustain) are the firmware's, computed once |
@@ -289,8 +289,9 @@ ports.
 - Velocity scales the amp envelope's amount in dB (a soft note is as many dB
   down as the preset's sensitivity says: a 60 dB span, which the firmware
   takes as an amplitude, the gain being linear) and the mod
-  envelope's depth linearly. Key tracking follows each partial's own pitch
-  (note, tune, unison detune) and the channel's bend and pitch LFOs.
+  envelope's depth linearly. Key tracking follows the voice's note and the
+  channel's bend; an oscillator's tune, its unison detune and the pitch LFOs
+  do not move the filter.
 - Controllers are one register write per event; a "global" control is a
   channel register many voices read.
 
