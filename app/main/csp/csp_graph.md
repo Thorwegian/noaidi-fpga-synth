@@ -10,7 +10,7 @@ instruction set it compiles to.
 
 **The diagram may say what a value is and what happens when it leaves its range;
 it may not say how the machine computes it, stores it or tests it.** That rule is
-the reason for the rest of this file: it is why no node states a width, why none
+the reason for the rest of this file: it is why no operation states a width, why none
 states an order, a scale or an address, and why there is no sign bit to read.
 Each of those is a machine's way of doing something the diagram describes in
 terms of the value itself, and a machine without them pays no price for a
@@ -19,33 +19,62 @@ diagram that never asked.
 ## A program written as a graph
 
 A diagram is a program written as a graph rather than as steps. Every value has
-one definition, the leaves are the graph's sources, the roots are its sinks, and
-what stands between them is exact.
+one definition, the leaves are the diagram's sources, the roots are its sinks,
+and what stands between them is exact.
 
-A **sink** is a pin where a value arrives and a **source** is a pin where it
-leaves. A wire joins a source to a sink, the value and its bound live at the
-source, and the sink holds nothing but the pointer. A compiler sees an expression DAG in single
-assignment form, whose backward walk is the listing it generates machine code
-from; whoever runs it sees each sink as a function of the last pass and of what
-comes from outside the graph.
+A compiler sees an expression DAG in single assignment form, whose backward walk
+is the listing it generates machine code from; whoever runs it sees each sink as
+a function of the last pass and of what comes from outside the diagram.
+
+## Operations, pins and wires
+
+A diagram is made of one kind of thing, the **operation**. An operation has a
+wall, pins in the wall, and an inside.
+
+- **The inside is a rule or a diagram.** A **computation** is an operation whose
+  inside is a rule: a sum, a product, a comparison. Any other operation's inside
+  is a diagram, which is operations joined by wires, and so it goes on inward
+  until every inside is a rule. An envelope is an operation, a voice that holds
+  two envelopes is another, and the diagram as a whole is the outermost one.
+- **A pin sits in the wall, on one of the operation's two sides.** Seen from
+  inside, the **source side** is where values come in and the **sink side** is
+  where they go out. Values flow from left to right: sources flow into sinks,
+  which is what makes the diagram a directed graph.
+- **Source and sink are said from where one stands.** Standing inside an
+  operation, its own source side gives values and its own sink side takes them.
+  The operations it holds are seen from outside, so their source sides are sinks
+  to feed and their sink sides are sources to read. A pin is one value in two
+  books: the sink of the operation outside the wall is the source of the one
+  inside.
+- **A wire joins a source to a sink on one side of every wall**, and a pin does
+  the same through a wall. Neither changes the value. The value and its bound
+  live at the source, and a sink holds nothing but what feeds it.
+- **A wire lies in one inside, and runs from a source to a sink as seen from
+  there.** It starts at a source-side pin of the operation whose inside it lies
+  in, or at a sink-side pin of an operation held there. It ends at a sink-side
+  pin of the first, or at a source-side pin of one held there. A wire that
+  starts at a sink or ends at a source is refused, and so is one that joins two
+  insides where no pin passes it through the wall.
 
 ## Locations
 
-A diagram is made of **locations**, which hold a value, and **computations**,
-which compute one and store nothing. A location is one of two things:
+Most of a diagram stores nothing. A **location** holds a value, and it is one of
+two things:
 
-- a **parameter**, a value at the diagram's boundary. The graph is given
-  parameters through its sources and gives parameters through its sinks. An
-  event reported from outside the graph is a parameter too: a button's press is
-  one, and so is a setpoint handed to a controller.
-- a **state**, which is z⁻¹: the pass writes it and the next pass reads it, so
+- a **parameter**, a pin that states its bound. The pins of the outermost
+  operation are parameters, since nothing in the diagram stands on the other
+  side of that wall: its sources are what the diagram is given and its sinks are
+  what it gives. An event reported from outside the diagram is a parameter too:
+  a button's press is one, and so is a setpoint handed to a controller.
+- a **state**, which is what a **delay** holds. A delay is z⁻¹, the one
+  operation with a memory: the pass writes it and the next pass reads it, so
   what it gives is last pass's value. Nothing else writes it, and its value is
   **live** into the next pass, which is what makes it a state. Nothing outside
-  the graph reaches the program's state except through its parameters, so no part
-  of the state is written behind the program's back.
+  the diagram reaches the program's state except through its parameters, so no
+  part of the state is written behind the program's back.
 
-A change in a parameter is detected inside the graph, not reported to it: a
-state keeps the parameter's last value, and a comparator says which of the two
+A change in a parameter is detected inside the diagram, not reported to it: a
+delay keeps the parameter's last value, and a comparator says which of the two
 is higher. For a key that is the pass in which it goes down, and with the two
 swapped, the pass in which it comes up.
 
@@ -53,9 +82,10 @@ swapped, the pass in which it comes up.
 
 **Every parameter states its bound, and a diagram that leaves one out is not a
 diagram.** It is not a check the compiler makes, it is what a parameter is: the
-value enters or leaves the graph here, and how much of it there is, is the one
-thing the graph cannot work out for itself. So the type carries the bound rather
-than offering it, and a parameter without one cannot be built.
+value enters or leaves the diagram here, and how much of it there is, is the one
+thing the diagram cannot work out for itself. A pin of the outermost operation
+that states none is refused. So is a pin that states one anywhere else: inside
+the diagram a bound is inferred, never stated.
 
 A parameter of a real states three things:
 
@@ -118,7 +148,7 @@ word is the compiler's, as a C compiler settles what an `int` is.
 Three facts are known about a value, and none of them implies another:
 
 - **the value**, exactly, when it is a constant, or when the signs of what it
-  reads settle it (below). Nothing else knows a value, and nothing in the graph
+  reads settle it (below). Nothing else knows a value, and nothing in the diagram
   computes one;
 - **the sign**, which is three-valued: the value cannot be negative, it cannot be
   positive, or it may be either. A parameter states it, a constant's is its
@@ -160,7 +190,7 @@ A diagram is understood by walking it, and the walk goes both ways.
 
 **Forward**, from a parameter and from a state's value, gathering what each
 value **can be**: a parameter's bound is the one the parameter states, and a
-state's is closed on its own sink. The forward walk gives the bound.
+state's is closed on what is written into it. The forward walk gives the bound.
 
 **Backward**, from a sink, and this is the direction the program comes
 from. Mirror the diagram, so that the sinks sit on the left: the list of
@@ -172,9 +202,18 @@ A part of the diagram that two sinks both need is computed once and the listing
 contains it once, which is what the walk's memory gives. The walk gives the
 listing its order, since a value is computed after everything it depends on.
 
-A state is cut in two by the walk, as a register cuts a loop: its source exists
-when the walk starts, so reading it is reading a register, and its sink becomes
-an assignment further down the list.
+A delay is cut in two by the walk, as a register cuts a loop: what it gives
+exists when the walk starts, so reading it is reading a register, and what it is
+given becomes an assignment further down the list. The walk therefore does not
+follow what a delay is given from where it reads the delay: it comes back to it
+when everything the sinks read has been walked, so a sink may read the very
+value that is written into the state.
+
+**The walk knows whose inside it stands in.** It goes in through a wall at a pin
+of the sink side and comes out at a pin of the source side of the same
+operation, so the walls are found without any operation recording where it
+sits. A wire that runs the wrong way, or through a wall where there is no pin,
+is met as a pin that does not belong to the inside the walk stands in.
 
 The walk also finds what a sink does not depend on, which is dead and gets no
 row.
@@ -182,7 +221,7 @@ row.
 **The boundaries state their bounds.** A sink parameter states what the value it
 receives requires, the way a source parameter states the precision of the value
 it gives: the interface says how precise a value is where it enters or leaves the
-graph, and the graph works in between. A sink's bound is therefore a fact about
+diagram, and the diagram works in between. A sink's bound is therefore a fact about
 the interface, not something inherited from what feeds it.
 
 That requirement travels inward with the walk, and a value's step is coarsened to
@@ -196,14 +235,14 @@ per cycle at 2^-28 does not lose accuracy when its term is narrowed to 2^-14, it
 moving. So a state keeps the bits its arithmetic needs, and everything between a
 value and its sink that holds nothing may be narrowed.
 
-A sink pin answers for the location it is on: its bound is the location's, and the
-value written into it is the bound of the pin it points at. So a boundary sink and a
-register are asked the same question, and answered the same way.
+A pin that is fed answers for the location it is on: its bound is the location's,
+and the value written into it is the bound of the pin that feeds it. So a
+parameter and a register are asked the same question, and answered the same way.
 
 Where a value arrives at a location and reaches further from zero than the
 location's bound does, on either side, **the diagram is refused**: the value is
 wider than the location, or it can be negative where the location is unsigned. A
-sink's bound is the limit of what the graph
+parameter's bound is the limit of what the diagram
 delivers and a state's is what its register holds, so neither is the walk's to
 widen, and the walk does not cut the value down to size to hide it. The wire
 shrinks at that spot, and where it shrinks is where the diagram has to say what
@@ -213,48 +252,56 @@ Such a bound is **enforced**: a bound that could follow what feeds it is inferre
 from it, so a bound that does not fit is one the diagram states rather than
 derives, and the excess is what the diagram still owes at that spot.
 
-**A sink pin says what it does with a value too wide for it.** Its *overflow* is
-`refuse`, `saturate` or `wrap`, and `refuse` is what every sink pin starts as: the
-diagram is then refused, as above. `Saturate` and `wrap` permit the magnitude to
-shrink at that pin, and tell the compiler what to emit where the value crosses the
-bound: the edge, or the mask. The bound itself does not move; what moves is the
-permission to arrive outside it.
+**A location says what it does with a value too wide for it, where it is
+declared.** Its *overflow* is `refuse`, `saturate` or `wrap`, and `refuse` is
+what every location starts as: the diagram is then refused, as above. `Saturate`
+and `wrap` permit the magnitude to shrink where the value arrives, and tell the
+compiler what to emit where the value crosses the bound: the edge, or the mask.
+The bound itself does not move; what moves is the permission to arrive outside
+it. A location has one pin that is fed, so its overflow is a fact about the
+location and not about what is written into it: a phase goes round and a level
+takes the edge, whatever feeds them.
 
 **The walk establishes bounds, never values.** The model has no evaluator:
-nothing in it computes a node's value at a pass. What it computes is a bound, a
+nothing in it computes a value at a pass. What it computes is a bound, a
 width and an order.
 
 ## The program
 
-What the backward walk ends in is the diagram written as a program, and the
-graph gives it as text. It is in the manner of Pascal and Ada, for a person to
-read and for a compiler to be handed, and it is not meant to compile as either.
+What the backward walk ends in is the diagram written as a program, and an
+operation gives its own as text. It is in the manner of Pascal and Ada, for a
+person to read and for a compiler to be handed, and it is not meant to compile
+as either. An assignment puts what receives first, as programmers read code.
 
 - every labelled value is declared, with its bound as its type and what it is
   beside it: a source, a sink, a state, or inferred;
-- there is one assignment for each boundary sink and one for each state the
+- there is one assignment for each sink parameter and one for each state the
   sinks read. A labelled computation is a value of its own, assigned once, and a
   value with no label is written where it is read;
 - a state that is read gives last pass's value, so the states are assigned last,
   together;
-- what a sink pin does with a value too wide for it is written where the value
+- what a location does with a value too wide for it is written where the value
   is assigned, as `saturate` or `wrap`;
 - a multiplexer of two pins is a choice by a condition, and of more a case. A
   stack is declared as an array, an assignment between stacks stands for every
-  node of them, and a value selected from a stack is indexed by the natural that
-  says which node;
+  operation of them, and a value selected from a stack is indexed by the natural
+  that says which operation;
 - what the signs settle is written folded, and a product by -1 as a negation;
-- a card is not written. Its pins are wiring, so the program is flat.
+- an operation inside the diagram is not written as one. Its pins pass a value
+  through its wall unchanged, so the program is flat.
 
 Where the backward walk refuses the diagram there is no program: a pin left
-without a source, or a value that depends on itself with no state in between,
-leaves no expression to write. The graph then gives what refuses the diagram in
-the program's place, each refusal as a comment line.
+without a source, a value that depends on itself with no state in between, or a
+wire that runs the wrong way leaves no expression to write. The operation then
+gives what refuses the diagram in the program's place, each refusal as a comment
+line.
 
 ## The computations
 
 Everything between locations is a computation, and computations are exact: they
-store nothing, they wrap nothing and they saturate nothing. Each computation has
+store nothing, they wrap nothing and they saturate nothing. A computation takes
+its **operands** on its source side and gives one **result** on its sink side.
+Each computation has
 its own section, and the section says all there is to know about it: what it
 takes, what it gives, the bound that follows, and what makes it a violation.
 
@@ -336,26 +383,26 @@ Two operands, of one data type, natural or real.
 ### Multiplexer
 
 Its values arrive on a wide pin, and it gives one of them. It may select from a
-stack as well, and then it gives that value from one node of the stack. So what
-it selects from is a table, the nodes of a stack one way and the pins of a wide
-pin the other (*Stacks and wide pins*), and it takes a natural for each, its
-**indices**: one says which node and the other says which pin.
+stack as well, and then it gives that value from one operation of the stack. So
+what it selects from is a table, the operations of a stack one way and the pins
+of a wide pin the other (*Stacks and wide pins*), and it takes a natural for
+each, its **indices**: one says which operation and the other says which pin.
 
 - **gives**: the value its indices select, unchanged. It routes a value and
   changes nothing about it;
 - **an index left out**: an index with nothing to select is left out. That is
-  the pin's where there is one pin, and the node's where the values are wired as
-  any other pin's are, from one node or node for node;
+  the pin's where there is one pin, and the operation's where the values are
+  wired as any other pin's are, from one operation or one for one;
 - **an index's set**: an index is one of what it selects among, so its max is
-  one less than how many there are: the nodes of the stack for one, the pins for
-  the other. An index of any other set is a violation;
+  one less than how many there are: the operations of the stack for one, the
+  pins for the other. An index of any other set is a violation;
 - **one set**: its values are all of one data type and their max is equal for all
   of them, which is to say they are members of one set. A mix of reals and
   naturals, or a disagreement in max, is a violation: a multiplexer that chooses
   between different kinds of thing is not choosing one of anything;
 - **bound**: the largest magnitude and the smallest step of its values. It can
-  be negative if any of them can, and positive if any can. The nodes of a stack
-  are alike, so which node is selected changes no bound;
+  be negative if any of them can, and positive if any can. The operations of a
+  stack are alike, so which of them is selected changes no bound;
 - **the state being closed**: where a state is closed, a multiplexer leaves that
   state's own value out, since a state that keeps its value adds nothing to what
   it can be (*A state's step*);
@@ -363,9 +410,9 @@ pin the other (*Stacks and wide pins*), and it takes a natural for each, its
 
 ## What a location's bound is
 
-- a **state** takes the bound of its sink with its own term left out, and keeps
-  it. That is what closes a loop instead of widening it, and its step is the
-  step of the smallest change, below;
+- a **state** takes the bound of what is written into its delay, with its own
+  term left out, and keeps it. That is what closes a loop instead of widening
+  it, and its step is the step of the smallest change, below;
 - a **parameter** states its own, as the boundary section says.
 
 A constant is not a location, since it holds nothing, and its bound is its value
@@ -373,8 +420,8 @@ A constant is not a location, since it holds nothing, and its bound is its value
 
 ## A state's step
 
-A state's step is the step of the **smallest change** its sink receives. The
-change is what arrives at the sink with the state's own term left out: the state
+A state's step is the step of the **smallest change** its delay receives. The
+change is what arrives at the delay with the state's own term left out: the state
 is what a change is added to, and it is the one value a change does not read. A step that
 counted the state would be a fraction of itself, the loop's rate times its own
 step, and no step but zero is a fraction of itself. Leaving it out is what makes
@@ -414,12 +461,12 @@ which it holds them:
   result is what the reader after it sees;
 - a **comparison** reads at no step, and so do a **multiplexer's indices**: a
   bit and a natural are not carried at a step;
-- a **state** reads its sink at the state's own step, which *A state's step*
-  settles;
-- a **sink** reads at the step it states, which is its format.
+- a **delay** reads what it is given at its state's own step, which *A state's
+  step* settles;
+- a **sink parameter** reads at the step it states, which is its format.
 
-A card's pin is not a reader. It is wiring, so what holds a card's pin reads the
-value behind it.
+A pin that states nothing is not a reader. It passes a value through a wall, so
+what it feeds reads the value behind it.
 
 The finest of them governs: a value read by a state at 2^-30 and by a sink at
 2^-14 is carried at 2^-30, since the sink takes a finer value and the state would
@@ -432,7 +479,7 @@ coarsen, and a value's step is bounded above by the coarsest location it reaches
 the walk settles.
 
 **A location is not narrowed.** A state's step is the one *A state's step* gives it
-and a parameter's is the one it states: they are what the graph works between,
+and a parameter's is the one it states: they are what the diagram works between,
 not what it works out, and narrowing either would misstate a value at the
 boundary or stop a state moving.
 
@@ -442,8 +489,8 @@ A bound is not dropped and no operand is left out of a computation, with one
 exception: the term a state's own step is being computed from, which the closing
 walk leaves out (*A state's step*). A bound that is not yet known leaves the
 result's bound unknown for now, and the walk comes back to it: a change that
-reads another state takes that state's bound first, and a state's own source is
-the ordinary case, settled by closing the loop on its sink.
+reads another state takes that state's bound first, and a state's own value is
+the ordinary case, settled by closing the loop on what is written into it.
 
 When the walk is done, **every operand and every result has a bound, or the
 diagram is refused.** A computation cannot be left unanalysed and cannot be
@@ -483,7 +530,7 @@ or an enumeration, such as a machine's three states. A multiplexer of them must
 take all its values from one set.
 
 Naturals are for state machines and for indexing, not for arithmetic. A natural
-is compared, chosen between and stored, and it says which: which node of a
+is compared, chosen between and stored, and it says which: which operation of a
 stack, which pin of a wide pin. A state machine's next state is a multiplexer's
 value. Its index may be the state, with what follows each state as its values,
 which is a table; or a truth, with the state itself as the value where nothing
@@ -505,66 +552,77 @@ it is the step of the smallest change, which is the step of what the change read
 
 ## How it is written
 
-The raw form comes first, and every diagram can be written in it.
-
-- A diagram is a **graph object**: it holds its nodes, the programmer subclasses
-  it, and both walks start from its sinks, the parameters it writes. A node
-  knows nothing about where it sits, so the graph is where that knowledge lives.
-- A type is a struct with one enumeration of its pins, its instances as members,
-  and its connections as assignments: this pin holds that node's pin.
-- A sink pin is wired to a source pin, and a pin is a node and which of its pins
-  it is. A node records nothing about where it sits: no parent, no children. A
-  constant is a node with no operands.
-- Every node is a C++ type derived from the base type, as the nodes of a DOM
-  are. The diagram and its compiler ask a node what it is with RTTI, as Java
-  code would with `instanceof`.
-- A type's pins are one enumeration, sinks and sources together, ending in
-  `count`.
+- **An operation is a C++ type** derived from the base type, as the nodes of a
+  DOM are. The diagram and its compiler ask an operation what it is with RTTI,
+  as Java code would with `instanceof`.
+- **A pin is a member of its operation**, declared on the side it sits on, as
+  seen from inside: a `Source` is what the operation is given and a `Sink` is
+  what it delivers. A computation has its operands and its result, a delay has
+  one of each, and a constant has a result and nothing else.
+- **A wire is an assignment between pins, what receives first**: this pin is fed
+  by that one. A pin is fed by one pin and may feed many, so what feeds a pin is
+  the pin's own to keep, and a wire is nothing more than that.
+- **An expression builds operations.** `a + b` is a sum and `a * b` a product;
+  `-a` is a product by -1 and `a - b` a sum with one; `a > b` is a comparator;
+  `abs`, `min` and `max` are the computations of those names; and a number
+  stands for a constant. It is shorthand: what an expression builds is what the
+  wiring written out builds, operand for operand.
+- **A delay is read and written by its name.** In an expression it is what it
+  gives, last pass's value, and what is assigned to it is what it is given:
+  `phase = phase + rate`. `phase += rate` says the same, and only a delay has
+  it, since any other value added to itself would depend on itself.
+- **An operation that an expression builds has no name, and the pin it feeds
+  keeps it.** A value that is read in more than one place, or that a person will
+  want to find, is given a name first, as a `Value`, and is computed once.
+- **An operation that holds a diagram has the operations of its inside as
+  members**, and its constructor wires them. It is written as one of itself,
+  from inside its own wall: it reads its own sources and feeds its own sinks,
+  and of the operations it holds it feeds the sources and reads the sinks.
+- **A parameter is a pin that states its bound**, where it is declared. A sink
+  parameter says its overflow there as well, and so does a delay.
+- **A pin that states nothing passes a value through its wall.** Its data type,
+  its bound, its step and its count are those of the pin that feeds it, and the
+  walk passes through it. What is recognised in a diagram is recognised through
+  a wall as well: a state's own term, a negation, a constant.
+- An operation records nothing about where it sits. It has no parent, and what
+  it holds is found by following its wires.
 - A natural's members are named by a C++ enumeration where they have names, as
   a machine's states do. The constant that stands for a state and the entry a
   table holds for it are then written with one name, and cannot disagree.
-- A **card** is a type of node that holds other nodes as its members: an
-  envelope is one, and a voice that holds two envelopes is another. It is no
-  location and no computation, so it derives from the base type alone.
-- A card is wiring. Each of its pins is wired to a source: a sink pin the one
-  connected to it from outside, a source pin the one inside that gives it.
-- A card's pin is the pin it is wired to. Its data type, its bound, its step and
-  its count are that pin's, and the walk passes through it. What is recognised
-  in a diagram is recognised through a card's pin as well: a state's own term, a
-  negation, a constant.
 - Nothing is hidden, and nothing needs a label. A label is optional, for what a
-  person will want to find by name. The graph keeps the labels, since a node
-  knows nothing about where it sits, and the program calls a value by its label.
+  person will want to find by name. The operation whose program is asked for
+  keeps the labels, and the program calls a value by its label.
 
 ## Stacks and wide pins
 
-- **Nodes stack**, like cards. A **stack** is one node standing for many copies,
-  and its count is how many. A small set is individual nodes: a channel's LFO 1
-  and LFO 2.
+- **Operations stack**, like cards. A **stack** is one operation standing for
+  many copies, and its count is how many. A small set is individual operations:
+  a channel's LFO 1 and LFO 2.
 - A stack's pins are the same pin of every copy, and the copies are identical in
   shape, so a pin has one bound whichever copy it is.
 - **A parameter states its count**, as it states its bound, since the boundary
   is where a stack enters the diagram and where it leaves. Every other count
   follows from the wiring: a computation has the count of what feeds it, a state
-  the count of what is written into it, a card's pin the count of the pin it is
-  wired to, and a constant is one. A multiplexer that selects a node has the
-  count of its index, since each node that reads selects for itself.
-- So a card is written as one of itself: one voice, which selects among the
-  channels and knows nothing of the voices beside it. How many there are is said
-  at the parameters and never inside the card.
+  the count of what is written into its delay, a pin that states nothing the
+  count of the pin that feeds it, and a constant is one. A multiplexer that
+  selects an operation has the count of its index, since each operation that
+  reads selects for itself.
+- So an operation is written as one of itself: one voice, which selects among
+  the channels and knows nothing of the voices beside it. How many there are is
+  said at the parameters and never inside the operation.
 - A value that nothing stacked feeds is one value, whatever reads it. The copies
   of a stack differ only in what they are given.
 - **Pins are wide**, like a ribbon cable. A **wide pin** is several pins side by
   side.
-- A stack is wired to a stack of the same count, node for node, and one node is
-  wired to a stack and feeds every node of it.
+- A stack is wired to a stack of the same count, one for one, and one operation
+  is wired to a stack and feeds every operation of it.
 - Two stacks of different counts are not wired together, since nothing would say
-  which node reads which, and a stack that feeds one node is the same case. A
-  multiplexer between them says it (*Multiplexer*): each node of one stack then
-  selects a node of the other.
-- A multiplexer selects among nodes and among pins, and the two together are a
-  table. What that becomes on the chip, a count of blocks, a stride, an address,
-  a loop over the nodes, is the compiler's.
+  which reads which, and a stack that feeds one operation is the same case. A
+  multiplexer between them says it (*Multiplexer*): each operation of one stack
+  then selects an operation of the other.
+- A multiplexer selects among operations and among pins, and the two together
+  are a table. What that becomes on the chip, a count of blocks, a stride, an
+  address, a loop over the stack, is the compiler's.
 
 ## The ideal evaluation
 
@@ -583,17 +641,21 @@ The raw form comes first, and every diagram can be written in it.
 - a value that depends on itself with no state in between,
 - a pin left without a source, other than a multiplexer's index that has nothing
   to select,
-- a boundary parameter stated without a bound,
+- a wire that starts at a sink or ends at a source, as seen from the inside it
+  lies in,
+- a wire that passes through a wall where there is no pin,
+- a pin of the outermost operation that states no bound, and a pin of any other
+  operation that states one,
 - a stated bound that admits one value and no more,
 - a multiplexer whose values disagree in max, or mix reals and naturals,
 - a multiplexer's index whose set is not what it selects among, or one left out
   where there are several pins to select from,
 - two stacks of different counts wired together with no multiplexer to say which
-  node,
+  operation,
 - a real whose step is one or more,
 - an operand or a result whose bound the walk never settles,
 - a value that reaches further on either side of zero than the location it is
-  written into, at a sink pin that refuses the shrink.
+  written into, where the location refuses the shrink.
 
 ## What is not the diagram's
 
