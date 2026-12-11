@@ -301,8 +301,8 @@ static void ble_midi_advertise(void) {
     // One advertisement a second. Each one is a burst from the radio, and
     // the base board's line output carries a burst as a tick. The price is
     // a phone that takes longer to find the synth.
-    adv_params.itvl_min  = BLE_GAP_ADV_ITVL_MS(1000);
-    adv_params.itvl_max  = BLE_GAP_ADV_ITVL_MS(1000);
+    adv_params.itvl_min = BLE_GAP_ADV_ITVL_MS(1000);
+    adv_params.itvl_max = BLE_GAP_ADV_ITVL_MS(1000);
     rc = ble_gap_adv_start(BLE_OWN_ADDR_PUBLIC, NULL, BLE_HS_FOREVER,
                            &adv_params, ble_midi_gap_event, NULL);
     if (rc != 0) {
