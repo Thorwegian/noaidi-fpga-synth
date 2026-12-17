@@ -44,25 +44,30 @@ struct Colour {
 //   2. A screen's level is not light, and a die's level is. The levels go
 //      through sRGB's exponent, light = level ^ 2.2, which makes half a
 //      level 0.218 of the light.
-//   3. Two dice lit look brighter than one. Each colour is scaled until its
-//      dice's light adds up to one die at full, so a note is as much light,
-//      and as much current, in any colour.
+//   3. The dice are not equally bright. At full the data sheet gives red
+//      200 to 385 mcd, green 515 to 932.5 and blue 160 to 320 (SKC6812RGBW,
+//      section 8). By the middle of each range, a die is scaled until its
+//      full is what the weakest, blue, gives: red stops at 209 of 255
+//      and green at 85. A mix is then a mix of light, not of levels.
+//   4. Two dice lit look brighter than one. Each colour is scaled until
+//      its dice together give that one die's worth, so a note is as bright
+//      in any colour.
 //
-// A half-way note is then 255 / 1.218 = 209 on its strong die and
-// 255 * 0.218 / 1.218 = 46 on its weak one.
+// A half-way note has 1 / 1.218 of its strong die's full and 0.218 / 1.218
+// of its weak one's: C sharp is red at 172 and green at 15.
 constexpr std::array<Colour, notes_per_octave> hues = {{
-        {.red = 255, .green = 0, .blue = 0},   // C: red
-        {.red = 209, .green = 46, .blue = 0},  // C sharp
-        {.red = 128, .green = 128, .blue = 0}, // D: yellow
-        {.red = 46, .green = 209, .blue = 0},  // D sharp
-        {.red = 0, .green = 255, .blue = 0},   // E: green
-        {.red = 0, .green = 209, .blue = 46},  // F
-        {.red = 0, .green = 128, .blue = 128}, // F sharp: cyan
-        {.red = 0, .green = 46, .blue = 209},  // G
+        {.red = 209, .green = 0, .blue = 0},   // C: red
+        {.red = 172, .green = 15, .blue = 0},  // C sharp
+        {.red = 105, .green = 42, .blue = 0},  // D: yellow
+        {.red = 37, .green = 69, .blue = 0},   // D sharp
+        {.red = 0, .green = 85, .blue = 0},    // E: green
+        {.red = 0, .green = 69, .blue = 46},   // F
+        {.red = 0, .green = 42, .blue = 128},  // F sharp: cyan
+        {.red = 0, .green = 15, .blue = 209},  // G
         {.red = 0, .green = 0, .blue = 255},   // G sharp: blue
-        {.red = 46, .green = 0, .blue = 209},  // A
-        {.red = 128, .green = 0, .blue = 128}, // A sharp: magenta
-        {.red = 209, .green = 0, .blue = 46},  // B
+        {.red = 37, .green = 0, .blue = 209},  // A
+        {.red = 105, .green = 0, .blue = 128}, // A sharp: magenta
+        {.red = 172, .green = 0, .blue = 46},  // B
 }};
 
 uint8_t die_level(float level) {
