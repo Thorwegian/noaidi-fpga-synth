@@ -164,8 +164,8 @@ void light_task(void *) {
 }
 
 std::optional<uint8_t> level(const char *text) {
-    unsigned value         = 0;
-    const char *const end  = text + std::strlen(text);
+    unsigned value           = 0;
+    const char *const end    = text + std::strlen(text);
     const auto [last, error] = std::from_chars(text, end, value);
     if (error != std::errc{} || last != end || value > UINT8_MAX) {
         return std::nullopt;
@@ -200,8 +200,8 @@ int cmd_light(int argc, char **argv) {
 
 const console_cmd_t light_command = {
         "light", "[<red> <green> <blue> <white>]",
-        "the case light's colour, 0 to 255 each; alone, what it is",
-        cmd_light, nullptr};
+        "the case light's colour, 0 to 255 each; alone, what it is", cmd_light,
+        nullptr};
 
 } // namespace
 
