@@ -12,7 +12,9 @@
 # runner's port "Noaidi O.S.C.:surface" (runner.py, #287), which keeps the
 # Noaidi trusted and connected, re-links to BlueZ's port whenever it comes
 # back and asks the synth for its state, so a board reset costs nothing but a
-# few seconds. The CH345 USB-MIDI adapter into din1 stays free for
+# few seconds. The runner finds the board itself, the one Noaidi on the air;
+# with several powered, run.sh --mac <address> chooses (the arguments go to
+# the runner). The CH345 USB-MIDI adapter into din1 stays free for
 # the test scripts (tools/lab/README.md).
 #
 # The .deb ships an Electron binary that needs X; ELECTRON_RUN_AS_NODE
@@ -27,7 +29,7 @@ PYTHON="${PYTHON:-$HOME/.noaidi-blenv/bin/python3}"   # alsa_midi lives there on
 python3 "$DIR/gen_panel.py" || exit 1
 
 # The runner first; its port is the one O.S.C. opens.
-"$PYTHON" "$DIR/runner.py" &
+"$PYTHON" "$DIR/runner.py" "$@" &
 RUNNER=$!
 trap 'kill $RUNNER 2>/dev/null' EXIT
 for _ in $(seq 20); do aconnect -l 2>/dev/null | grep -q "Noaidi O.S.C." && break; sleep 0.5; done
