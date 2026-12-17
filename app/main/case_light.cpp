@@ -11,6 +11,10 @@
 //
 // The rail is read as a voltage, not as a logic level: the divider puts
 // 1.60 V on the pin at 5.0 V, between the two thresholds of a digital input.
+//
+// What the chain shows is a mode's to say (light_modes.hpp). This file hands
+// the modes every MIDI message from the event bus and sends the frames the
+// chosen one draws.
 
 #include "case_light.h"
 
@@ -21,6 +25,7 @@
 #include <cstdio>
 #include <cstring>
 #include <optional>
+#include <string_view>
 
 #include "driver/rmt_tx.h"
 #include "esp_adc/adc_cali.h"
@@ -28,17 +33,22 @@
 #include "esp_adc/adc_oneshot.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 
 #include "console.h"
+#include "event_bus.h"
+#include "light_modes.hpp"
 
 namespace {
 
 constexpr char tag[] = "case_light";
 
-constexpr int data_pin       = 21;
-constexpr int sense_pin      = 2;
-constexpr size_t pixel_count = 4;
+using light::Frame;
+using light::Pixel;
+
+constexpr int data_pin  = 21;
+constexpr int sense_pin = 2;
 
 // The divider between the power socket's rail and the sense pin.
 constexpr int divider_top_ohms    = 10000;
@@ -48,19 +58,20 @@ constexpr int divider_bottom_ohms = 4700;
 // (data sheet, section 9) and under what any 5 V supply delivers.
 constexpr int rail_in_millivolts = 4000;
 
-// How often the rail is read and, while it is in, the frame sent again: a
-// pixel that lost its supply for a moment comes back dark, and is told its
-// colour within this time.
-constexpr TickType_t poll_ticks = pdMS_TO_TICKS(250);
+// The light is drawn this often: a note shows within a frame of arriving,
+// and a fade steps too finely to see.
+constexpr int frames_per_second  = 50;
+constexpr TickType_t frame_ticks = pdMS_TO_TICKS(1000 / frames_per_second);
+constexpr float frame_seconds    = 1.0f / frames_per_second;
 
-// A pixel's four levels in the order the chain takes them, each most
-// significant bit first (data sheet, section 13).
-struct Pixel {
-    uint8_t green;
-    uint8_t red;
-    uint8_t blue;
-    uint8_t white;
-};
+// The rail is read every so many frames, four times a second. A frame that
+// is the same as the one before is sent again only then: a pixel that lost
+// its supply for a moment comes back dark, and is told its colour within
+// that time, while a light at rest keeps the data line quiet.
+constexpr unsigned frames_per_rail_reading = frames_per_second / 4;
+
+// MIDI messages that may wait between two frames before one is dropped.
+constexpr UBaseType_t event_queue_length = 64;
 
 // The white die is the warm white of the light, the three colours an
 // accent: the light starts as a low warm white.
@@ -94,7 +105,7 @@ const rmt_symbol_word_t latch    = symbol(false, 6000, 6000);
 // The transmitter's memory holds all of it (its size must be even), so a
 // frame leaves in one piece: one that is refilled halfway is only whole if
 // an interrupt arrives in time.
-constexpr size_t frame_symbols = pixel_count * sizeof(Pixel) * 8 + 1;
+constexpr size_t frame_symbols = sizeof(Frame) * 8 + 1;
 
 rmt_channel_handle_t channel = nullptr;
 rmt_encoder_handle_t encoder = nullptr;
@@ -103,10 +114,13 @@ adc_oneshot_unit_handle_t adc = nullptr;
 adc_channel_t adc_channel     = ADC_CHANNEL_0;
 adc_cali_handle_t calibration = nullptr;
 
-// The console's task sets the colour and reads the rail; the light's task
-// shows the one and measures the other.
+// The console's task sets the colour and the mode and reads the rail; the
+// light's task draws with the two and measures the third.
 std::atomic<Pixel> colour{startup_colour};
+std::atomic<light::Mode *> mode{nullptr};
 std::atomic<int> rail_millivolts{0};
+
+QueueHandle_t events = nullptr;
 
 // The frame's bytes as bits, eight symbols a byte, and the latch after the
 // last byte.
@@ -131,9 +145,7 @@ size_t encode(const void *data, size_t data_size, size_t symbols_written,
     return bits_per_byte;
 }
 
-void show(Pixel pixel) {
-    std::array<Pixel, pixel_count> frame;
-    frame.fill(pixel);
+void send(const Frame &frame) {
     const rmt_transmit_config_t once = {};
     if (rmt_transmit(channel, encoder, frame.data(), sizeof frame, &once)
         == ESP_OK) {
@@ -154,22 +166,48 @@ std::optional<int> read_rail_millivolts() {
            / divider_bottom_ohms;
 }
 
+// Every mode hears every message, chosen or not, so that a mode switched to
+// in the middle of a chord knows which keys are down.
+void hear_events() {
+    evt_t event;
+    while (events != nullptr && xQueueReceive(events, &event, 0) == pdTRUE) {
+        if (event.kind != EVT_MIDI) {
+            continue;
+        }
+        const midi_message_t &message = event.midi;
+        for (light::Mode *each : light::modes()) {
+            each->hear(message.status, message.data[0],
+                       message.len == 2 ? message.data[1] : 0);
+        }
+    }
+}
+
 void light_task(void *) {
     std::optional<bool> rail_was_in;
-    for (;;) {
-        const int millivolts = read_rail_millivolts().value_or(0);
-        const bool rail_in   = millivolts >= rail_in_millivolts;
-        rail_millivolts      = millivolts;
-        if (rail_in != rail_was_in) {
-            ESP_LOGI(tag, "the power socket is %s, at %d mV: the light is %s",
-                     rail_in ? "in" : "out", millivolts,
-                     rail_in ? "on" : "off");
-            rail_was_in = rail_in;
+    bool rail_in = false;
+    Frame sent{};
+    TickType_t woken = xTaskGetTickCount();
+    for (unsigned frame_number = 0;; ++frame_number) {
+        const bool rail_reading = frame_number % frames_per_rail_reading == 0;
+        if (rail_reading) {
+            const int millivolts = read_rail_millivolts().value_or(0);
+            rail_in              = millivolts >= rail_in_millivolts;
+            rail_millivolts      = millivolts;
+            if (rail_in != rail_was_in) {
+                ESP_LOGI(tag,
+                         "the power socket is %s, at %d mV: the light is %s",
+                         rail_in ? "in" : "out", millivolts,
+                         rail_in ? "on" : "off");
+                rail_was_in = rail_in;
+            }
         }
-        if (rail_in) {
-            show(colour);
+        hear_events();
+        const Frame frame = mode.load()->show(colour, frame_seconds);
+        if (rail_in && (rail_reading || frame != sent)) {
+            send(frame);
+            sent = frame;
         }
-        vTaskDelay(poll_ticks);
+        vTaskDelayUntil(&woken, frame_ticks);
     }
 }
 
@@ -181,6 +219,15 @@ std::optional<uint8_t> level(const char *text) {
         return std::nullopt;
     }
     return static_cast<uint8_t>(value);
+}
+
+light::Mode *mode_named(std::string_view name) {
+    for (light::Mode *each : light::modes()) {
+        if (each->name() == name) {
+            return each;
+        }
+    }
+    return nullptr;
 }
 
 int cmd_light(int argc, char **argv) {
@@ -195,23 +242,47 @@ int cmd_light(int argc, char **argv) {
         }
         colour = Pixel{
                 .green = *green, .red = *red, .blue = *blue, .white = *white};
+    } else if (argc == 2) {
+        light::Mode *const named = mode_named(argv[1]);
+        if (named == nullptr) {
+            std::printf("light: no mode called %s; there are:", argv[1]);
+            for (const light::Mode *each : light::modes()) {
+                std::printf(" %s", each->name().data());
+            }
+            std::printf("\n");
+            return 1;
+        }
+        mode = named;
     } else if (argc != 1) {
-        std::printf("usage: light [<red> <green> <blue> <white>]\n");
+        std::printf("usage: light [<red> <green> <blue> <white> | <mode>]\n");
         return 1;
     }
     const Pixel now      = colour;
     const int millivolts = rail_millivolts;
-    std::printf("light: red %u green %u blue %u white %u; the power socket "
-                "is %s, at %d mV\n",
-                now.red, now.green, now.blue, now.white,
-                millivolts >= rail_in_millivolts ? "in" : "out", millivolts);
+    std::printf("light: %s; red %u green %u blue %u white %u; the power "
+                "socket is %s, at %d mV\n",
+                mode.load()->name().data(), now.red, now.green, now.blue,
+                now.white, millivolts >= rail_in_millivolts ? "in" : "out",
+                millivolts);
     return 0;
 }
 
+void complete_light(int argi, const char *prefix, void (*add)(const char *)) {
+    if (argi != 1) {
+        return;
+    }
+    for (const light::Mode *each : light::modes()) {
+        if (each->name().starts_with(prefix)) {
+            add(each->name().data());
+        }
+    }
+}
+
 const console_cmd_t light_command = {
-        "light", "[<red> <green> <blue> <white>]",
-        "the case light's colour, 0 to 255 each; alone, what it is", cmd_light,
-        nullptr};
+        "light", "[<red> <green> <blue> <white> | <mode>]",
+        "the case light: its colour, 0 to 255 each, or its mode; alone, what "
+        "it is",
+        cmd_light, complete_light};
 
 } // namespace
 
@@ -245,6 +316,12 @@ void case_light_init(void) {
     bits.callback                    = encode;
     ESP_ERROR_CHECK(rmt_new_simple_encoder(&bits, &encoder));
     ESP_ERROR_CHECK(rmt_enable(channel));
+
+    mode   = light::modes().front();
+    events = xQueueCreate(event_queue_length, sizeof(evt_t));
+    if (events == nullptr || event_bus_subscribe(events) < 0) {
+        ESP_LOGE(tag, "no MIDI for the light: the event bus has no room");
+    }
 
     console_register(&light_command);
     if (xTaskCreate(light_task, "case_light", 3072, nullptr, 1, nullptr)

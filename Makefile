@@ -23,7 +23,9 @@
 #                   form (comment lines aside), and the sound engine
 #                   (app/main/sound_engine.cpp) sends what its parameters,
 #                   commits, notes and voices should, each word the
-#                   arithmetic it should be
+#                   arithmetic it should be; and the case light's modes
+#                   (app/main/light_modes.cpp) draw what they should for
+#                   the notes they hear
 #   make csp        build tools/csp: the CSP assembler and simulator
 #                   (app/build/host/csp asm|sim|image program.s; `image`
 #                   writes the rows and the ROM as hex for a bench, which
@@ -94,6 +96,8 @@ BANKS_TEST  = $(HOST_DIR)/banks_test
 BANKS_TEST_CXX = app/test/banks_test.cpp app/main/banks.cpp app/main/safe_file.cpp
 PARSER_TEST = $(HOST_DIR)/midi_parser_test
 PARSER_TEST_CXX = app/test/midi_parser_test.cpp
+LIGHT_TEST  = $(HOST_DIR)/light_modes_test
+LIGHT_TEST_CXX = app/test/light_modes_test.cpp app/main/light_modes.cpp
 CC_MAP_TEST = $(HOST_DIR)/cc_map_test
 CC_MAP_TEST_CXX = app/test/cc_map_test.cpp app/main/cc_map.cpp app/main/preset.cpp app/main/preset_units.cpp app/main/preset_file.cpp app/main/safe_file.cpp
 # The graph model's own test: a host model of the diagram and its bounds,
@@ -186,6 +190,8 @@ fw-test: format-check $(FW_TEST_C) $(FW_TEST_CXX)
 	cd $(HOST_DIR) && $(HOST_CC) $(HOST_FLAGS:-I%=-I$(CURDIR)/%) -c $(CURDIR)/app/main/midi_parser.c
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(PARSER_TEST) $(PARSER_TEST_CXX) $(HOST_DIR)/midi_parser.o
 	$(PARSER_TEST)
+	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(LIGHT_TEST) $(LIGHT_TEST_CXX)
+	$(LIGHT_TEST)
 
 # The format check: one script, which the ESP-IDF build runs too
 # (app/main/CMakeLists.txt), so a build outside make cannot skip it (#613).

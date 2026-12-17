@@ -1,0 +1,165 @@
+// light_modes_test.cpp — the case light's modes on the host
+//
+// Copyright © 2026 Thor H. Linløkken <thj@thj.no>
+// License: CERN-OHL-S v2
+//
+// What the modes draw for what they hear, as numbers: which pixel a note
+// lights, in which colour and how brightly, that it holds while the key is
+// down and fades once it is up, and that the steady mode hears nothing.
+
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+#include "light_modes.hpp"
+
+namespace {
+
+using light::Frame;
+using light::Pixel;
+
+int g_failures = 0;
+
+void check(bool ok, const std::string &what) {
+    if (!ok) {
+        std::printf("FAIL %s\n", what.c_str());
+        ++g_failures;
+    }
+}
+
+constexpr Pixel lamp       = {.green = 0, .red = 0, .blue = 0, .white = 48};
+constexpr float frame      = 0.02f;
+constexpr uint8_t note_on  = 0x90;
+constexpr uint8_t note_off = 0x80;
+constexpr uint8_t control  = 0xB0;
+
+constexpr uint8_t c3       = 48;
+constexpr uint8_t e3       = 52;
+constexpr uint8_t e4       = 64;
+constexpr uint8_t g_sharp4 = 68;
+
+Frame after(light::Mode &mode, float seconds) {
+    Frame shown{};
+    const long frames = std::lround(seconds / frame);
+    for (long drawn = 0; drawn < frames; ++drawn) {
+        shown = mode.show(lamp, frame);
+    }
+    return shown;
+}
+
+Pixel colour(uint8_t red, uint8_t green, uint8_t blue) {
+    return {.green = green, .red = red, .blue = blue, .white = lamp.white};
+}
+
+} // namespace
+
+int main() {
+    {
+        light::Hands hands;
+        const Frame rest = hands.show(lamp, frame);
+        check(rest[0] == lamp && rest[1] == lamp && rest[2] == lamp
+                      && rest[3] == lamp,
+              "hands at rest: every pixel is the console's white, no colour");
+    }
+    {
+        light::Hands hands;
+        hands.hear(note_on, c3, 127);
+        const Frame shown = hands.show(lamp, frame);
+        check(shown[0] == colour(255, 0, 0),
+              "C below middle C at full velocity: the first pixel full red");
+        check(shown[1] == lamp, "and the second pixel untouched");
+        check(shown[2] == shown[0] && shown[3] == shown[1],
+              "the chain alternates: pixels 3 and 4 as 1 and 2");
+        check(after(hands, 2.0f)[0] == colour(255, 0, 0),
+              "a held key keeps its light for two seconds");
+    }
+    {
+        light::Hands hands;
+        hands.hear(note_on, e4, 127);
+        const Frame shown = hands.show(lamp, frame);
+        check(shown[1] == colour(0, 255, 0) && shown[0] == lamp,
+              "E above middle C: the second pixel full green, the first not");
+        hands.hear(note_on | 3, g_sharp4, 127);
+        check(hands.show(lamp, frame)[1] == colour(0, 255, 255),
+              "G sharp beside it, on another channel: blue added to green");
+    }
+    {
+        light::Hands hands;
+        hands.hear(note_on, c3, 64);
+        // (64 / 127) squared of 255
+        check(hands.show(lamp, frame)[0] == colour(65, 0, 0),
+              "half velocity: a quarter of the light, 65 of 255");
+    }
+    {
+        light::Hands hands;
+        hands.hear(note_on, c3, 127);
+        hands.hear(note_on, e3, 127);
+        check(hands.show(lamp, frame)[0] == colour(255, 255, 0),
+              "C and E in one hand: their colours add on one pixel");
+    }
+    {
+        light::Hands hands;
+        hands.hear(note_on, c3, 127);
+        hands.show(lamp, frame);
+        hands.hear(note_off, c3, 0);
+        const int red = after(hands, 0.3f)[0].red;
+        // The level falls to 1/e in 0.3 s and the light is its square.
+        const int expected =
+                static_cast<int>(std::lround(255.0f * std::exp(-2.0f)));
+        check(std::abs(red - expected) <= 2,
+              "0.3 s after its key is up a note is at 1/e squared of its "
+              "light, "
+                      + std::to_string(expected) + " of 255 (got "
+                      + std::to_string(red) + ")");
+        check(after(hands, 3.0f)[0] == lamp,
+              "three seconds on it is dark, and the white is as it was");
+    }
+    {
+        light::Hands hands;
+        hands.hear(note_on, c3, 127);
+        hands.hear(note_on, c3, 0);
+        check(after(hands, 3.0f)[0] == lamp,
+              "a note on at velocity zero releases the key");
+    }
+    {
+        light::Hands hands;
+        hands.hear(note_on, c3, 127);
+        hands.hear(note_on | 1, c3, 127);
+        hands.hear(note_off, c3, 0);
+        check(after(hands, 3.0f)[0] == colour(255, 0, 0),
+              "a key held on two channels stays lit when one lets go");
+        hands.hear(note_off | 1, c3, 0);
+        check(after(hands, 3.0f)[0] == lamp, "and goes dark when both have");
+    }
+    {
+        light::Hands hands;
+        hands.hear(note_on, c3, 127);
+        hands.hear(control, 120, 0);
+        check(hands.show(lamp, frame)[0] == lamp,
+              "All Sound Off (CC 120) darkens the notes at once");
+        hands.hear(note_on, c3, 127);
+        hands.hear(control, 123, 0);
+        check(hands.show(lamp, frame)[0] != lamp
+                      && after(hands, 3.0f)[0] == lamp,
+              "All Notes Off (CC 123) lets them go, and they fade");
+    }
+    {
+        light::Steady steady;
+        steady.hear(note_on, c3, 127);
+        const Frame shown = steady.show(colour(1, 2, 3), frame);
+        check(shown[0] == colour(1, 2, 3) && shown[3] == colour(1, 2, 3),
+              "steady: every pixel the console's colour, notes or not");
+    }
+    {
+        const auto modes = light::modes();
+        check(modes.size() == 2 && modes[0]->name() == "hands"
+                      && modes[1]->name() == "steady",
+              "the modes by name, hands first: the light starts in it");
+    }
+    if (g_failures == 0) {
+        std::printf("light modes: ALL PASS\n");
+        return 0;
+    }
+    std::printf("light modes: FAIL (%d failures)\n", g_failures);
+    return 1;
+}
