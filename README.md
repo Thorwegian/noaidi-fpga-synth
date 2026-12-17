@@ -106,6 +106,10 @@ working that hard.
   `uptime`, `df` (storage space), `log <tag|*> <level>`, `reboot`,
   `ble`, `sync` (send the preset as CCs to the surfaces, as a Program
   Change does), `help`.
+- **The case light:** `light` prints its colour and the power socket's
+  voltage; `light <red> <green> <blue> <white>` sets the colour, 0 to 255
+  each. The pixels run from the power socket alone, so the light is on
+  only while a charger is in it.
 - **Paths:** absolute from the storage root (`/Presets/User`) or
   relative to the working folder in the prompt, with `.` and `..`,
   taken literally (extensions included). Quote names with spaces, or let

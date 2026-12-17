@@ -24,6 +24,7 @@
 #include "stress_test.h"
 #include "storage.h"
 #include "usb_midi.h"
+#include "case_light.h"
 
 void app_main(void) {
     // The serial console next: from here on stdout and ESP_LOG print
@@ -81,6 +82,11 @@ void app_main(void) {
     // FPGA nor the engine and comes up before both: a host sees the device in
     // the first second, whatever state the gateware is in.
     usb_midi_init();
+
+    // The light in the case, as soon as there is a console to register its
+    // command with: it needs neither the FPGA nor the engine, and a synth
+    // that is switched on should light up before it has finished booting.
+    case_light_init();
 
     // The pins are the base board's (docs/pins.md in the KiCad repository).
 
