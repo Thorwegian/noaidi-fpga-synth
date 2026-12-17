@@ -86,6 +86,12 @@ const rmt_symbol_word_t zero_bit = symbol(true, 3, 9);
 const rmt_symbol_word_t one_bit  = symbol(true, 8, 4);
 const rmt_symbol_word_t latch    = symbol(false, 1500, 1500);
 
+// A frame on the wire: a symbol for every bit of every pixel, and the latch.
+// The transmitter's memory holds all of it (its size must be even), so a
+// frame leaves in one piece: one that is refilled halfway is only whole if
+// an interrupt arrives in time.
+constexpr size_t frame_symbols = pixel_count * sizeof(Pixel) * 8 + 1;
+
 rmt_channel_handle_t channel = nullptr;
 rmt_encoder_handle_t encoder = nullptr;
 
@@ -228,7 +234,7 @@ void case_light_init(void) {
     transmitter.gpio_num                = static_cast<gpio_num_t>(data_pin);
     transmitter.clk_src                 = RMT_CLK_SRC_DEFAULT;
     transmitter.resolution_hz           = ticks_per_second;
-    transmitter.mem_block_symbols       = 64;
+    transmitter.mem_block_symbols       = frame_symbols + frame_symbols % 2;
     transmitter.trans_queue_depth       = 1;
     ESP_ERROR_CHECK(rmt_new_tx_channel(&transmitter, &channel));
     rmt_simple_encoder_config_t bits = {};
