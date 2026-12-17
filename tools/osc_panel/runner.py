@@ -18,6 +18,10 @@ the runner owns the synth's side of the link:
     references; the session is the reference). BlueZ connects only to a
     device it has seen advertise, so a board it does not hold yet (a new one,
     or one its cache has dropped) is scanned for first;
+  - the board found, not named: every ESP32 module has its own address and
+    every board advertises as "Noaidi", so the runner scans and calls the
+    one Noaidi on the air, and keeps to it for as long as it runs. With
+    several on the air it calls none and lists them; --mac chooses;
   - the sequencer's announce port watched for the "Noaidi Bluetooth" client
     appearing and vanishing: when it appears the runner waits LINK_DELAY
     (BlueZ's plugin subscribes to the synth's notifications about a second after
@@ -26,10 +30,10 @@ the runner owns the synth's side of the link:
     (a SysEx state request, docs/midi_schema.md), so the panel's knobs move to the loaded preset;
   - every reconnect logged with the time it took.
 
-    ~/.noaidi-blenv/bin/python3 tools/osc_panel/runner.py [--mac 44:BD:8D:6C:87:5E]
+    ~/.noaidi-blenv/bin/python3 tools/osc_panel/runner.py [--mac <address>]
 
-The address is the board's: the ESP32-S3's base MAC, which its USB serial
-number shows, plus two.
+A board's address is in its boot log (`BLE_INIT: Bluetooth MAC`). run.sh hands
+its arguments on to the runner.
 
 Needs alsa_midi (the lab box's ~/.noaidi-blenv) and bluetoothctl. run.sh starts
 it beside O.S.C.
@@ -39,7 +43,7 @@ import subprocess
 import sys
 import time
 
-NOAIDI_MAC = "44:BD:8D:6C:87:5E"
+NOAIDI_NAME = "Noaidi" # what every board advertises as (app/main/ble_midi.c)
 LINK_DELAY = 3.0      # seconds after the Noaidi's ALSA port appears, before linking to it
 RECONNECT_EVERY = 5.0 # seconds between connect attempts while the port is gone
 ASK_DELAY = 2.0       # seconds after both the link and a surface are there, before asking: O.S.C. opens its port before its server routes what arrives
@@ -50,11 +54,28 @@ def log(message):
     print(time.strftime("%H:%M:%S"), message, flush=True)
 
 
+def bluetoothctl(*arguments):
+    return subprocess.run(["bluetoothctl", *arguments], capture_output=True, text=True, timeout=10).stdout
+
+
+def on_the_air():
+    """The addresses of the Noaidis a running scan hears. BlueZ remembers every
+    board it has met, all under the one name; it gives a signal strength only
+    for a device the scan has just heard."""
+    heard = []
+    for line in bluetoothctl("devices").splitlines():
+        device = line.split(maxsplit=2)  # "Device <address> <name>"
+        if len(device) == 3 and device[2] == NOAIDI_NAME and "RSSI:" in bluetoothctl("info", device[1]):
+            heard.append(device[1])
+    return heard
+
+
 class Runner:
     def __init__(self, mac):
         from alsa_midi import SYSTEM_ANNOUNCE, PortCaps, SequencerClient
 
-        self.mac = mac
+        self.mac = mac            # the board to call: named with --mac, or found on the air
+        self.undecided = []       # the Noaidis last heard together, when there were several
         self.client = SequencerClient("Noaidi O.S.C.")
         self.surface = self.client.create_port("surface")  # O.S.C. reads from and writes to this
         self.to_synth = self.client.create_port("to synth", caps=PortCaps.READ | PortCaps.SUBS_READ)
@@ -77,16 +98,35 @@ class Runner:
 
     def known_to_bluez(self):
         """Whether BlueZ holds the Noaidi: it has seen it advertise and not dropped it since."""
-        info = subprocess.run(["bluetoothctl", "info", self.mac], capture_output=True, text=True, timeout=10)
-        return f"Device {self.mac}" in info.stdout and "not available" not in info.stdout
+        info = bluetoothctl("info", self.mac)
+        return f"Device {self.mac}" in info and "not available" not in info
 
     def scan(self, wanted):
         if wanted != self.scanning:
             self.bt("scan on" if wanted else "scan off")
             self.scanning = wanted
 
+    def find(self):
+        """The board to call when none was named: the one Noaidi on the air.
+        None while there is none, or several to choose between."""
+        if not self.scanning:
+            log("no board named: scanning for the Noaidi on the air")
+        self.scan(True)
+        heard = on_the_air()
+        if len(heard) == 1:
+            log(f"the Noaidi on the air is {heard[0]}")
+            return heard[0]
+        if len(heard) > 1 and heard != self.undecided:
+            log(f"{len(heard)} Noaidis on the air ({', '.join(heard)}): start the panel with --mac <address> to choose")
+        self.undecided = heard
+        return None
+
     def connect(self):
-        """One attempt at the connection: a scan while BlueZ does not hold the Noaidi, the connect once it does."""
+        """One attempt at the connection: the board found if none is named, a scan while BlueZ does not hold it, the connect once it does."""
+        if self.mac is None:
+            self.mac = self.find()
+            if self.mac is None:
+                return
         if not self.known_to_bluez():
             if not self.scanning:
                 log(f"BlueZ does not hold {self.mac}: scanning for it")
@@ -214,7 +254,7 @@ class Runner:
             log(f"relay refused {type(ev).__name__}: {error}")
 
     def run(self):
-        log(f"'Noaidi O.S.C.:surface' is the panel's port; the Noaidi is {self.mac}")
+        log(f"'Noaidi O.S.C.:surface' is the panel's port; the Noaidi is {self.mac or 'the one on the air'}")
         port = self.noaidi_port()
         if port is not None:
             self.link_at = time.time() + LINK_DELAY
@@ -250,7 +290,7 @@ class Runner:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mac", default=NOAIDI_MAC, help="the Noaidi's BLE address")
+    ap.add_argument("--mac", help="the board's BLE address, to choose among several; without it, the one Noaidi on the air")
     args = ap.parse_args()
     runner = Runner(args.mac)
     try:
