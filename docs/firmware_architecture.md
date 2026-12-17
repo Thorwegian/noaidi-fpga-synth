@@ -271,10 +271,13 @@ are down.
   chain's first pixel and every second one after it, the notes from middle C
   up the others. A note's pitch class is its hue: the colour wheel laid
   once round the octave, red at C, yellow at D, green at E, cyan at F sharp,
-  blue at G sharp, magenta at A sharp and red again at the next C. The wheel
-  is a screen's, and its levels are turned into light with sRGB's exponent
-  of 2.2 before they reach the dice, so C sharp is full red with green at 55
-  of 255. A note's velocity is its brightness (squared, for the
+  blue at G sharp, magenta at A sharp and red again at the next C. The
+  twelve colours are a table of die levels, computed on paper: the wheel is
+  a screen's, so its levels are turned into light with sRGB's exponent of
+  2.2, and each colour is scaled until its dice's light adds up to one die
+  at full, since two dice lit look brighter than one. C is red at 255,
+  C sharp red at 209 with green at 46, and D red and green at 128 each. A
+  note's velocity is its brightness (squared, for the
   eye); it holds while its key is down and falls to 1/e in 0.3 s once it is
   up. Notes on one pixel add. The white die stays at the console's colour's
   level, a low warm white to start with, so the light rests as a lamp.

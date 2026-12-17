@@ -27,61 +27,47 @@ constexpr float release_seconds = 0.3f;
 // Below this a level shows as nothing on an eight-bit die, and is nothing.
 constexpr float dark_level = 1.0f / 512.0f;
 
+// The three coloured dice's levels, 0 to 255, before they are rounded.
 struct Colour {
     float red   = 0;
     float green = 0;
     float blue  = 0;
 };
 
-// A pitch class's place on the colour wheel as a screen draws it: twelve
-// places evenly round it, red at C, then yellow at D, green at E, cyan at
-// F sharp, blue at G sharp, magenta at A sharp and back to red at the next
-// C. The three primaries rise and fall in straight lines, as screen levels.
-Colour wheel(int pitch_class) {
-    const float sextant =
-            static_cast<float>(pitch_class) * 6.0f / notes_per_octave;
-    const float rising  = sextant - std::floor(sextant);
-    const float falling = 1.0f - rising;
-    switch (static_cast<int>(sextant)) {
-    case 0:
-        return {.red = 1, .green = rising, .blue = 0};
-    case 1:
-        return {.red = falling, .green = 1, .blue = 0};
-    case 2:
-        return {.red = 0, .green = 1, .blue = rising};
-    case 3:
-        return {.red = 0, .green = falling, .blue = 1};
-    case 4:
-        return {.red = rising, .green = 0, .blue = 1};
-    default:
-        return {.red = 1, .green = 0, .blue = falling};
-    }
-}
+// The twelve pitch classes' colours at full velocity, as the dice's levels
+// of 255. They are computed here on paper, not by the chip:
+//
+//   1. The colour wheel as a screen draws it is laid once round the octave:
+//      red at C, yellow at D, green at E, cyan at F sharp, blue at G sharp,
+//      magenta at A sharp and red again at the next C. A semitone between
+//      two of them has the die that is coming or going at half a level.
+//   2. A screen's level is not light, and a die's level is. The levels go
+//      through sRGB's exponent, light = level ^ 2.2, which makes half a
+//      level 0.218 of the light.
+//   3. Two dice lit look brighter than one. Each colour is scaled until its
+//      dice's light adds up to one die at full, so a note is as much light,
+//      and as much current, in any colour.
+//
+// A half-way note is then 255 / 1.218 = 209 on its strong die and
+// 255 * 0.218 / 1.218 = 46 on its weak one.
+constexpr std::array<Colour, notes_per_octave> hues = {{
+        {.red = 255, .green = 0, .blue = 0},   // C: red
+        {.red = 209, .green = 46, .blue = 0},  // C sharp
+        {.red = 128, .green = 128, .blue = 0}, // D: yellow
+        {.red = 46, .green = 209, .blue = 0},  // D sharp
+        {.red = 0, .green = 255, .blue = 0},   // E: green
+        {.red = 0, .green = 209, .blue = 46},  // F
+        {.red = 0, .green = 128, .blue = 128}, // F sharp: cyan
+        {.red = 0, .green = 46, .blue = 209},  // G
+        {.red = 0, .green = 0, .blue = 255},   // G sharp: blue
+        {.red = 46, .green = 0, .blue = 209},  // A
+        {.red = 128, .green = 0, .blue = 128}, // A sharp: magenta
+        {.red = 209, .green = 0, .blue = 46},  // B
+}};
 
-// A screen's level is not light: half a level is about a fifth of the light
-// (the exponent 2.2 of sRGB). A die's light follows its level in a straight
-// line, so the wheel's levels are turned into light before they are sent.
-// C sharp, half-way from red to yellow, is full red with the green die at
-// 55 of 255; at 128 it would lie three quarters of the way to yellow.
-constexpr float screen_gamma = 2.2f;
-
-// The twelve pitch classes' colours at full strength, as light.
-std::array<Colour, notes_per_octave> pitch_class_hues() {
-    std::array<Colour, notes_per_octave> colours;
-    for (int pitch_class = 0; pitch_class < notes_per_octave; ++pitch_class) {
-        const Colour screen  = wheel(pitch_class);
-        colours[pitch_class] = {.red   = std::pow(screen.red, screen_gamma),
-                                .green = std::pow(screen.green, screen_gamma),
-                                .blue  = std::pow(screen.blue, screen_gamma)};
-    }
-    return colours;
-}
-
-const std::array<Colour, notes_per_octave> hues = pitch_class_hues();
-
-uint8_t die_level(float light) {
+uint8_t die_level(float level) {
     return static_cast<uint8_t>(
-            std::lround(std::clamp(light, 0.0f, 1.0f) * UINT8_MAX));
+            std::lround(std::clamp(level, 0.0f, float{UINT8_MAX})));
 }
 
 Steady steady_mode;

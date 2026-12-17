@@ -87,21 +87,23 @@ int main() {
               "G sharp beside it, on another channel: blue added to green");
     }
     {
-        // A half-way colour's weaker die is at half a screen level, which is
-        // 0.5 to the power of 2.2 of its light: 55 of 255.
+        // A half-way colour's weak die is at half a screen level, 0.218 of
+        // the light (0.5 to the power of 2.2), and the two dice together
+        // give one die's light: 255 / 1.218 and 255 * 0.218 / 1.218.
         light::Hands c_sharp;
         c_sharp.hear(note_on, c_sharp3, 127);
-        check(c_sharp.show(lamp, frame)[0] == colour(255, 55, 0),
-              "C sharp is orange: full red, the green die at 55 and not 128");
+        check(c_sharp.show(lamp, frame)[0] == colour(209, 46, 0),
+              "C sharp is orange: red at 209 and green at 46, one die's "
+              "light between them");
         light::Hands d;
         d.hear(note_on, d3, 127);
-        check(d.show(lamp, frame)[0] == colour(255, 255, 0),
-              "D is yellow: red and green both full");
+        check(d.show(lamp, frame)[0] == colour(128, 128, 0),
+              "D is yellow: red and green at half each, no brighter than C");
         light::Hands b;
         b.hear(note_on, b3, 127);
-        check(b.show(lamp, frame)[0] == colour(255, 0, 55),
-              "B closes the circle: full red with the blue die at 55, one "
-              "step short of C's red");
+        check(b.show(lamp, frame)[0] == colour(209, 0, 46),
+              "B closes the circle: red at 209 with blue at 46, one step "
+              "short of C's red");
     }
     {
         light::Hands hands;
