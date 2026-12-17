@@ -59,9 +59,11 @@ public:
 
 // Left hand, right hand. The keyboard is split at middle C: the notes below
 // it light the chain's first pixel and every second one after it, the notes
-// from it up the others. A note's pitch class is its colour, twelve hues
-// round the octave from red at C; its velocity is its brightness; it stays
-// lit while the key is held and fades once it is released. Notes that share
+// from it up the others. A note's pitch class is its colour: the colour
+// wheel is laid round the octave, red at C by way of yellow, green, cyan,
+// blue and magenta back to red at the next C, so a note has one colour in
+// every octave. Its velocity is its brightness; it stays lit while the key
+// is held and fades once it is released. Notes that share
 // a pixel add up. The white die is left to the console's colour, so the
 // light rests as a lamp and the playing is colour on top of it.
 class Hands final : public Mode {

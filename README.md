@@ -111,8 +111,9 @@ working that hard.
   0 to 255 each; `light hands` and `light steady` choose what it shows.
   In `hands`, the mode it starts in, the notes below middle C light the
   first pixel and the notes from it up the second (and so on down the
-  chain, alternating): a note's pitch class is its hue, red at C, its
-  velocity its brightness, and it fades when the key is let go; the
+  chain, alternating): a note's pitch class is its hue, the colour wheel
+  laid once round the octave from red at C, its velocity its brightness,
+  and it fades when the key is let go; the
   colour's white level stays on underneath. `steady` shows the colour and
   nothing else. The pixels run from the power socket alone, so the light
   is on only while a charger is in it.

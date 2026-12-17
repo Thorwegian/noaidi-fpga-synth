@@ -33,9 +33,11 @@ struct Colour {
     float blue  = 0;
 };
 
-// A pitch class's colour at full strength: twelve hues evenly round the
-// colour wheel, red at C, green at E and blue at G sharp.
-Colour hue_of(int pitch_class) {
+// A pitch class's place on the colour wheel as a screen draws it: twelve
+// places evenly round it, red at C, then yellow at D, green at E, cyan at
+// F sharp, blue at G sharp, magenta at A sharp and back to red at the next
+// C. The three primaries rise and fall in straight lines, as screen levels.
+Colour wheel(int pitch_class) {
     const float sextant =
             static_cast<float>(pitch_class) * 6.0f / notes_per_octave;
     const float rising  = sextant - std::floor(sextant);
@@ -55,6 +57,27 @@ Colour hue_of(int pitch_class) {
         return {.red = 1, .green = 0, .blue = falling};
     }
 }
+
+// A screen's level is not light: half a level is about a fifth of the light
+// (the exponent 2.2 of sRGB). A die's light follows its level in a straight
+// line, so the wheel's levels are turned into light before they are sent.
+// C sharp, half-way from red to yellow, is full red with the green die at
+// 55 of 255; at 128 it would lie three quarters of the way to yellow.
+constexpr float screen_gamma = 2.2f;
+
+// The twelve pitch classes' colours at full strength, as light.
+std::array<Colour, notes_per_octave> pitch_class_hues() {
+    std::array<Colour, notes_per_octave> colours;
+    for (int pitch_class = 0; pitch_class < notes_per_octave; ++pitch_class) {
+        const Colour screen  = wheel(pitch_class);
+        colours[pitch_class] = {.red   = std::pow(screen.red, screen_gamma),
+                                .green = std::pow(screen.green, screen_gamma),
+                                .blue  = std::pow(screen.blue, screen_gamma)};
+    }
+    return colours;
+}
+
+const std::array<Colour, notes_per_octave> hues = pitch_class_hues();
 
 uint8_t die_level(float light) {
     return static_cast<uint8_t>(
@@ -123,7 +146,7 @@ Frame Hands::show(Pixel steady, float elapsed_seconds) {
         // The eye's sense of brightness is far from linear in the die's
         // current: the square brings half a velocity near half as bright.
         const float light = key.level * key.level;
-        const Colour hue  = hue_of(static_cast<int>(note) % notes_per_octave);
+        const Colour &hue = hues[note % notes_per_octave];
         Colour &hand      = hands[static_cast<int>(note) < middle_c ? 0 : 1];
         hand.red += hue.red * light;
         hand.green += hue.green * light;

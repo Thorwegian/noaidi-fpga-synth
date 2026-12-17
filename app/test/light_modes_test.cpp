@@ -34,6 +34,9 @@ constexpr uint8_t note_off = 0x80;
 constexpr uint8_t control  = 0xB0;
 
 constexpr uint8_t c3       = 48;
+constexpr uint8_t c_sharp3 = 49;
+constexpr uint8_t d3       = 50;
+constexpr uint8_t b3       = 59;
 constexpr uint8_t e3       = 52;
 constexpr uint8_t e4       = 64;
 constexpr uint8_t g_sharp4 = 68;
@@ -82,6 +85,23 @@ int main() {
         hands.hear(note_on | 3, g_sharp4, 127);
         check(hands.show(lamp, frame)[1] == colour(0, 255, 255),
               "G sharp beside it, on another channel: blue added to green");
+    }
+    {
+        // A half-way colour's weaker die is at half a screen level, which is
+        // 0.5 to the power of 2.2 of its light: 55 of 255.
+        light::Hands c_sharp;
+        c_sharp.hear(note_on, c_sharp3, 127);
+        check(c_sharp.show(lamp, frame)[0] == colour(255, 55, 0),
+              "C sharp is orange: full red, the green die at 55 and not 128");
+        light::Hands d;
+        d.hear(note_on, d3, 127);
+        check(d.show(lamp, frame)[0] == colour(255, 255, 0),
+              "D is yellow: red and green both full");
+        light::Hands b;
+        b.hear(note_on, b3, 127);
+        check(b.show(lamp, frame)[0] == colour(255, 0, 55),
+              "B closes the circle: full red with the blue die at 55, one "
+              "step short of C's red");
     }
     {
         light::Hands hands;
