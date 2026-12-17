@@ -8,11 +8,15 @@
 #include <array>
 #include <cstdio>
 #include <ctime>
+#include <optional>
 
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "fpga_map.hpp"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 namespace spi_link {
 
@@ -266,6 +270,42 @@ extern "C" void spi_link_init(int mosi_pin, int miso_pin, int sclk_pin,
 
 extern "C" void spi_link_set_rate(uint32_t frequency_hz) {
     spi_link::set_rate(frequency_hz);
+}
+
+namespace {
+
+// How often the gateware is asked whether it runs, and how long it is given.
+// The bound is long against any load of a gateware from flash: only a board
+// without a programmed FPGA waits it out, and its boot then goes on, so that
+// the console is there to say so.
+constexpr TickType_t gateware_poll_ticks = pdMS_TO_TICKS(10);
+constexpr int64_t gateware_wait_us       = 10'000'000;
+
+} // namespace
+
+extern "C" void spi_link_await_gateware(void) {
+    // The pass counter moves between two reads only when the FPGA is
+    // configured, its clock runs and its reset is over. The ID nonet alone
+    // says less: the slave is clocked by SCLK and answers before the engine
+    // behind it does.
+    const int64_t started = esp_timer_get_time();
+    const auto waited_ms  = [started] {
+        return static_cast<long long>((esp_timer_get_time() - started) / 1000);
+    };
+    std::optional<spi_link::dword_t> passes_before;
+    while (esp_timer_get_time() - started < gateware_wait_us) {
+        spi_link::dword_t passes = 0;
+        const bool answered = spi_link::read(fpga_map::diag_pass, &passes, 1);
+        if (answered && passes_before && passes != *passes_before) {
+            ESP_LOGI(spi_link::tag, "the gateware runs: waited %lld ms for it",
+                     waited_ms());
+            return;
+        }
+        passes_before = answered ? std::optional{passes} : std::nullopt;
+        vTaskDelay(gateware_poll_ticks);
+    }
+    ESP_LOGE(spi_link::tag, "no gateware after %lld ms: the synth stays silent",
+             waited_ms());
 }
 
 extern "C" int spi_link_boot_check(void) {

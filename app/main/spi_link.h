@@ -15,6 +15,13 @@ extern "C" {
 void spi_link_init(int mosi_pin, int miso_pin, int sclk_pin, int cs_pin,
                    uint32_t frequency_hz);
 
+// Wait until the gateware runs: its slave answers with the ID nonet and its
+// pass counter counts. Power reaches this chip and the FPGA at the same
+// moment, and the FPGA has its gateware to load from flash first; what is
+// written to it before that is written to nothing. Returns when the gateware
+// runs, or after the bound in spi_link.cpp when it never does, and logs which.
+void spi_link_await_gateware(void);
+
 // Check the link as tb_spi_bus.sv checks the slave — the ID nonet, a
 // scratch dword written and read back whole, a burst, a status dword ignoring
 // a write, an address outside every window dropped and read as zero — and
