@@ -1,0 +1,161 @@
+// light_modes.cpp — what the case light shows (see light_modes.hpp)
+//
+// Copyright © 2026 Thor H. Linløkken <thj@thj.no>
+// License: CERN-OHL-S v2
+
+#include "light_modes.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace light {
+
+namespace {
+
+constexpr uint8_t status_note_off       = 0x80;
+constexpr uint8_t status_note_on        = 0x90;
+constexpr uint8_t status_control_change = 0xB0;
+constexpr uint8_t control_all_sound_off = 120;
+constexpr uint8_t control_all_notes_off = 123;
+
+constexpr int middle_c         = 60;
+constexpr int notes_per_octave = 12;
+
+// How long a released note's light takes to fall to 1/e of itself.
+constexpr float release_seconds = 0.3f;
+
+// Below this a level shows as nothing on an eight-bit die, and is nothing.
+constexpr float dark_level = 1.0f / 512.0f;
+
+// The three coloured dice's levels, 0 to 255, before they are rounded.
+struct Colour {
+    float red   = 0;
+    float green = 0;
+    float blue  = 0;
+};
+
+// The twelve pitch classes' colours at full velocity, as the dice's levels
+// of 255. They are computed here on paper, not by the chip:
+//
+//   1. The colour wheel as a screen draws it is laid once round the octave:
+//      red at C, yellow at D, green at E, cyan at F sharp, blue at G sharp,
+//      magenta at A sharp and red again at the next C. A semitone between
+//      two of them has the die that is coming or going at half a level.
+//   2. A screen's level is not light, and a die's level is. The levels go
+//      through sRGB's exponent, light = level ^ 2.2, which makes half a
+//      level 0.218 of the light.
+//   3. The dice are not equally bright. At full the data sheet gives red
+//      200 to 385 mcd, green 515 to 932.5 and blue 160 to 320 (SKC6812RGBW,
+//      section 8). By the middle of each range, a die is scaled until its
+//      full is what the weakest, blue, gives: red stops at 209 of 255
+//      and green at 85. A mix is then a mix of light, not of levels.
+//   4. Two dice lit look brighter than one. Each colour is scaled until
+//      its dice together give that one die's worth, so a note is as bright
+//      in any colour.
+//
+// A half-way note has 1 / 1.218 of its strong die's full and 0.218 / 1.218
+// of its weak one's: C sharp is red at 172 and green at 15.
+constexpr std::array<Colour, notes_per_octave> hues = {{
+        {.red = 209, .green = 0, .blue = 0},   // C: red
+        {.red = 172, .green = 15, .blue = 0},  // C sharp
+        {.red = 105, .green = 42, .blue = 0},  // D: yellow
+        {.red = 37, .green = 69, .blue = 0},   // D sharp
+        {.red = 0, .green = 85, .blue = 0},    // E: green
+        {.red = 0, .green = 69, .blue = 46},   // F
+        {.red = 0, .green = 42, .blue = 128},  // F sharp: cyan
+        {.red = 0, .green = 15, .blue = 209},  // G
+        {.red = 0, .green = 0, .blue = 255},   // G sharp: blue
+        {.red = 37, .green = 0, .blue = 209},  // A
+        {.red = 105, .green = 0, .blue = 128}, // A sharp: magenta
+        {.red = 172, .green = 0, .blue = 46},  // B
+}};
+
+uint8_t die_level(float level) {
+    return static_cast<uint8_t>(
+            std::lround(std::clamp(level, 0.0f, float{UINT8_MAX})));
+}
+
+Steady steady_mode;
+Hands hands_mode;
+constexpr std::array<Mode *, 2> all_modes = {&hands_mode, &steady_mode};
+
+} // namespace
+
+void Mode::hear(uint8_t, uint8_t, uint8_t) {}
+
+std::string_view Steady::name() const {
+    return "steady";
+}
+
+Frame Steady::show(Pixel steady, float) {
+    Frame frame;
+    frame.fill(steady);
+    return frame;
+}
+
+std::string_view Hands::name() const {
+    return "hands";
+}
+
+void Hands::hear(uint8_t status, uint8_t first, uint8_t second) {
+    const uint8_t kind = status & 0xF0;
+    if (kind == status_control_change) {
+        if (first == control_all_sound_off || first == control_all_notes_off) {
+            for (Key &key : keys_) {
+                key.holds = 0;
+                if (first == control_all_sound_off) {
+                    key.level = 0;
+                }
+            }
+        }
+        return;
+    }
+    if (kind != status_note_on && kind != status_note_off) {
+        return;
+    }
+    Key &key = keys_[first & 0x7F];
+    // A note on at velocity zero is a note off (MIDI 1.0).
+    if (kind == status_note_on && second != 0) {
+        ++key.holds;
+        key.level = std::max(key.level, static_cast<float>(second) / 127.0f);
+    } else if (key.holds != 0) {
+        --key.holds;
+    }
+}
+
+Frame Hands::show(Pixel steady, float elapsed_seconds) {
+    const float kept = std::exp(-elapsed_seconds / release_seconds);
+    std::array<Colour, 2> hands{};
+    for (size_t note = 0; note < keys_.size(); ++note) {
+        Key &key = keys_[note];
+        if (key.holds == 0) {
+            key.level = key.level * kept < dark_level ? 0 : key.level * kept;
+        }
+        if (key.level == 0) {
+            continue;
+        }
+        // The eye's sense of brightness is far from linear in the die's
+        // current: the square brings half a velocity near half as bright.
+        const float light = key.level * key.level;
+        const Colour &hue = hues[note % notes_per_octave];
+        Colour &hand      = hands[static_cast<int>(note) < middle_c ? 0 : 1];
+        hand.red += hue.red * light;
+        hand.green += hue.green * light;
+        hand.blue += hue.blue * light;
+    }
+    Frame frame;
+    for (size_t pixel = 0; pixel < frame.size(); ++pixel) {
+        const Colour &hand = hands[pixel % hands.size()];
+        frame[pixel]       = {.green = die_level(hand.green),
+                              .red   = die_level(hand.red),
+                              .blue  = die_level(hand.blue),
+                              .white = steady.white};
+    }
+    return frame;
+}
+
+std::span<Mode *const> modes() {
+    return all_modes;
+}
+
+} // namespace light

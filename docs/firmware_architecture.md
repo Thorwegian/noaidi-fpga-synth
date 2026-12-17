@@ -254,12 +254,42 @@ on GPIO21 through a 5 V buffer) and reads the power socket's rail, divided
 down onto GPIO2, as a voltage: 1.60 V on the pin at 5.0 V lies between a
 digital input's thresholds. The pixels and the buffer run from that rail
 alone, so a frame is sent only while the rail reads above 4.0 V; between
-frames the line rests low, which feeds nothing into a dead buffer. The rail
-is read four times a second and the frame sent again each time, so a pixel
-that lost its supply for a moment gets its colour back. The light starts as
-a low warm white (the pixels' white die); the console's `light` sets all four
-levels and prints the rail's voltage. It starts right after the console,
-ahead of the FPGA and the engine.
+frames the line rests low, which feeds nothing into a dead buffer. It starts
+right after the console, ahead of the FPGA and the engine.
+
+What the chain shows is a mode's to say (`light_modes.hpp`). A mode hears
+every MIDI message, which `case_light` takes from the event bus, and draws a
+frame fifty times a second from what it has heard, the time gone by and the
+colour the console holds. It is plain arithmetic with no knowledge of the
+chip, so `make fw-test` runs it on the host. A further way of showing MIDI
+is a further class there and an entry in its list of modes; the console's
+`light <name>` chooses one, and every mode hears the stream whether it is
+chosen or not, so one switched to in the middle of a chord knows which keys
+are down.
+
+- `hands`, the mode the light starts in: the notes below middle C light the
+  chain's first pixel and every second one after it, the notes from middle C
+  up the others. A note's pitch class is its hue: the colour wheel laid
+  once round the octave, red at C, yellow at D, green at E, cyan at F sharp,
+  blue at G sharp, magenta at A sharp and red again at the next C. The
+  twelve colours are a table of die levels, computed on paper in three
+  steps. The wheel is a screen's, so its levels are turned into light with
+  sRGB's exponent of 2.2. The dice are not equally bright (by the middle of
+  the data sheet's ranges: red 292 mcd, green 724, blue 240), so each is
+  scaled to what the blue die gives at full: red stops at 209 of 255 and
+  green at 85. And two dice lit look brighter than one, so each colour is
+  scaled until its dice together give one die's worth. C is red at 209,
+  C sharp red at 172 with green at 15, and D red at 105 with green at 42. A
+  note's velocity is its brightness (squared, for the
+  eye); it holds while its key is down and falls to 1/e in 0.3 s once it is
+  up. Notes on one pixel add. The white die stays at the console's colour's
+  level, a low warm white to start with, so the light rests as a lamp.
+- `steady`: every pixel the console's colour.
+
+A frame that differs from the last is sent at once; an unchanged one is sent
+again four times a second, when the rail is read, so a pixel that lost its
+supply for a moment gets its colour back and a light at rest keeps its data
+line quiet.
 
 ## Sequencers / arpeggiators
 
