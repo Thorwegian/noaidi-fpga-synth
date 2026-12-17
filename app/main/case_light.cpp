@@ -66,13 +66,15 @@ struct Pixel {
 // accent: the light starts as a low warm white.
 constexpr Pixel startup_colour = {.green = 0, .red = 0, .blue = 0, .white = 48};
 
-// A tick of the transmitter is 0.1 us. Section 10 of the data sheet: a zero
-// is high for 0.25 to 0.40 us and low for at least 0.80 us, a one high for
-// 0.65 to 1.00 us and low for at least 0.20 us, a bit lasts at least 1.2 us,
-// and the line low for more than 200 us latches what the chain was sent.
-// The sheet's first page gives the rate as up to 800 kbit/s, which is
-// 1.25 us a bit. A bit here lasts 1.3 us, 769 kbit/s: inside both figures.
-constexpr uint32_t ticks_per_second = 10'000'000;
+// A tick of the transmitter is 0.025 us, fine enough to land on the data
+// sheet's own figures. Section 10: a zero is high for 0.25 to 0.40 us, 0.32
+// in practice, and low for at least 0.80 us; a one is high for 0.65 to
+// 1.00 us, 0.75 in practice, and low for at least 0.20 us; a bit lasts at
+// least 1.2 us; and the line low for more than 200 us latches what the chain
+// was sent. The sheet's first page gives the rate as up to 800 kbit/s, which
+// is 1.25 us a bit. Sent here: a zero 0.325 us high and 0.975 low, a one
+// 0.75 us high and 0.55 low, so a bit lasts 1.3 us, 769 kbit/s.
+constexpr uint32_t ticks_per_second = 40'000'000;
 
 rmt_symbol_word_t symbol(bool level, uint16_t first_ticks,
                          uint16_t second_ticks) {
@@ -84,9 +86,9 @@ rmt_symbol_word_t symbol(bool level, uint16_t first_ticks,
     return word;
 }
 
-const rmt_symbol_word_t zero_bit = symbol(true, 3, 10);
-const rmt_symbol_word_t one_bit  = symbol(true, 8, 5);
-const rmt_symbol_word_t latch    = symbol(false, 1500, 1500);
+const rmt_symbol_word_t zero_bit = symbol(true, 13, 39);
+const rmt_symbol_word_t one_bit  = symbol(true, 30, 22);
+const rmt_symbol_word_t latch    = symbol(false, 6000, 6000);
 
 // A frame on the wire: a symbol for every bit of every pixel, and the latch.
 // The transmitter's memory holds all of it (its size must be even), so a
