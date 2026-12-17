@@ -126,6 +126,12 @@ Nothing else in the firmware may call `fpga_word_write`/`fpga_swap`
 once `engine_link_init()` has run (`main.c`'s boot SPI self-test
 writes directly before that).
 
+- Starts only when there is a gateware to talk to. Switched on, the ESP32
+  is ready before the FPGA has loaded its gateware from flash, and the
+  self-test and the program are written once. `main.c` therefore waits
+  (`spi_link_await_gateware`) until the link answers with the ID nonet and
+  the pass counter counts, and logs how long that took. A board with no
+  programmed FPGA waits ten seconds, logs it, and boots on to the console.
 - Holds the CSP at boot and runs the self-test. The CSP stays held until the
   sound engine's first commit hands the link a program.
 - Loads a program the sound engine hands it, with the words that go with

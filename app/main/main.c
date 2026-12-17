@@ -94,6 +94,11 @@ void app_main(void) {
     // 32 dwords (~130 us each) would blow the engine's 1 ms tick.
     spi_link_init(11, 13, 12, 10, 8000000); // MOSI, MISO, SCLK, CS
 
+    // Switched on, this chip gets here before the FPGA has loaded its
+    // gateware: everything from here on is written to the FPGA once, so it
+    // waits until there is one.
+    spi_link_await_gateware();
+
     // The link in nines, checked as tb_spi_bus.sv checks the slave, so that
     // firmware and RTL agree on the same evidence.
     spi_link_boot_check();

@@ -53,6 +53,9 @@ flowchart LR
   dev loop, and that copy is lost with the power. An FPGA loaded only by `make
   sram` comes back empty, and `THE CHIP DOES NOT DO WHAT THE MODEL SAYS` in the
   log is the firmware resending its boot image to a gateware that is not there.
+  The firmware waits for the gateware before it sends anything
+  (`spi_link: the gateware runs: waited … ms for it`), so a board switched on
+  cold plays without a reset; `no gateware after … ms` is the empty FPGA.
   Flashed, the cycle costs the firmware's boot image alone — about 7 s in
   `engine_link` — and then the synth's USB device installs.
 - **Wait for the device's own line, not a fixed sleep.** The synth's USB device
