@@ -247,6 +247,20 @@ reads (`midi_out`), which is what makes a preset read-back observable on the
 cable that asked for it. The device is installed before the engine link is
 built, so a host sees it in the first second whatever state the gateware is in.
 
+## Case light
+
+`case_light` drives the base board's four RGBW pixels (SKC6812RGBW, a chain
+on GPIO21 through a 5 V buffer) and reads the power socket's rail, divided
+down onto GPIO2, as a voltage: 1.60 V on the pin at 5.0 V lies between a
+digital input's thresholds. The pixels and the buffer run from that rail
+alone, so a frame is sent only while the rail reads above 4.0 V; between
+frames the line rests low, which feeds nothing into a dead buffer. The rail
+is read four times a second and the frame sent again each time, so a pixel
+that lost its supply for a moment gets its colour back. The light starts as
+a low warm white (the pixels' white die); the console's `light` sets all four
+levels and prints the rail's voltage. It starts right after the console,
+ahead of the FPGA and the engine.
+
 ## Sequencers / arpeggiators
 
 A sequencer or arpeggiator is just another source of notes for the sound
