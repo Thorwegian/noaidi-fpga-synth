@@ -74,6 +74,12 @@ Elsewhere:
 - The instrument: [thj.no/synth](https://thj.no/synth/).
 - Sipeed's pages for the Tang Nano 20K: [about](https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html), [instructions](https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/example/unbox.html), [code examples](https://github.com/sipeed/TangNano-20K-example/).
 
+## Questions
+
+Questions and bug reports are welcome in the
+[issues](https://github.com/Thorwegian/noaidi-fpga-synth/issues), and we
+answer them.
+
 ## License
 
 [CERN-OHL-S v2](LICENSE.txt)
