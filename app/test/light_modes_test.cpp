@@ -80,31 +80,32 @@ int main() {
         light::Hands hands;
         hands.hear(note_on, e4, 127);
         const Frame shown = hands.show(lamp, frame);
-        check(shown[1] == colour(0, 96, 0) && shown[0] == lamp,
+        check(shown[1] == colour(0, 72, 0) && shown[0] == lamp,
               "E above middle C: the second pixel green at its full, the first not");
         hands.hear(note_on | 3, g_sharp4, 127);
-        check(hands.show(lamp, frame)[1] == colour(0, 96, 40),
+        check(hands.show(lamp, frame)[1] == colour(0, 72, 180),
               "G sharp beside it, on another channel: blue added to green");
     }
     {
-        // The dice's fulls are 255, 96 and 40, which together look white.
+        // Red at 255, green at 96 and blue at 40 together look white; red at
+        // 255, green at 72 and blue at 180 each look as bright as the others.
         // A half-way colour's weak die is at half a screen level, 0.218 of
         // the light (0.5 to the power of 2.2), and the two dice together
         // give one die's light: 1 / 1.218 and 0.218 / 1.218 of their fulls.
         light::Hands c_sharp;
         c_sharp.hear(note_on, c_sharp3, 127);
-        check(c_sharp.show(lamp, frame)[0] == colour(209, 17, 0),
-              "C sharp is orange: red at 209 and green at 17, one die's "
-              "light between them");
+        check(c_sharp.show(lamp, frame)[0] == colour(198, 16, 0),
+              "C sharp is orange: red at 198 and green at 16, as bright "
+              "as C");
         light::Hands d;
         d.hear(note_on, d3, 127);
-        check(d.show(lamp, frame)[0] == colour(128, 48, 0),
-              "D is yellow: red and green at half their fulls, no brighter "
+        check(d.show(lamp, frame)[0] == colour(109, 41, 0),
+              "D is yellow: red and green as they balance, no brighter "
               "than C");
         light::Hands b;
         b.hear(note_on, b3, 127);
-        check(b.show(lamp, frame)[0] == colour(209, 0, 7),
-              "B closes the circle: red at 209 with blue at 7, one step "
+        check(b.show(lamp, frame)[0] == colour(243, 0, 8),
+              "B closes the circle: red at 243 with blue at 8, one step "
               "short of C's red");
     }
     {
@@ -118,7 +119,7 @@ int main() {
         light::Hands hands;
         hands.hear(note_on, c3, 127);
         hands.hear(note_on, e3, 127);
-        check(hands.show(lamp, frame)[0] == colour(255, 96, 0),
+        check(hands.show(lamp, frame)[0] == colour(255, 72, 0),
               "C and E in one hand: their colours add on one pixel");
     }
     {

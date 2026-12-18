@@ -276,10 +276,12 @@ are down.
   steps. The wheel is a screen's, so its levels are turned into light with
   sRGB's exponent of 2.2. The dice are not equally strong, and their
   balance is set by eye on the pixels: red 255, green 96 and blue 40
-  together look white, so those are the dice's fulls and a mix is a mix of
-  balanced light. And two dice lit look brighter than one, so a colour's
-  shares add up to one. C is red at 255, C sharp red at 209 with green at
-  17, D red at 128 with green at 48, and G sharp blue at 40. A
+  together look white, so a mix is a mix in those proportions. And a die
+  alone does not look as bright as another: by eye, green at 72 and blue at
+  180 each look as bright as red at 255, so every colour is scaled, mix
+  untouched, to red's brightness at full. C is red at 255, C sharp red at
+  198 with green at 16, D red at 109 with green at 41, E green at 72 and
+  G sharp blue at 180. A
   note's velocity is its brightness (squared, for the
   eye); it holds while its key is down and falls to 1/e in 0.3 s once it is
   up. Notes on one pixel add. The white die stays at the console's colour's
