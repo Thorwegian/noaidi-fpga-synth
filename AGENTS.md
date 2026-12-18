@@ -89,7 +89,8 @@ License: CERN-OHL-S v2
 
 ## The instrument
 
-- `README.md`: what it is, wiring, build, console, preset storage.
+- `README.md`: what it is, how to build it, where the documents are.
+- `docs/build.md`, `docs/console.md`, `docs/dependencies.md`: building and running it, the console, what to install.
 - `docs/design.md`: the single architecture reference. It links the rest:
   - `memory_map.md`: control plane, sink words.
   - `csp2_isa.md`, `csp2_architecture.md`: the CSP.

@@ -11,7 +11,7 @@
 # `make format` does.
 #
 # .clang-format is written for clang-format 18, the clang-format-18 system
-# package (README.md, External dependencies); another major version formats
+# package (docs/dependencies.md); another major version formats
 # some constructs differently, so the check names the version it requires.
 set -eu
 

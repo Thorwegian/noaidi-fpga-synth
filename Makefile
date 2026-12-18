@@ -72,7 +72,7 @@
 # image is current — restart the ESP32 (make fw-flash, or its reset
 # button) so the full image is rewritten. Board must match tree.
 
-# ESP-IDF is found by tools/esp_idf.sh (README.md "External dependencies"):
+# ESP-IDF is found by tools/esp_idf.sh (docs/dependencies.md):
 # idf.py on the PATH if the shell is activated, otherwise the newest
 # activation script it knows of, sourced in a subshell of its own so nothing
 # reaches this environment; with none found it says so and stops. Agents run

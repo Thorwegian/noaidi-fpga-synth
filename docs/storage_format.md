@@ -530,6 +530,36 @@ there from the console and read out with `make fw-storage-read` is
 committed as it is. `User` presets are the player's data and get no
 notice.
 
+## From a computer
+
+A computer reaches the files over the console's port, the socket marked
+`COM`:
+
+```bash
+make fw-storage-read DIR=~/noaidi     # synth → folder
+#   ... edit, add or delete files in ~/noaidi ...
+make fw-storage-write DIR=~/noaidi    # folder → synth
+make fw-storage-flash                 # app/storage → synth: the factory content
+```
+
+- **Every command replaces its destination.** `fw-storage-read`
+  replaces the folder with the synth's storage, so files that are no
+  longer on the synth disappear from the folder too.
+  `fw-storage-write` and `fw-storage-flash` replace the whole storage
+  partition, user presets included.
+- **The folder is protected:** `fw-storage-read` only replaces a folder
+  that is empty or already holds a storage copy (`system.toml` or
+  `Presets` at its top), so a mistyped path cannot wipe other files.
+- **First-time setup:** a new board needs `make fw-storage-flash` once,
+  after `make fw-flash`. Firmware updates never touch the storage
+  partition.
+- **Requirements:** the commands find ESP-IDF through the firmware
+  build, so run `make fw` once first. They need the serial port, so
+  leave the console (`Ctrl-A K`) before running them. `ESPPORT=/dev/...` picks the
+  serial port if esptool doesn't find it.
+- **Reset:** the synth reads its storage at boot. esptool resets it
+  after every command, so it boots with what was just written.
+
 ## Factory content
 
 The factory presets and the default `system.toml` live in the repo
