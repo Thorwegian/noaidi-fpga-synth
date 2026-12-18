@@ -1,6 +1,6 @@
 # Rules
 
-- Seeds are a diagnostic of the tool, never part of the build. The seed sweep is a monitor, not a gate (#434): it starts after the board take.
+- Seeds are a diagnostic of the tool, never part of the build. The seed sweep is a monitor, not a gate: it starts after the board take.
 
 - Agents never source ESP-IDF's `export.sh`.
 
