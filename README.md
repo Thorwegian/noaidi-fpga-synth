@@ -76,9 +76,8 @@ Elsewhere:
 
 ## Questions
 
-Questions and bug reports are welcome in the
-[issues](https://github.com/Thorwegian/noaidi-fpga-synth/issues), and we
-answer them.
+Questions and bug reports are welcome in the issues, and we answer
+them.
 
 ## License
 
