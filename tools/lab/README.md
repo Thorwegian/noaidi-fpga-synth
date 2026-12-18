@@ -31,16 +31,12 @@ flowchart LR
   `USB`. `/dev/ttyUSB0`/`1` are the FPGA's FTDI: gateware loads (`make sram`
   volatile, `make flash` persistent) and the BL616 clock CLI (`board_clock.py`).
   Loading gateware does not touch the console port.
-- **The board, the module and the carrier are three different things.** The
-  *veroboard* is the carrier: it holds the Tang Nano 20K, the socket made for an
-  ESP32-C3 Super Mini, the two DIN inputs and the S/PDIF output. The *module* is
-  the ESP32-S3 (HW-678) seated on the ten-wire jumper cable plugged into that
-  socket. "The board" in these notes means the whole assembly on the bench, and
-  nothing narrower. The pins on both sides of the jumper and **the colour of
-  each of its wires** are in
-  [`docs/images/veroboard-wiring.svg`](../../docs/images/veroboard-wiring.svg),
-  drawn by `tools/docs/veroboard_wiring.py`; that picture is the reference, not
-  a table here that can drift from it.
+- **The board and its modules are different things.** The *base board*
+  ([noaidi-fpga-synth-kicad](https://github.com/Thorwegian/noaidi-fpga-synth-kicad))
+  is the carrier: it holds the Tang Nano 20K, the ESP32-S3 *module* and the DAC
+  module on headers, the two DIN inputs and the S/PDIF output. "The board" in
+  these notes means the whole assembly on the bench, and nothing narrower. Which
+  pin carries which signal is in that repository's `docs/pins.md`.
 - **Both USB leads are power leads.** `COM` (the CH343) and `USB` (the OTG
   socket) each carry 5 V into the board, so unplugging one does not necessarily
   power it down: the other keeps it alive. That is the shape of the trap — pull
@@ -121,7 +117,7 @@ port. The synth's own preset saves are bare TOML without the copyright header
   so a take is read for what it does, not for the number it was played at. The
   bench keyboard is a Yamaha PSR-1500, whose manual (with the MIDI
   implementation chart) is
-  [thirdparty/Yamaha_PSR-3000_1500_Owners_Manual.pdf](../thirdparty/Yamaha_PSR-3000_1500_Owners_Manual.pdf).
+  [thirdparty/Yamaha_PSR-3000_1500_Owners_Manual.pdf](../../docs/thirdparty/Yamaha_PSR-3000_1500_Owners_Manual.pdf).
   It runs the **Master KBD** MIDI template and splits itself at **note 48**:
   below that it transmits on **channel 2**, from 48 up on **channel 1**, so one
   keyboard arrives as two parts. The manual lists that template and the rest

@@ -1,0 +1,69 @@
+# Console
+
+Copyright © 2026 Thor H. Linløkken <thj@thj.no>
+License: CERN-OHL-S v2
+
+![The firmware console's help screen: file, preset, bank and system commands, then the CSP lab commands](images/firmware-console.png)
+
+`make fw-console` attaches `screen` to the console's port, the module's
+CH343 USB-to-UART bridge in the socket marked `COM` (`ESPPORT` overrides
+the port it finds). **Press Return** to bring up
+the layout: output scrolls above a status bar and an input line. The
+layout is drawn only once a terminal has answered the console's size
+query; a script or a logger reading the port gets plain lines.
+
+```
+I (2041) storage: /storage/Presets/Factory/Pads/Supersaw.toml loaded in 11 ms
+/Presets $ cd User/Pads
+/Presets/User/Pads $ save "Arctic Ice.toml"
+saved /Presets/User/Pads/Arctic Ice.toml
+ noaidi … | /Presets/User/Pads/Arctic Ice.toml
+/Presets/User/Pads $ load ../../Factory/Pads/Supersaw.toml█
+```
+
+The status bar's right end is the master limiter's meter: a gap in the
+bar grows leftwards by one column per 0.375 dB of gain reduction, twenty
+readings a second of the limiter's gain (`DIAG_LIMITER`,
+[memory_map.md](memory_map.md)), over the text if the limiter is
+working that hard.
+
+- **Files:** `cd [folder]`, `pwd`, `ls [folder]`, `mkdir`, `rmdir`,
+  `rm <file>`.
+- **Presets:** `load <file>`, `save <file>` (anywhere: this is a
+  developer's shell; a save under `Presets/Factory` starts with the
+  copyright notice), `init` (the init preset), `preset` (print the active
+  preset as a file).
+- **Banks:** `bank` lists the banks, `bank <n>` a bank's programs;
+  `bank add|insert|rm|new|del|build` edit `banks.toml` (see
+  [storage_format.md](storage_format.md) "Banks").
+- **System:** `info` (firmware, gateware, chip, MAC, reset reason), `mem` (heap),
+  `tasks` (FreeRTOS tasks: state, priority, stack headroom, CPU),
+  `uptime`, `df` (storage space), `log <tag|*> <level>`, `reboot`,
+  `ble`, `sync` (send the preset as CCs to the surfaces, as a Program
+  Change does), `help`.
+- **The case light:** `light` prints its mode, its colour and the power
+  socket's voltage; `light <red> <green> <blue> <white>` sets the colour,
+  0 to 255 each; `light hands` and `light steady` choose what it shows.
+  In `hands`, the mode it starts in, the notes below middle C light the
+  first pixel and the notes from it up the second (and so on down the
+  chain, alternating): a note's pitch class is its hue, the colour wheel
+  laid once round the octave from red at C, its velocity its brightness,
+  and it fades when the key is let go; the
+  colour's white level stays on underneath. `steady` shows the colour and
+  nothing else. The pixels run from the power socket alone, so the light
+  is on only while a charger is in it.
+- **Paths:** absolute from the storage root (`/Presets/User`) or
+  relative to the working folder in the prompt, with `.` and `..`,
+  taken literally (extensions included). Quote names with spaces, or let
+  Tab complete them.
+- **Keys:** ↑/↓ recall earlier commands; ←/→, Home/End, Ctrl-A/E/U/W
+  edit; Ctrl-C clears the line. **Return on an empty line** redraws the
+  screen: after attaching, or after resizing the window.
+- **Scrollback:** the console keeps the last 1000 lines (at most 80 KB).
+  **PgUp/PgDn** page through them; the status bar shows how far back
+  you are, and PgDn past the newest line returns to live output.
+- **Exiting:** `Ctrl-A K` leaves `screen`.
+- **Log:** everything the console receives is written to
+  `app/build/console.log`, overwritten on every run (`less -R` shows it
+  with its escape sequences). For a crash, `make fw-monitor` is better:
+  it decodes the panic backtrace into source lines.

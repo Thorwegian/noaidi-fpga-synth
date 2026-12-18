@@ -11,6 +11,57 @@ control plane and the sink words are detailed in
 constants the code is the source of truth: `rtl/synth_pkg.sv` and the
 generators in `scripts/`.
 
+## At a glance
+
+```
+MIDI in ──► ESP32-S3 ──SPI master──► Tang Nano 20K (GW2AR-18C)
+            (MIDI parse, voice        └─ 256 time-multiplexed
+             allocation, CC/SysEx        partials: osc → 2× SVF →
+             mapping — "firmware")       stereo gain, behind the CSP:
+                                         a processor that computes
+                                         every control signal
+                                         ("gateware")
+                                         ──► I2S @ 96 kHz ──► DAC module ──► line out
+                                         ──► S/PDIF @ 96 kHz, coaxial
+                                         ──► S/PDIF @ 48 kHz, the lab's optical capture
+```
+
+- **Gateware** (SystemVerilog, `rtl/`): a time-division-multiplexed
+  partial pipeline on a 768-slot timebase at 73.728 MHz
+  (= 768 × 96 kHz) computes 256 partials per sample, two cycles each —
+  oscillator (saw/pulse/tri/sine), two TPT/ZDF SVFs, stereo panning. A
+  partial is ten pointers into the **sink area**, which the **CSP** (the
+  Control Signal Processor, `rtl/csp`) publishes: a pipelined processor
+  that runs its program every fourth sample, a pass of 3072 cycles at
+  24 kHz ([csp2_architecture.md](csp2_architecture.md) section 5),
+  and computes envelopes, LFOs, pitch, cutoff and gain from the registers
+  the firmware writes. The program is a DSP graph the firmware's sound
+  engine wires at boot with everything a knob reaches
+  (`app/main/sound_engine.cpp`), so that no knob and no preset change
+  loads another; the graph lays it out
+  and builds the rows (`app/main/csp/dsp_graph.hpp`).
+  The instruction set is [csp2_isa.md](csp2_isa.md), the
+  machine [csp2_architecture.md](csp2_architecture.md).
+- **Firmware** (ESP-IDF, `app/`): MIDI in on two DIN inputs and BLE, an event bus,
+  the synth model (presets, banks, the CCs' laws), the sound engine
+  (`SoundEngine`: a tree of parameters in musical units that take effect on
+  a commit, note events, and the voices, a voice = 8 detuned partials with a
+  keystroke-instance lifecycle), and the
+  engine link — sole owner of the SPI bus: it loads the control program and
+  sends what changed, committed by one swap. See
+  [firmware_architecture.md](firmware_architecture.md).
+- The FPGA has no concept of notes, MIDI or CCs. Every musical
+  decision is firmware. Control plane ABI:
+  [memory_map.md](memory_map.md); MIDI/user mapping (in
+  design): [midi_schema.md](midi_schema.md).
+- **Boards:** a Sipeed Tang Nano 20K (GW2AR-18C) and an ESP32-S3
+  module in the ESP32-S3-DevKitC-1's shape, with an ESP32-S3R8 (8 MB of
+  PSRAM) and 16 MB of flash
+  ([docs/yd_esp32_s3.md](https://github.com/Thorwegian/noaidi-fpga-synth-kicad/blob/main/docs/yd_esp32_s3.md)
+  in the board's repository). The firmware's
+  partition table (`app/partitions.csv`) uses the first 6 MB of the
+  flash.
+
 ## Terminology
 
 The project's own words (partial, issue slot, voice, the scope ladder,
