@@ -68,57 +68,57 @@ int main() {
         light::Hands hands;
         hands.hear(note_on, c3, 127);
         const Frame shown = hands.show(lamp, frame);
-        check(shown[0] == colour(209, 0, 0),
+        check(shown[0] == colour(255, 0, 0),
               "C below middle C at full velocity: the first pixel red at its full");
         check(shown[1] == lamp, "and the second pixel untouched");
         check(shown[2] == shown[0] && shown[3] == shown[1],
               "the chain alternates: pixels 3 and 4 as 1 and 2");
-        check(after(hands, 2.0f)[0] == colour(209, 0, 0),
+        check(after(hands, 2.0f)[0] == colour(255, 0, 0),
               "a held key keeps its light for two seconds");
     }
     {
         light::Hands hands;
         hands.hear(note_on, e4, 127);
         const Frame shown = hands.show(lamp, frame);
-        check(shown[1] == colour(0, 85, 0) && shown[0] == lamp,
+        check(shown[1] == colour(0, 96, 0) && shown[0] == lamp,
               "E above middle C: the second pixel green at its full, the first not");
         hands.hear(note_on | 3, g_sharp4, 127);
-        check(hands.show(lamp, frame)[1] == colour(0, 85, 255),
+        check(hands.show(lamp, frame)[1] == colour(0, 96, 40),
               "G sharp beside it, on another channel: blue added to green");
     }
     {
-        // The dice's fulls are 209, 85 and 255, which give the same light.
+        // The dice's fulls are 255, 96 and 40, which together look white.
         // A half-way colour's weak die is at half a screen level, 0.218 of
         // the light (0.5 to the power of 2.2), and the two dice together
         // give one die's light: 1 / 1.218 and 0.218 / 1.218 of their fulls.
         light::Hands c_sharp;
         c_sharp.hear(note_on, c_sharp3, 127);
-        check(c_sharp.show(lamp, frame)[0] == colour(172, 15, 0),
-              "C sharp is orange: red at 172 and green at 15, one die's "
+        check(c_sharp.show(lamp, frame)[0] == colour(209, 17, 0),
+              "C sharp is orange: red at 209 and green at 17, one die's "
               "light between them");
         light::Hands d;
         d.hear(note_on, d3, 127);
-        check(d.show(lamp, frame)[0] == colour(105, 42, 0),
+        check(d.show(lamp, frame)[0] == colour(128, 48, 0),
               "D is yellow: red and green at half their fulls, no brighter "
               "than C");
         light::Hands b;
         b.hear(note_on, b3, 127);
-        check(b.show(lamp, frame)[0] == colour(172, 0, 46),
-              "B closes the circle: red at 172 with blue at 46, one step "
+        check(b.show(lamp, frame)[0] == colour(209, 0, 7),
+              "B closes the circle: red at 209 with blue at 7, one step "
               "short of C's red");
     }
     {
         light::Hands hands;
         hands.hear(note_on, c3, 64);
-        // (64 / 127) squared of red's full, 209
-        check(hands.show(lamp, frame)[0] == colour(53, 0, 0),
-              "half velocity: a quarter of the light, 53 of 209");
+        // (64 / 127) squared of red's full, 255
+        check(hands.show(lamp, frame)[0] == colour(65, 0, 0),
+              "half velocity: a quarter of the light, 65 of 255");
     }
     {
         light::Hands hands;
         hands.hear(note_on, c3, 127);
         hands.hear(note_on, e3, 127);
-        check(hands.show(lamp, frame)[0] == colour(209, 85, 0),
+        check(hands.show(lamp, frame)[0] == colour(255, 96, 0),
               "C and E in one hand: their colours add on one pixel");
     }
     {
@@ -129,11 +129,11 @@ int main() {
         const int red = after(hands, 0.3f)[0].red;
         // The level falls to 1/e in 0.3 s and the light is its square.
         const int expected =
-                static_cast<int>(std::lround(209.0f * std::exp(-2.0f)));
+                static_cast<int>(std::lround(255.0f * std::exp(-2.0f)));
         check(std::abs(red - expected) <= 2,
               "0.3 s after its key is up a note is at 1/e squared of its "
               "light, "
-                      + std::to_string(expected) + " of 209 (got "
+                      + std::to_string(expected) + " of 255 (got "
                       + std::to_string(red) + ")");
         check(after(hands, 3.0f)[0] == lamp,
               "three seconds on it is dark, and the white is as it was");
@@ -150,7 +150,7 @@ int main() {
         hands.hear(note_on, c3, 127);
         hands.hear(note_on | 1, c3, 127);
         hands.hear(note_off, c3, 0);
-        check(after(hands, 3.0f)[0] == colour(209, 0, 0),
+        check(after(hands, 3.0f)[0] == colour(255, 0, 0),
               "a key held on two channels stays lit when one lets go");
         hands.hear(note_off | 1, c3, 0);
         check(after(hands, 3.0f)[0] == lamp, "and goes dark when both have");
