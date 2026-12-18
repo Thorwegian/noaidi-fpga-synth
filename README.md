@@ -11,10 +11,16 @@ musical thinking, on a
 [circuit board](https://github.com/Thorwegian/noaidi-fpga-synth-kicad)
 of their own. Playable today: 32-voice polyphony, 8 detuned
 unison partials per voice, per-voice ADSR amp envelopes in gateware,
-96 kHz synthesis, out on 96 kHz SPDIF and 96 kHz I2S (primary outputs),
-plus 48 kHz TOSLINK (for automated lab tests).
+96 kHz synthesis, out as an analog line signal through an I2S DAC
+module and as 96 kHz S/PDIF on a coaxial socket, plus a 48 kHz S/PDIF
+stream for the lab's optical capture.
 
 ![A 3D render of the circuit board: the ESP32-S3 module, the Tang Nano 20K and the I2S DAC module on their headers, two DIN MIDI inputs, the RCA socket and two USB-C sockets](docs/images/pcb-iso.jpg)
+
+![The fabricated board on a bench in dim light, switched on: a case-light LED lit green beside the DIN MIDI sockets with a MIDI cable in, the ESP32-S3 module and the Tang Nano 20K with their own LEDs on, the DAC module and the RCA socket](docs/images/board-on-the-bench.jpg)
+
+The board is fabricated: the photograph shows one on the bench, switched
+on, a case-light LED lit by the note it is playing.
 
 ## Architecture
 
@@ -26,7 +32,9 @@ MIDI in ──► ESP32-S3 ──SPI master──► Tang Nano 20K (GW2AR-18C)
                                          a processor that computes
                                          every control signal
                                          ("gateware")
-                                         ──► SPDIF/TOSLINK @ 96/48 kHz + I2S @ 96 kHz
+                                         ──► I2S @ 96 kHz ──► DAC module ──► line out
+                                         ──► S/PDIF @ 96 kHz, coaxial
+                                         ──► S/PDIF @ 48 kHz, the lab's optical capture
 ```
 
 - **Gateware** (SystemVerilog, `rtl/`): a time-division-multiplexed
@@ -353,7 +361,7 @@ talks over BLE; see "Control panel").
 |---|---|---|
 | sysclk | 10 | 73.728 MHz from the board's MS5351 CLK0 |
 | spdif48_out | 86 | SPDIF 48 kHz — lab test audio path |
-| spdif_out | 27 | SPDIF 96 kHz — primary audio path |
+| spdif_out | 27 | SPDIF 96 kHz — the coaxial output |
 | i2s_data | 54 | I2S serial data |
 | i2s_lrclk | 55 | I2S word select |
 | i2s_bclk | 56 | I2S bit clock |
