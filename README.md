@@ -1,6 +1,6 @@
 # Noaidi — FPGA Polyphonic Synthesizer
 
-![The board on a bench in dim light, switched on: a case-light LED lit green beside the DIN MIDI sockets with a MIDI cable in, the ESP32-S3 module and the Tang Nano 20K with their own LEDs on, the DAC module and the RCA socket](docs/images/board-on-the-bench.jpg)
+![The board on a workbench, switched on and waiting for you: the keyboard's cable is in, and a small light answers each note you play](docs/images/board-on-the-bench.jpg)
 
 <a href="https://thj.no/synth/"><img src="docs/images/button-website-v5.png" width="177" height="48" alt="Official website"></a>
 
@@ -14,10 +14,11 @@ unison partials per voice, per-voice ADSR amp envelopes in gateware,
 96 kHz synthesis, out as an analog line signal through an I2S DAC
 module and as 96 kHz S/PDIF on a coaxial socket.
 
-The photograph at the top shows the board on the bench, switched on, a
-case-light LED lit by the note it is playing. It is going into a clear
-acrylic enclosure, lit from inside. The picture below is a 3D render of
-the board in that enclosure.
+The photograph at the top shows the board on the bench, switched on and
+waiting for you. What it gives is a hug of sound, and a light in its
+case answers each note you play. It is going into a clear acrylic
+enclosure, lit from inside. The picture below is a 3D render of the
+board in that enclosure.
 
 ![A 3D render of the board in a clear acrylic enclosure on a dark surface, lit from inside in magenta, amber and cyan](docs/images/enclosure-left-bottom-low.jpg)
 
