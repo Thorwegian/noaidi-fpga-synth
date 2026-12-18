@@ -12,9 +12,9 @@
   - An issue's title gives the thing the player gets or loses, then the mechanism that decides it.
   - An undecided item belongs to the issue that settles it: a measurement in the issue that measures, an implementation detail in a sub-issue, a deferred control in its own issue blocked by the parent. A parent's Undecided list ends empty.
   - An issue's body is trimmed of what belongs to its sub-issues: the child's problem is the child's.
-  - An undecided item is the agent's to settle or Thor's to answer. A technical item is the agent's: the investigation settles it, and the list holds only what his answer alone can settle.
+  - An undecided item is the agent's to settle or the maintainer's to answer. A technical item is the agent's: the investigation settles it, and the list holds only what the maintainer's answer alone can settle.
   - Issue relations live in GitHub's fields, never in prose.
-  - A PR's relation to its issue is `Fixes #n` in the PR body, and *n* is the issue whose work the PR lands: never a `meta`, whose closing is Thor's to make.
+  - A PR's relation to its issue is `Fixes #n` in the PR body, and *n* is the issue whose work the PR lands: never a `meta`, whose closing is the maintainer's to make.
   - When an agent pull request is approved, the agent must remove the branch it created for it.
 
 - Triaging:
@@ -108,7 +108,7 @@ License: CERN-OHL-S v2
 
 - The cloud box (thj.no): this repo, where the agent lives, no board.
 - The lab box (`ssh -p 23000 thor@home.thj.no`): the same repo under `~/Documents/Code/noaidi-fpga-synth`, the boards, the audio capture.
-- The Mac (`ssh -p 23456 hermes@home.thj.no`): an M2 Pro with six performance cores, and the machine Thor works at.
+- The Mac (`ssh -p 23456 hermes@home.thj.no`): an M2 Pro with six performance cores, and the machine the maintainer works at.
   - The agent's account there has no administrator rights. Its home is `/Volumes/Media/Hermes`.
   - The pinned nextpnr, built by hand, is in `~/nextpnr-bench/install`. There is no checkout of this repo.
   - It places against the lab box's `chipdb-GW2A-18C.bin`, copied over the one its own build generates.
@@ -122,7 +122,7 @@ License: CERN-OHL-S v2
 
 ## You are deaf
 
-- Judge a sound by the take, never by a plot: send Thor the audio and let him hear it.
+- Judge a sound by the take, never by a plot: send the maintainer the audio and let him hear it.
 - A metric says what changed; only he says whether it sounds right.
 - Any conclusion about how it sounds ends with a take in the thread, not a picture.
 

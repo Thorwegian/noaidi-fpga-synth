@@ -166,7 +166,7 @@ class Analyser:
         # The valley floor: the level of the valleys between the harmonics,
         # the 20th percentile of the averaged spectrum over 300–8000 Hz in dB
         # below its strongest line. Noise fills the valleys, a clean tone
-        # leaves them deep: the measure of a gritty sound (Thor, #222: a
+        # leaves them deep: the measure of a gritty sound (#222: a
         # take with pitch and gain words stale on a sixth of the passes had
         # its valleys 25–34 dB fuller than the benchmark's, and sounded like
         # white noise under the tone).

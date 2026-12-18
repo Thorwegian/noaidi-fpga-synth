@@ -298,7 +298,7 @@ and the DSP. Issue #230 carries the patch work (fork
 - A seed names a placement only on the machine that ran it: the same
   netlist, seeds and chip database gave different post-placement
   estimates on the Mac and on the lab box (#465).
-- **Rule (Thor, #222, 2026-10-17): whether the RTL works must not depend
+- **Rule (#222, 2026-10-17): whether the RTL works must not depend
   on the seed.** Seeds are tried for three reasons, in this order: to find
   the critical paths, by asking *why* one seed gives a working instrument
   and another not, and making those paths less critical; to check that
@@ -317,7 +317,7 @@ and the DSP. Issue #230 carries the patch work (fork
   DTR/RTS, Ctrl-X Ctrl-C CR, a character at a time) sets the board's
   system clock without a rebuild; always end with 73728. Sweep upwards
   from 73.728 to find a bitstream's real limit.
-- **The S/PDIF pipe is the debug port** (Thor, #236, 2026-10-21): 1.5 Mbit/s
+- **The S/PDIF pipe is the debug port** (#236, 2026-10-21): 1.5 Mbit/s
   against the console's bytes a second. `csp stream dump` carries the whole
   register file in 43 ms, held or running (the probe walks it a register a
   pass), `csp stream engine` the sink word at the probe's address as the
@@ -585,7 +585,7 @@ are worst-corner values (`group_to_timingvalue` takes the slowest of the
 four), and the self-test ceiling is one board on one day; neither 110 nor
 the pinned suite's figure is a number to design to.
 
-Thor's playtest at 73.728 MHz on the LUT-patched bitstream: clean under
+A playtest at 73.728 MHz on the LUT-patched bitstream: clean under
 heavy playing. The acceptance's three legs (section 3) agree with the
 sweeps.
 

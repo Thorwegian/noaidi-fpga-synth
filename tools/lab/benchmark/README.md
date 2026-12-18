@@ -41,7 +41,7 @@ tail no longer matched the instrument anyway.
 `benchmark_compare.py` reads those two files and nothing else. The WAV they
 were made from is `baseline_galaxy_d03e915.wav` in this folder (md5
 `2b4d7e2044b11b66090ee45a45354615`; the JSON's `file` field names it): take
-4 of the 2026-10-28 session, approved as the benchmark when Thor merged
+4 of the 2026-10-28 session, approved as the benchmark by the merge of
 PR #323 (merge `2409560`, 2026-10-28 22:44 +01:00). A file is the
 benchmark if `baseline_check.py` on it reproduces this folder's JSON and CSV
 exactly. After a change to the checker, remake the derived files from it
@@ -105,7 +105,7 @@ notes, the C4 held a full bar, a bar of silence, C2 E2 G2 held four beats
 and released. The preset was loaded from the Tests bank by Bank Select
 127/127 and Program Change 1 over the wired DIN input (the CH345,
 `--port 16:0`), the recording is from the S/PDIF output, 48 kHz, 16-bit,
-stereo, 29 s. Thor chose the sound by ear.
+stereo, 29 s. The sound was chosen by ear.
 
 Its file is `app/storage/Presets/Factory/Tests/SawBass.toml`, git blob
 `c676c519b9e8b688cc9d2b70cec38e540def130f`.
@@ -115,7 +115,7 @@ The reference is `baseline_sawbass_b158923.essentia.json` and
 `baseline_sawbass_b158923.essentia.txt`. The WAV they were made from is
 `baseline_sawbass_b158923.wav` in this folder (md5
 `3f255bfe3217086ae5422abb430ca974`; the JSON's `file` field names it),
-recorded on 2026-11-20 and approved as the benchmark when Thor merged
+recorded on 2026-11-20 and approved as the benchmark by the merge of
 PR #516 (merge `07803b9`, 2026-11-20 01:13 +01:00). The files are
 remade from it with the transposition the take was played at:
 

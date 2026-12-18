@@ -5,7 +5,7 @@
 recorded from the S/PDIF input, so that two builds of the synth can be compared
 by ear and by numbers.
 
-The sequence (Thor, issue #222, 2026-10-17), at 60 BPM:
+The sequence (issue #222, 2026-10-17), at 60 BPM:
   - a C major scale an octave above middle C, C5 … C6, eight quarter notes
     (one second each), the last note held a full bar (four seconds);
   - a bar of silence;
