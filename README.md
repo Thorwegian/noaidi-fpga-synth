@@ -1,6 +1,6 @@
 # Noaidi — FPGA Polyphonic Synthesizer
 
-![A 3D render of the board in a clear acrylic enclosure on a dark surface, lit from inside in magenta, amber and cyan](docs/images/enclosure-left-bottom-low.jpg)
+![The fabricated board on a bench in dim light, switched on: a case-light LED lit green beside the DIN MIDI sockets with a MIDI cable in, the ESP32-S3 module and the Tang Nano 20K with their own LEDs on, the DAC module and the RCA socket](docs/images/board-on-the-bench.jpg)
 
 <a href="https://thj.no/synth/"><img src="docs/images/button-website-v5.png" width="177" height="48" alt="Official website"></a>
 
@@ -15,12 +15,14 @@ unison partials per voice, per-voice ADSR amp envelopes in gateware,
 module and as 96 kHz S/PDIF on a coaxial socket, plus a 48 kHz S/PDIF
 stream for the lab's optical capture.
 
+The photograph at the top shows a fabricated board on the bench,
+switched on, a case-light LED lit by the note it is playing. It is going
+into a clear acrylic enclosure, lit from inside. The two pictures below
+are 3D renders: the board in an enclosure, and the board alone.
+
+![A 3D render of the board in a clear acrylic enclosure on a dark surface, lit from inside in magenta, amber and cyan](docs/images/enclosure-left-bottom-low.jpg)
+
 ![A 3D render of the circuit board: the ESP32-S3 module, the Tang Nano 20K and the I2S DAC module on their headers, two DIN MIDI inputs, the RCA socket and two USB-C sockets](docs/images/pcb-iso.jpg)
-
-![The fabricated board on a bench in dim light, switched on: a case-light LED lit green beside the DIN MIDI sockets with a MIDI cable in, the ESP32-S3 module and the Tang Nano 20K with their own LEDs on, the DAC module and the RCA socket](docs/images/board-on-the-bench.jpg)
-
-The board is fabricated: the photograph shows one on the bench, switched
-on, a case-light LED lit by the note it is playing.
 
 ## Architecture
 
