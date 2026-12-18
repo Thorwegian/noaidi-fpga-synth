@@ -74,8 +74,9 @@ constexpr unsigned frames_per_rail_reading = frames_per_second / 4;
 constexpr UBaseType_t event_queue_length = 64;
 
 // The white die is the warm white of the light, the three colours an
-// accent: the light starts as a low warm white.
-constexpr Pixel startup_colour = {.green = 0, .red = 0, .blue = 0, .white = 48};
+// accent: the light starts as a low warm white. The bare pixels are bright,
+// and the level is the one chosen by eye on the bench.
+constexpr Pixel startup_colour = {.green = 0, .red = 0, .blue = 0, .white = 4};
 
 // A tick of the transmitter is 0.025 us, fine enough to land on the data
 // sheet's own figures. Section 10: a zero is high for 0.25 to 0.40 us, 0.32
