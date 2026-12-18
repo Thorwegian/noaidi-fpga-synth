@@ -74,10 +74,6 @@ constexpr unsigned frames_per_rail_reading = frames_per_second / 4;
 // MIDI messages that may wait between two frames before one is dropped.
 constexpr UBaseType_t event_queue_length = 64;
 
-// The white die is the warm white of the light, the three colours an
-// accent: the light starts as a low warm white.
-constexpr Pixel startup_colour = {.green = 0, .red = 0, .blue = 0, .white = 48};
-
 // A tick of the transmitter is 0.025 us, fine enough to land on the data
 // sheet's own figures. Section 10: a zero is high for 0.25 to 0.40 us, 0.32
 // in practice, and low for at least 0.80 us; a one is high for 0.65 to
@@ -116,8 +112,9 @@ adc_channel_t adc_channel     = ADC_CHANNEL_0;
 adc_cali_handle_t calibration = nullptr;
 
 // The console's task sets the colour and the mode and reads the rail; the
-// light's task draws with the two and measures the third.
-std::atomic<Pixel> colour{startup_colour};
+// light's task draws with the two and measures the third. The colour starts
+// dark: any white under a note's colour takes from its saturation.
+std::atomic<Pixel> colour{Pixel{}};
 std::atomic<light::Mode *> mode{nullptr};
 std::atomic<int> rail_millivolts{0};
 
@@ -187,6 +184,7 @@ void light_task(void *) {
     std::optional<bool> rail_was_in;
     bool rail_in = false;
     Frame sent{};
+    light::Flash flash;
     TickType_t woken = xTaskGetTickCount();
     for (unsigned frame_number = 0;; ++frame_number) {
         const bool rail_reading = frame_number % frames_per_rail_reading == 0;
@@ -203,10 +201,15 @@ void light_task(void *) {
             }
         }
         hear_events();
-        const Frame frame = mode.load()->show(colour, frame_seconds);
-        if (rail_in && (rail_reading || frame != sent)) {
-            send(frame);
-            sent = frame;
+        Frame frame = mode.load()->show(colour, frame_seconds);
+        if (rail_in) {
+            // The flash is for the eye, so it waits for the pixels' power:
+            // it runs at the start, or once the power socket's rail is in.
+            frame = flash.over(frame, frame_seconds);
+            if (rail_reading || frame != sent) {
+                send(frame);
+                sent = frame;
+            }
         }
         vTaskDelayUntil(&woken, frame_ticks);
     }

@@ -5,7 +5,8 @@
 //
 // What the modes draw for what they hear, as numbers: which pixel a note
 // lights, in which colour and how brightly, that it holds while the key is
-// down and fades once it is up, and that the steady mode hears nothing.
+// down and fades once it is up, that the steady mode hears nothing, and
+// that the flash at power-on lights every white die and falls to nothing.
 
 #include <cmath>
 #include <cstdio>
@@ -174,6 +175,33 @@ int main() {
         const Frame shown = steady.show(colour(1, 2, 3), frame);
         check(shown[0] == colour(1, 2, 3) && shown[3] == colour(1, 2, 3),
               "steady: every pixel the console's colour, notes or not");
+    }
+    {
+        light::Flash flash;
+        const Frame dark{};
+        const Frame first = flash.over(dark, frame);
+        check(first[0].white == 48 && first[3].white == 48 && first[0].red == 0
+                      && first[0].green == 0 && first[0].blue == 0,
+              "the flash: every pixel's white die lit at the start");
+        Frame shown    = first;
+        uint8_t before = first[0].white;
+        bool falling   = true;
+        for (int drawn = 0; drawn < 24; ++drawn) {
+            shown   = flash.over(dark, frame);
+            falling = falling && shown[0].white <= before;
+            before  = shown[0].white;
+        }
+        check(falling && shown[0].white > 0 && shown[0].white < 48,
+              "the flash: half a second on it is lower and not yet dark");
+        for (int drawn = 0; drawn < 50; ++drawn) {
+            shown = flash.over(dark, frame);
+        }
+        check(shown == dark,
+              "the flash: dark after its second, and it stays so");
+        light::Flash over_lamp;
+        check(over_lamp.over(Frame{colour(1, 2, 3), lamp, lamp, lamp}, frame)[0]
+                      == colour(1, 2, 3),
+              "the flash: it leaves the colours and a white as bright alone");
     }
     {
         const auto modes = light::modes();

@@ -60,8 +60,9 @@ working that hard.
   laid once round the octave from red at C, its velocity its brightness,
   and it fades when the key is let go; the
   colour's white level stays on underneath. `steady` shows the colour and
-  nothing else. The pixels run from the power socket alone, so the light
-  is on only while a charger is in it.
+  nothing else. The colour starts dark. The pixels run from the power
+  socket alone, so the light is on only while a charger is in it; when
+  they first have power, every pixel flashes white once.
 - **The TDM bus:** `tdm` prints the frames read from the FPGA, the failed
   reads, the chunks either line lost because the task did not read them in
   time and the times the return had nothing new to send, the chunks of

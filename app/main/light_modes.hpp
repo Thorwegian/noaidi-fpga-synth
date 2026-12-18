@@ -64,8 +64,8 @@ public:
 // blue and magenta back to red at the next C, so a note has one colour in
 // every octave. Its velocity is its brightness; it stays lit while the key
 // is held and fades once it is released. Notes that share
-// a pixel add up. The white die is left to the console's colour, so the
-// light rests as a lamp and the playing is colour on top of it.
+// a pixel add up. The white die is left to the console's colour, so a
+// white set there lies under the playing.
 class Hands final : public Mode {
 public:
     std::string_view name() const override;
@@ -79,6 +79,21 @@ private:
     };
 
     std::array<Key, 128> keys_{};
+};
+
+// The flash at power-on: every pixel's white die lit once and falling to
+// nothing, which shows that each pixel works. It lies over whatever the
+// mode draws.
+class Flash final {
+public:
+    Flash();
+
+    // The frame with what is left of the flash on its white dice;
+    // `elapsed_seconds` is the time since the frame before.
+    Frame over(Frame frame, float elapsed_seconds);
+
+private:
+    float remaining_seconds_;
 };
 
 // The modes there are, the first being the one the light starts in.

@@ -27,6 +27,12 @@ constexpr float release_seconds = 0.3f;
 // Below this a level shows as nothing on an eight-bit die, and is nothing.
 constexpr float dark_level = 1.0f / 512.0f;
 
+// The flash's white at its start, a level that is bright on the bare
+// pixels, and the time it takes to fall to nothing. Both are a first
+// choice, not yet set by eye on the pixels.
+constexpr float flash_white   = 48.0f;
+constexpr float flash_seconds = 1.0f;
+
 // The three coloured dice's levels, 0 to 255, before they are rounded.
 struct Colour {
     float red   = 0;
@@ -156,6 +162,21 @@ Frame Hands::show(Pixel steady, float elapsed_seconds) {
                               .blue  = die_level(hand.blue),
                               .white = steady.white};
     }
+    return frame;
+}
+
+Flash::Flash() : remaining_seconds_(flash_seconds) {}
+
+Frame Flash::over(Frame frame, float elapsed_seconds) {
+    if (remaining_seconds_ <= 0) {
+        return frame;
+    }
+    const uint8_t white =
+            die_level(flash_white * remaining_seconds_ / flash_seconds);
+    for (Pixel &pixel : frame) {
+        pixel.white = std::max(pixel.white, white);
+    }
+    remaining_seconds_ -= elapsed_seconds;
     return frame;
 }
 

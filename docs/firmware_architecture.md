@@ -593,8 +593,14 @@ are down.
   note's velocity is its brightness (squared, for the
   eye); it holds while its key is down and falls to 1/e in 0.3 s once it is
   up. Notes on one pixel add. The white die stays at the console's colour's
-  level, a low warm white to start with, so the light rests as a lamp.
+  level, which is dark to start with: white under a note's colour takes
+  from its saturation.
 - `steady`: every pixel the console's colour.
+
+When the pixels first have power, at the start or once the power socket's
+rail is in, every pixel's white die is lit once and falls to nothing in a
+second (`light::Flash`), over whatever the mode draws: it shows that each
+pixel works.
 
 A frame that differs from the last is sent at once; an unchanged one is sent
 again four times a second, when the rail is read, so a pixel that lost its
