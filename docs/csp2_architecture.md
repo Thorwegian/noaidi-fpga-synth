@@ -243,6 +243,12 @@ A pass is every fourth 96 kHz sample, 24 kHz, 3072 cycles (#268).
 | 3070 | the probe asks for its pair: the R copy's read registers take the probe's row, in the block of its file |
 | 3071 | the probe's read pins are driven from those registers; its words are out in the cycle after, the next pass's first, and the pair of its file is picked in the second |
 
+Of the 3008 issue cycles the synth's control program takes 2487, in 128
+rows, with every modulation path wired, and 823, in 47 rows, with no LFO
+wired. `csp asm --noaidi` prints the first figure and the firmware's boot
+the loaded program's; `make sim-csp-cosim` prints the figure of each wiring
+it runs.
+
 Every DMEM pin, read and write, is a register of the core's: the rows with the
 parked ones already chosen, the banks' enables already decoded (a word write takes one
 bank, a dword one both, register 0 neither). The logic before a block's pin is the one
