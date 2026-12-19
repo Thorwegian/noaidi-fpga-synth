@@ -197,6 +197,9 @@ def section(title, widgets):
 
 WAVES = {"Saw": 0, "Pulse": 32, "Tri": 64, "Sine": 96}              # an LFO's shapes
 OSC_WAVES = {"Saw": 0, "Pulse": 32, "Tri": 64, "Sine": 96, "Noise": 127}  # five-way: value × 5 / 128
+# what an LFO moves, five-way as the waves: the pulse width, oscillator 2's
+# pitch, both oscillators' pitch, the cutoff, the amplitude
+LFO_DESTINATIONS = {"PWM": 0, "Osc2": 32, "Pitch": 64, "Cutoff": 96, "Amp": 127}
 
 root_widgets = [
     {
@@ -263,14 +266,14 @@ root_widgets = [
         knob(115, "LFO1 Fine", 24),          # + fine/128 semitone; startup
                                              # depth 16 = span 0.1875 = 0 + 24
         switch(113, "LFO1 Shape", WAVES, 64),
-        switch(114, "LFO1 Dest",
-               {"PWM": 0, "Reso": 32, "Pitch": 64, "Cutoff": 96}, 64),
+        switch(114, "LFO1 Dest", LFO_DESTINATIONS, 64),
+        knob(78, "LFO1 Delay", 0),           # square law, 0 = none, 127 = 10 s
         knob(109, "LFO2 Rate", 64),
         knob(110, "LFO2 Coarse", 0),
         knob(116, "LFO2 Fine", 0),
         switch(111, "LFO2 Shape", WAVES, 64),
-        switch(112, "LFO2 Dest",
-               {"PWM": 0, "Reso": 32, "Pitch": 64, "Cutoff": 96}, 0),
+        switch(112, "LFO2 Dest", LFO_DESTINATIONS, 0),
+        knob(89, "LFO2 Delay", 0),
     ]),
     section("Global", [
         # knobs, because vertical sliders are nearly unusable here.

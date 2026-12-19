@@ -465,11 +465,12 @@ void run_noaidi(VerilatedContext &context) {
     using Paths = SoundEngine::Wiring::Paths;
     run_noaidi(context, "the Noaidi", Paths::every());
     run_noaidi(context, "the Noaidi with no LFO", Paths{});
-    Paths resonance;
-    resonance.moves[0] = 0b1000; // onto the resonance
-    run_noaidi(context, "the Noaidi with an LFO onto the resonance", resonance);
+    Paths gain;
+    gain.moves[0].set(SoundEngine::Wiring::moves_gain);
+    run_noaidi(context, "the Noaidi with an LFO onto the gain", gain);
     Paths pitch;
-    pitch.moves[0] = 0b0011; // the pitch and the cutoff
+    pitch.moves[0].set(SoundEngine::Wiring::moves_pitch);
+    pitch.moves[0].set(SoundEngine::Wiring::moves_cutoff);
     run_noaidi(context, "the Noaidi with an LFO onto the pitch and the cutoff",
                pitch);
 }

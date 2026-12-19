@@ -34,8 +34,9 @@ MIDI in ──► ESP32-S3 ──SPI master──► Tang Nano 20K (GW2AR-18C)
   Control Signal Processor, `rtl/csp`) publishes: a pipelined processor
   that runs its program every fourth sample, a pass of 3072 cycles at
   24 kHz ([csp2_architecture.md](csp2_architecture.md) section 5),
-  and computes envelopes, LFOs, pitch, cutoff and gain from the registers
-  the firmware writes. The program is a DSP graph the firmware's sound
+  and computes envelopes, LFOs, pitch, cutoff, gain and pulse width from
+  the registers the firmware writes. The program is a DSP graph the
+  firmware's sound
   engine wires at boot with everything a knob reaches
   (`app/main/sound_engine.cpp`), so that no knob and no preset change
   loads another; the graph lays it out
@@ -344,7 +345,7 @@ Authoritative detail: [memory_map.md](memory_map.md). Key stances:
 | Part | Its time | What it computes |
 |---|---|---|
 | the firmware (ESP32) | **MIDI time**: at a message (a key, a knob, a bend, a preset) | the values the message changes, each written once to the register or sink it belongs to |
-| the CSP (FPGA) | **modulation time**: once a pass, 24 kHz | what moves between two messages: the envelopes, the LFOs, and each voice's pitch, cutoff and gain, which are made of them |
+| the CSP (FPGA) | **modulation time**: once a pass, 24 kHz | what moves between two messages: the envelopes, the LFOs, each voice's fade into its LFOs, and its pitch, cutoff, gain and pulse widths, which are made of them |
 | the partial pipeline (FPGA) | **sample time**: every sample, 96 kHz | the sound itself: every partial's oscillator, filter and gain, and the mix |
 
 Every value the firmware writes crosses the SPI link (Control plane, above),
@@ -363,7 +364,9 @@ sink area. Every dynamic value is computed by the CSP, a processor with 3072
 registers running its program once per pass (3072 cycles, 24 kHz): the
 envelopes (RC, one step a pass), the LFOs (four shapes), and each voice's
 pitch (note + bend + pitch LFOs + tune), cutoff (envelope + key tracking +
-cutoff knob) and gain (envelope × velocity × volume). A partial's effective
+cutoff knob + cutoff LFOs), gain (envelope × velocity × volume, less an
+amplitude LFO's dip) and pulse widths, each LFO weighed by the voice's
+fade. A partial's effective
 pitch is its voice's word plus its channel's (detune), its cutoff likewise,
 its gain the product of its voice's and its channel's, each saturating into
 the parameter's legal range; the extremes clamp, nothing wraps. One format

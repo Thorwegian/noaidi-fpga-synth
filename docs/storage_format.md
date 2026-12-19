@@ -311,18 +311,43 @@ hard note opens the filter further.
 | `rate` | Hz | 0.0029 … 187 |
 | `destination` | name, see below | |
 | `depth` | the destination's unit, peak | see below |
+| `delay` | seconds | 0 … 10 |
 
-| `destination` | `depth` unit | `depth` range |
-|---|---|---|
-| `"pulse_width"` | percentage points of pulse width | −50 … +50 |
-| `"resonance"` | octaves of Q | −5.5 … +5.5 |
-| `"pitch"` | semitones | −48 … +48 |
-| `"cutoff"` | semitones | −129 … +129 |
+| `destination` | What it moves | `depth` unit | `depth` range |
+|---|---|---|---|
+| `"pulse_width"` | the pulse width of both oscillators | percentage points of pulse width, to one side | −50 … +50 |
+| `"osc2_pitch"` | the pitch of oscillator 2 alone | semitones | −48 … +48 |
+| `"pitch"` | the pitch of both oscillators | semitones | −48 … +48 |
+| `"cutoff"` | the filter's cutoff | semitones | −129 … +129 |
+| `"amplitude"` | the note's level | percent of the level | 0 … 100 |
 
 `depth` is the peak: the LFO swings its destination by ±`depth` around
-where the preset has it.
+where the preset has it. Two destinations go to one side only, and there
+`depth` is the whole way:
 
-- **Destinations:** both LFOs take any of the four.
+- **Pulse width:** the width moves between the oscillator's own
+  `pulse_width` and `depth` points beyond it, towards 100 for a positive
+  depth and towards 0 for a negative one. A width and its mirror in the
+  square (30 and 70) sound alike, so a swing to both sides of a square
+  would be heard as no modulation; from the square, any depth is heard.
+  A width the LFO carries past 0 or 100 stops there, where a pulse is
+  silent.
+- **Amplitude:** the level moves between what the note's envelope gives
+  it and `depth` percent below that, so at 100 the bottom of each cycle
+  is silence and no note is louder with the LFO than without.
+
+With no LFO, or before an LFO's delay has let it in, both are where the
+preset has them.
+
+`delay` is the time from a key going down until the LFO has its full
+depth on that note. The depth rises from nothing as the square of the
+time, slowly at first: a quarter of it is there at half the delay. Each
+note counts its own time, and a note struck while others sound starts
+from nothing beside them. At 0 the LFO is at full depth from the
+start. The LFO itself runs on: the delay holds back its depth, not its
+phase.
+
+- **Destinations:** both LFOs take any of the five.
 - **Reading order:** the loader reads `destination` before `depth`,
   whose range is the destination's.
 
@@ -388,12 +413,14 @@ shape = "triangle"
 rate = 1.0014
 destination = "pitch"
 depth = 0.09375
+delay = 0.8
 
 [[lfo]]
 shape = "triangle"
 rate = 1.0014
 destination = "pulse_width"
 depth = 0
+delay = 0
 
 [part]
 volume = 0

@@ -51,11 +51,13 @@ void preset_init(preset_t *p) {
     p->mod_env.depth    = 0.0f;
     p->mod_env.pitch    = 0.0f;
 
-    // LFOs at 1 Hz with no depth: LFO 1 on pitch, LFO 2 on pulse width.
+    // LFOs at 1 Hz with no depth and no delay: LFO 1 on pitch, LFO 2 on
+    // pulse width.
     for (lfo_t &lfo : p->lfo) {
         lfo.shape = WAVE_TRI;
         lfo.rate  = 1.0f;
         lfo.depth = 0.0f;
+        lfo.delay = 0.0f;
     }
     p->lfo[0].destination = LFO_DEST_PITCH;
     p->lfo[1].destination = LFO_DEST_DUTY;

@@ -182,6 +182,9 @@ inline Settings set_up(const SoundEngine &engine) {
             }
             channel_to_lfo(engine, c, l, (3 * c + 5 * l + 1) % lfo_count,
                            settings);
+            // a fade's step: all of the LFO in 50 passes and in 800
+            dword(channel.fade_step[static_cast<size_t>(l)],
+                  0.00125 * (1 + (c + 5 * l) % 16));
         }
         word(channel.cutoff_base, 0.5 + 0.1 * (c % 5));
         word(channel.key_track, 0.25 * (c % 5));
@@ -189,7 +192,6 @@ inline Settings set_up(const SoundEngine &engine) {
         word(channel.mod_pit_amount, 0.05 * ((c + 2) % 5) - 0.1);
         word(channel.duty_base[0], 0.1 + 0.02 * c);
         word(channel.duty_base[1], -0.3 + 0.03 * c);
-        word(channel.resonance_base, 0.5 + 0.1 * (c % 7));
         const double targets[Wiring::envelope_count][Wiring::stage_count] = {
                 {1.25, 0.4 + 0.02 * c, 0.0}, {1.25, 0.2 + 0.03 * c, 0.0}};
         const double rates[Wiring::envelope_count][Wiring::stage_count] = {
@@ -207,6 +209,10 @@ inline Settings set_up(const SoundEngine &engine) {
         word(voice.note, -1.0 + 0.1 * v);
         word(voice.velocity[Wiring::envelope_amp], 0.3 + 0.02 * v);
         word(voice.velocity[Wiring::envelope_mod], 1.0 - 0.01 * v);
+        // voices whose LFOs are all in, and voices on their way there
+        for (size_t l = 0; l < voice.fade.size(); ++l) {
+            dword(voice.fade[l], 0.25 * ((v + 3 * l) % 6));
+        }
         voice_to_channel(engine, v, (5 * v + 1) % channel_count, settings);
         // idle, or in its attack
         voice_to_stage(engine, v,
@@ -232,6 +238,16 @@ inline Settings before_pass(const SoundEngine &engine, int pass) {
     case 200: // notes off
         for (int v = 1; v < voice_count; v += 2) {
             voice_to_stage(engine, v, Wiring::stage_release, settings);
+        }
+        break;
+    case 250: // notes on: every fourth voice takes its LFOs from nothing
+        for (int v = 0; v < voice_count; v += 4) {
+            for (const Wire fade :
+                 engine.wiring().voices[static_cast<size_t>(v)].fade) {
+                if (wired(fade)) {
+                    settings.push_back({Setting::Kind::dword, fade, 0, {}});
+                }
+            }
         }
         break;
     case 300: // every channel to another LFO

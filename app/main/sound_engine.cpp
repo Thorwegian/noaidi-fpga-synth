@@ -57,15 +57,45 @@ constexpr int32_t correction           = raw_word(0.225);
 constexpr int32_t one_minus_correction = raw_word(1.0) - correction;
 
 // A segment's fields in its record, and a channel's fields behind its
-// segments.
+// segments. Behind those are the fields of each LFO the wiring has move
+// anything, its fade's step and then its swings, and the pulse widths' bases
+// where an LFO moves the pulse width.
 enum { field_target, field_rate };
 enum {
-    field_pitch = Wiring::envelope_count * Wiring::stage_count,
+    field_bend = Wiring::envelope_count * Wiring::stage_count,
     field_cutoff,
     field_mod_cut_amount,
     field_mod_pit_amount,
-    field_key_track
+    field_key_track,
+    field_lfos
 };
+
+// The field of the step of a voice's fade for an LFO: the first of the
+// LFO's fields.
+int fade_step_field(const Wiring::Paths &paths, size_t lfo) {
+    int field = field_lfos;
+    for (size_t l = 0; l < lfo; ++l) {
+        if (paths.moves[l].any()) {
+            field += 1 + static_cast<int>(paths.moves[l].count());
+        }
+    }
+    return field;
+}
+
+// The field of an LFO's swing of what it moves, which the wiring has.
+int swing_field(const Wiring::Paths &paths, size_t lfo, int what) {
+    int field = fade_step_field(paths, lfo) + 1;
+    for (int k = 0; k < what; ++k) {
+        field += paths.moves[lfo][static_cast<size_t>(k)];
+    }
+    return field;
+}
+
+// The field of an oscillator's pulse width, behind the LFOs' fields.
+int duty_field(const Wiring::Paths &paths, size_t oscillator) {
+    return fade_step_field(paths, Wiring::channel_lfo_count)
+           + static_cast<int>(oscillator);
+}
 
 // An LFO record's fields: its step, a depth onto each of what it moves, and
 // its shape.
@@ -123,13 +153,14 @@ void wire_channel(Graph &graph, Wiring &wiring, int c) {
     for (const Wiring::Lfo &lfo : wiring.lfos) {
         lfo_records.push_back(lfo.record);
     }
-    // each LFO onto each of what it moves, by the depth its record holds
-    std::array<Wire, Wiring::moved_count> moved;
+    // each LFO's swing of each of what it moves: its wave by the depth its
+    // record holds
     for (size_t l = 0; l < channel.lfo.size(); ++l) {
         if (paths.moves[l].none()) {
             continue;
         }
-        channel.lfo[l] = graph.pointer(lfo_records);
+        channel.lfo[l]       = graph.pointer(lfo_records);
+        channel.fade_step[l] = graph.source(Width::dword);
         // The phase is the channel's, and free-running: zero when the
         // program loads, and nothing writes it again.
         const Wire before = graph.delay(Width::dword);
@@ -142,12 +173,25 @@ void wire_channel(Graph &graph, Wiring &wiring, int c) {
         const Wire wave =
                 wave_at(graph, wiring, phase,
                         graph.through(channel.lfo[l], lfo_field_shape));
-        for (size_t k = 0; k < moved.size(); ++k) {
-            if (paths.moves[l][k]) {
-                const Wire depth = graph.through(
-                        channel.lfo[l], lfo_field_depth + static_cast<int>(k));
-                moved[k] = graph.multiply_add(moved[k], wave, depth);
+        for (size_t k = 0; k < channel.swing[l].size(); ++k) {
+            if (!paths.moves[l][k]) {
+                continue;
             }
+            const Wire depth = graph.through(
+                    channel.lfo[l], lfo_field_depth + static_cast<int>(k));
+            // The gain only dips: the wave from −2 to 0, by half the dip.
+            // The pipeline holds a voice's gain at unity, so a swing above
+            // the envelope's level would be cut off at a full level. The
+            // pulse width only leaves the preset's, to one side of it: the
+            // wave from 0 to 2, by half the way. A width and its mirror in
+            // the square sound alike, so a swing to both sides of a square
+            // is no modulation at all.
+            const Wire offset = k == Wiring::moves_gain ? graph.constant(-full)
+                                : k == Wiring::moves_duty ? graph.constant(full)
+                                                          : Wire{};
+            channel.swing[l][k] = graph.multiply(
+                    offset.node < 0 ? wave : graph.sum({}, wave, offset),
+                    depth);
         }
     }
     channel.bend           = graph.source();
@@ -155,38 +199,9 @@ void wire_channel(Graph &graph, Wiring &wiring, int c) {
     channel.key_track      = graph.source();
     channel.mod_cut_amount = graph.source();
     channel.mod_pit_amount = graph.source();
-    // the bend and the pitch LFOs: added to every note
-    channel.pitch =
-            paths.moved(Wiring::moves_pitch)
-                    ? graph.sum({}, moved[Wiring::moves_pitch], channel.bend)
-                    : channel.bend;
-    // the cutoff, the LFOs and the tracking of the bend
-    channel.cutoff =
-            graph.sum(graph.multiply_add(moved[Wiring::moves_cutoff],
-                                         channel.bend, channel.key_track),
-                      channel.cutoff_base);
-    // The pulse widths and the resonance are the program's sums where an LFO
-    // moves them, and the engine's own sink words where none does.
-    const int sinks =
-            Wiring::ChannelSink::base + Wiring::ChannelSink::block * c;
-    if (paths.moved(Wiring::moves_duty)) {
-        for (size_t oscillator = 0; oscillator < channel.duty_base.size();
-             ++oscillator) {
-            channel.duty_base[oscillator] = graph.source();
-            graph.sink(sinks
-                               + (oscillator == 0
-                                          ? Wiring::ChannelSink::duty_0
-                                          : Wiring::ChannelSink::duty_1),
-                       graph.sum({}, moved[Wiring::moves_duty],
-                                 channel.duty_base[oscillator]));
-        }
-    }
-    if (paths.moved(Wiring::moves_resonance)) {
-        channel.resonance_base = graph.source();
-        graph.sink(sinks + Wiring::ChannelSink::resonance,
-                   graph.sum({}, moved[Wiring::moves_resonance],
-                             channel.resonance_base));
-    }
+    // the cutoff and the tracking of the bend
+    channel.cutoff = graph.sum(graph.multiply(channel.bend, channel.key_track),
+                               channel.cutoff_base);
 
     // the record a voice reaches: the envelopes' segments, then the fields
     std::vector<Field> fields;
@@ -199,16 +214,36 @@ void wire_channel(Graph &graph, Wiring &wiring, int c) {
             fields.push_back(segment.record);
         }
     }
-    fields.push_back(channel.pitch);
+    fields.push_back(channel.bend);
     fields.push_back(channel.cutoff);
     fields.push_back(channel.mod_cut_amount);
     fields.push_back(channel.mod_pit_amount);
     fields.push_back(channel.key_track);
+    for (size_t l = 0; l < channel.swing.size(); ++l) {
+        if (paths.moves[l].none()) {
+            continue;
+        }
+        fields.push_back(channel.fade_step[l]);
+        for (size_t k = 0; k < channel.swing[l].size(); ++k) {
+            if (paths.moves[l][k]) {
+                fields.push_back(channel.swing[l][k]);
+            }
+        }
+    }
+    // The pulse widths are a voice's sums where an LFO moves them, around
+    // these; where none does they are the channel's sink words.
+    if (paths.moved(Wiring::moves_duty)) {
+        for (Wire &base : channel.duty_base) {
+            base = graph.source();
+            fields.push_back(base);
+        }
+    }
     channel.record = graph.record(fields);
 }
 
 void wire_voice(Graph &graph, Wiring &wiring, int v) {
-    Wiring::Voice &voice = wiring.voices[static_cast<size_t>(v)];
+    Wiring::Voice &voice       = wiring.voices[static_cast<size_t>(v)];
+    const Wiring::Paths &paths = wiring.paths;
     std::vector<Record> channel_records;
     for (const Wiring::Channel &channel : wiring.channels) {
         channel_records.push_back(channel.record);
@@ -239,12 +274,46 @@ void wire_voice(Graph &graph, Wiring &wiring, int v) {
         voice.level[e] = before;
         envelope[e]    = graph.multiply(level, voice.velocity[e]);
     }
+    // How much the voice takes of each of its channel's LFOs. Its fade
+    // rises from nothing at its note on, which the engine writes, by the
+    // channel's step a pass, and counts for no more than 1.0; the voice
+    // takes the square of that, so the LFO comes in slowly at first and is
+    // all there when the delay has passed.
+    std::array<Wire, Wiring::channel_lfo_count> taken;
+    for (size_t l = 0; l < voice.fade.size(); ++l) {
+        if (paths.moves[l].none()) {
+            continue;
+        }
+        const Wire before = graph.delay(Width::dword);
+        const Wire risen  = graph.sum(
+                before, {},
+                graph.through(voice.channel, fade_step_field(paths, l)));
+        graph.connect(before, risen);
+        voice.fade[l]      = before;
+        const Wire reached = graph.minimum(risen, graph.constant(full));
+        taken[l]           = graph.multiply(reached, reached);
+    }
+    // `value` and what the voice takes of the LFOs onto `what`: each one's
+    // swing, by the voice's fade for that LFO.
+    auto swung = [&](Wire value, int what) {
+        for (size_t l = 0; l < voice.fade.size(); ++l) {
+            if (paths.moves[l][static_cast<size_t>(what)]) {
+                value = graph.multiply_add(
+                        value, taken[l],
+                        graph.through(voice.channel,
+                                      swing_field(paths, l, what)));
+            }
+        }
+        return value;
+    };
     // The mod envelope's two amounts: the pitch's takes no shift, a pitch
     // depth staying inside a word's eight octaves; the cutoff's is a quarter
     // of itself in its word, a depth reaching 32 octaves where a word holds
     // 8.
     const Wire pitch = graph.multiply_add(
-            graph.sum(voice.note, graph.through(voice.channel, field_pitch)),
+            swung(graph.sum(voice.note,
+                            graph.through(voice.channel, field_bend)),
+                  Wiring::moves_pitch),
             envelope[Wiring::envelope_mod],
             graph.through(voice.channel, field_mod_pit_amount));
     Wire cutoff =
@@ -253,11 +322,34 @@ void wire_voice(Graph &graph, Wiring &wiring, int v) {
     cutoff = graph.shift(cutoff, 2);
     cutoff = graph.multiply_add(cutoff, voice.note,
                                 graph.through(voice.channel, field_key_track));
-    cutoff = graph.sum(cutoff, graph.through(voice.channel, field_cutoff));
+    cutoff = graph.sum(swung(cutoff, Wiring::moves_cutoff),
+                       graph.through(voice.channel, field_cutoff));
+    // the gain, less the LFOs' dips: each a share of the gain itself
+    Wire gain = envelope[Wiring::envelope_amp];
+    if (paths.moved(Wiring::moves_gain)) {
+        gain = graph.multiply(gain, graph.sum(swung({}, Wiring::moves_gain),
+                                              graph.constant(full)));
+    }
     const int sinks = Wiring::VoiceSink::base + Wiring::VoiceSink::block * v;
     graph.sink(sinks + Wiring::VoiceSink::pitch, pitch);
+    if (paths.moved(Wiring::moves_pitch_2)) {
+        graph.sink(sinks + Wiring::VoiceSink::pitch_2,
+                   graph.sum({}, pitch, swung({}, Wiring::moves_pitch_2)));
+    }
     graph.sink(sinks + Wiring::VoiceSink::cutoff, cutoff);
-    graph.sink(sinks + Wiring::VoiceSink::gain, envelope[Wiring::envelope_amp]);
+    graph.sink(sinks + Wiring::VoiceSink::gain, gain);
+    // the pulse widths: one swing, around each oscillator's own
+    if (paths.moved(Wiring::moves_duty)) {
+        const Wire swing = swung({}, Wiring::moves_duty);
+        for (size_t oscillator = 0; oscillator < PRESET_NUM_OSC; ++oscillator) {
+            graph.sink(sinks
+                               + (oscillator == 0 ? Wiring::VoiceSink::duty_0
+                                                  : Wiring::VoiceSink::duty_1),
+                       graph.sum({}, swing,
+                                 graph.through(voice.channel,
+                                               duty_field(paths, oscillator))));
+        }
+    }
 }
 
 // ---- a unit as a word ---------------------------------------------------------------------------
@@ -371,12 +463,14 @@ int moved_by(lfo_dest_t destination) {
     switch (destination) {
     case LFO_DEST_PITCH:
         return Wiring::moves_pitch;
+    case LFO_DEST_PITCH_2:
+        return Wiring::moves_pitch_2;
     case LFO_DEST_CUTOFF:
         return Wiring::moves_cutoff;
-    case LFO_DEST_DUTY:
-        return Wiring::moves_duty;
+    case LFO_DEST_AMPLITUDE:
+        return Wiring::moves_gain;
     default:
-        return Wiring::moves_resonance;
+        return Wiring::moves_duty;
     }
 }
 
@@ -429,8 +523,10 @@ int voicing(voice_struct_t structure, float spread, VoicePlan &plan) {
 
 // The sink pointers of a voice's partial (its slot, 0–7, in the voice) on a
 // channel. They change with the voice structure, which moves the slots
-// between the oscillators.
-SoundEngine::Pointers pointers_of(int voice, int channel, int slot,
+// between the oscillators, and with the paths: oscillator 2's own pitch and
+// the pulse widths are the voice's where an LFO moves them.
+SoundEngine::Pointers pointers_of(const Wiring::Paths &paths, int voice,
+                                  int channel, int slot,
                                   const Voicing &partial) {
     auto index = [](int address) {
         return address - csp::sink_base;
@@ -440,15 +536,25 @@ SoundEngine::Pointers pointers_of(int voice, int channel, int slot,
     const int voice_sinks = VoiceSink::base + voice * VoiceSink::block;
     const int sinks       = ChannelSink::base + channel * ChannelSink::block;
     const bool second     = partial.oscillator != 0;
+    const int duty =
+            paths.moved(Wiring::moves_duty)
+                    ? voice_sinks
+                              + (second ? VoiceSink::duty_1 : VoiceSink::duty_0)
+                    : sinks
+                              + (second ? ChannelSink::duty_1
+                                        : ChannelSink::duty_0);
     return {
-            index(voice_sinks + VoiceSink::pitch),
+            index(voice_sinks
+                  + (second && paths.moved(Wiring::moves_pitch_2)
+                             ? VoiceSink::pitch_2
+                             : VoiceSink::pitch)),
             index(sinks + ChannelSink::detune + slot),
             index(voice_sinks + VoiceSink::cutoff),
             index(sinks + ChannelSink::cutoff_offset + slot),
             index(voice_sinks + VoiceSink::gain),
             index(sinks + ChannelSink::gain_left + slot),
             index(sinks + ChannelSink::gain_right + slot),
-            index(sinks + (second ? ChannelSink::duty_1 : ChannelSink::duty_0)),
+            index(duty),
             index(sinks + ChannelSink::resonance),
             index(sinks + (second ? ChannelSink::mode_1 : ChannelSink::mode_0)),
     };
@@ -577,6 +683,9 @@ bool SoundEngine::reload(const Wiring::Paths &paths) {
     for (Voice &voice : voices_) {
         voice.state = Voice::State::idle;
     }
+    // which sinks a partial reads follows the paths: every voice is pointed
+    // anew
+    pointed_.fill(std::nullopt);
     Writes writes;
     set_up(writes);
     for (int c = 0; c < channel_count; ++c) {
@@ -804,7 +913,9 @@ void SoundEngine::pitch_bend(int c, Writes &writes) const {
 }
 
 // A channel's LFO: the shape, rate, destination and depth. Its record is
-// the channel's own, so every word of it is the channel's.
+// the channel's own, so every word of it is the channel's. Its delay is the
+// channel's word, where a voice reaches it: what the voice's fade rises by a
+// pass.
 void SoundEngine::lfo(int c, int which, Writes &writes) const {
     const lfo_t &l          = committed_[static_cast<size_t>(c)].lfo[which];
     const Wiring::Lfo &wave = wiring().lfo(c, which);
@@ -812,21 +923,30 @@ void SoundEngine::lfo(int c, int which, Writes &writes) const {
     // the word chooses among them. Its output is ±1, which the channel
     // scales by the destination's depth.
     wide(writes, address(wave.step), csp::lfo_rate(l.rate));
+    if (wiring().paths.moves[static_cast<size_t>(which)].any()) {
+        wide(writes,
+             address(wiring().channels[static_cast<size_t>(c)]
+                             .fade_step[static_cast<size_t>(which)]),
+             csp::fade_step(l.delay));
+    }
     // the shape word is compared against Q14 constants in wave_at, so it is a
     // scaled word: written raw, 0..3 is always below 1.0 and every compare says
     // "less", which is the saw and only the saw, whatever the preset asked for.
     put(writes, address(wave.shape), lfo_shape(l.shape) * csp::word_one);
     // The depth swings its destination by ±depth, in the destination's
     // unit; `whole` is what makes 1.0 of the destination's word: an octave
-    // of pitch or of cutoff in semitones, an octave of Q, the pulse width's
-    // rail in percentage points from the square. Only the chosen
+    // of pitch or of cutoff in semitones, the pulse width's rail in
+    // percentage points from the square, twice over, and for the gain
+    // twice the whole level in percent, the wiring taking half the way and
+    // half the dip. Only the chosen
     // destination carries the depth, and only what the wiring has this LFO
     // move has a word for it.
     constexpr std::array<float, Wiring::moved_count> whole = {
             semitones_an_octave, // moves_pitch
+            semitones_an_octave, // moves_pitch_2
             semitones_an_octave, // moves_cutoff
-            square_to_rail,      // moves_duty
-            1.0f,                // moves_resonance
+            2 * square_to_rail,  // moves_duty
+            200.0f,              // moves_gain
     };
     const auto &moves = wiring().paths.moves[static_cast<size_t>(which)];
     for (size_t moved = 0; moved < whole.size(); ++moved) {
@@ -839,10 +959,10 @@ void SoundEngine::lfo(int c, int which, Writes &writes) const {
     }
 }
 
-// The preset's sound in the channel's sinks and registers that depend on the
-// voice structure: each partial's detune, cutoff offset and gain on each
-// side (the preset's volume is in these), the oscillators' modes and pulse
-// widths, the resonance.
+// The preset's sound in the channel's sinks and registers: each partial's
+// detune, cutoff offset and gain on each side (the preset's volume is in
+// these), which depend on the voice structure, the oscillators' modes and
+// pulse widths, the resonance.
 void SoundEngine::sound(int c, Writes &writes) const {
     using ChannelSink            = Wiring::ChannelSink;
     const preset_t &preset       = committed_[static_cast<size_t>(c)];
@@ -868,8 +988,8 @@ void SoundEngine::sound(int c, Writes &writes) const {
     }
     // the oscillators: the mode word (waveform [2:0], cascade [3], filter
     // type [5:4]) and the pulse width from the square, 1.0 being the rail.
-    // Where an LFO moves the pulse width, the word is the program's base
-    // and the program adds the LFOs; where none does, it is the sink.
+    // Where an LFO moves the pulse width, the word is the base a voice's
+    // swing is around; where none does, it is the channel's sink.
     const Wiring::Paths &paths = wiring().paths;
     const bool cascade = preset.filter.slope > 12.0f; // two sections: 24
     for (int oscillator = 0; oscillator < PRESET_NUM_OSC; ++oscillator) {
@@ -886,12 +1006,9 @@ void SoundEngine::sound(int c, Writes &writes) const {
                                             : ChannelSink::duty_0),
             word((osc.pulse_width - square) / square_to_rail));
     }
-    // the resonance, in octaves of Q above Butterworth: the program's base
-    // or the sink, as the pulse width
+    // the resonance, in octaves of Q above Butterworth
     constexpr float butterworth = 0.70710678f;
-    put(writes,
-        paths.moved(Wiring::moves_resonance) ? address(wires.resonance_base)
-                                             : sinks + ChannelSink::resonance,
+    put(writes, sinks + ChannelSink::resonance,
         word(std::max(std::log2(preset.filter.resonance / butterworth), 0.0f)));
 }
 
@@ -952,7 +1069,8 @@ void SoundEngine::point(int v) {
     voicing(parameters.structure, parameters.unison_detune, plan);
     for (int slot = 0; slot < partials_per_voice; ++slot) {
         link_.point(v * partials_per_voice + slot,
-                    pointers_of(v, c, slot, plan[static_cast<size_t>(slot)]));
+                    pointers_of(wiring().paths, v, c, slot,
+                                plan[static_cast<size_t>(slot)]));
     }
     pointed_[static_cast<size_t>(v)] = pointing;
 }
@@ -1005,13 +1123,20 @@ void SoundEngine::note_on(int c, int note, float velocity) {
     // first pass of the attack is already on a fresh filter.
     link_.stroke(v);
     // The channel, the pitch and the velocity's amounts go in with the
-    // attack, in one swap, so the attack's first pass already has them.
+    // attack, in one swap, so the attack's first pass already has them; and
+    // the fades at nothing, the note taking its channel's LFOs from there.
+    // They are the CSP's: sent whatever was last written.
     const Wiring::Voice &wires = wiring().voices[static_cast<size_t>(v)];
     Writes writes;
     put(writes, address(wires.channel),
         graph().address(wiring().channels[static_cast<size_t>(c)].record));
     put(writes, address(wires.note), note_word(note));
     velocity_amounts(v, writes);
+    for (size_t l = 0; l < wires.fade.size(); ++l) {
+        if (wiring().paths.moves[l].any()) {
+            wide(writes, address(wires.fade[l]), 0, true);
+        }
+    }
     enter(v, Wiring::stage_attack, writes);
     link_.write(writes);
 }

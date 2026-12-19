@@ -11,12 +11,12 @@ unison_stereo = 100
 [[osc]]
 wave = "pulse"
 tune = -6
-pulse_width = 90.221
+pulse_width = 77.819
 
 [[osc]]
 wave = "pulse"
 tune = 6
-pulse_width = 65.832
+pulse_width = 53.43
 
 [filter]
 type = "lowpass"
@@ -46,12 +46,14 @@ shape = "pulse"
 rate = 7.2927
 destination = "pitch"
 depth = 6
+delay = 0
 
 [[lfo]]
 shape = "pulse"
 rate = 3.4046
 destination = "pulse_width"
-depth = 12.402
+depth = 24.804
+delay = 0
 
 [part]
 volume = -0.37629

@@ -120,6 +120,7 @@ std::string differences(const preset_t &a, const preset_t &b) {
         field(l + "rate", a.lfo[i].rate, b.lfo[i].rate);
         field(l + "destination", a.lfo[i].destination, b.lfo[i].destination);
         field(l + "depth", a.lfo[i].depth, b.lfo[i].depth);
+        field(l + "delay", a.lfo[i].delay, b.lfo[i].delay);
     }
     field("part.volume", a.part.volume, b.part.volume);
     field("part.pan", a.part.pan, b.part.pan);
@@ -208,6 +209,53 @@ void test_cutoff_grid() {
           "the fine is the 128ths of a semitone");
 }
 
+// An LFO's switch and its delay knob: five destinations at the panel's five
+// positions, the first four where the four-way had them, and a delay that is
+// none at the knob's bottom.
+void test_lfo() {
+    preset_t preset;
+    preset_init(&preset);
+    cc_map::Knobs knobs = cc_map::knobs_of(preset);
+    const struct {
+        int value;
+        lfo_dest_t destination;
+        const char *name;
+    } positions[] = {
+            {0, LFO_DEST_DUTY, "0 is the pulse width"},
+            {32, LFO_DEST_PITCH_2, "32 is oscillator 2's pitch"},
+            {64, LFO_DEST_PITCH, "64 is the pitch"},
+            {96, LFO_DEST_CUTOFF, "96 is the cutoff"},
+            {127, LFO_DEST_AMPLITUDE, "127 is the amplitude"},
+    };
+    for (const int cc : {114, 112}) {
+        const lfo_t &lfo = preset.lfo[cc == 114 ? 0 : 1];
+        for (const auto &position : positions) {
+            cc_map::apply(preset, knobs, static_cast<uint8_t>(cc),
+                          static_cast<uint8_t>(position.value));
+            check(lfo.destination == position.destination, position.name);
+        }
+    }
+    // the amplitude's depth is the dip: both knobs at the top are all of it
+    cc_map::apply(preset, knobs, 77, 127);
+    cc_map::apply(preset, knobs, 115, 127);
+    check(preset.lfo[0].depth == 100.0f,
+          "on the amplitude both depth knobs at the top are the whole level");
+    cc_map::apply(preset, knobs, 77, 64);
+    cc_map::apply(preset, knobs, 115, 0);
+    check(std::fabs(preset.lfo[0].depth - 50.0f) < 0.01f,
+          "and Coarse at its middle is half of it");
+
+    cc_map::apply(preset, knobs, 78, 0);
+    check(preset.lfo[0].delay == 0.0f, "CC 78 at 0 is no delay");
+    cc_map::apply(preset, knobs, 78, 127);
+    check(preset.lfo[0].delay == 10.0f && preset.lfo[1].delay == 0.0f,
+          "CC 78 at 127 is ten seconds, of LFO 1 alone");
+    cc_map::apply(preset, knobs, 89, 64);
+    check(std::fabs(preset.lfo[1].delay - 2.5396f) < 0.001f,
+          "CC 89 is LFO 2's: the square law, a quarter of the range at the "
+          "knob's middle");
+}
+
 void test_round_trip() {
     // The baseline is the init preset within the knobs' reach: preset_init()
     // holds a few values no knob lands on (a decay of 0.59 s where the knob's
@@ -268,6 +316,7 @@ void test_factory_preset(const char *path) {
 int main(int argc, char **argv) {
     test_dump_shape();
     test_cutoff_grid();
+    test_lfo();
     test_round_trip();
     for (int i = 1; i < argc; ++i) {
         test_factory_preset(argv[i]);

@@ -199,7 +199,6 @@ void test_set_up() {
                                              .depth[Wiring::moves_pitch])
                                  == 0
                       && played.word(wires.duty_base[0]) == 0
-                      && played.word(wires.resonance_base) == 0
                       && played.word(wires.bend) == 0,
               "the init preset moves nothing");
     }
@@ -596,7 +595,7 @@ void test_lfo() {
             lfo.shape       = shape.wave;
             lfo.rate        = 24000.0f / 65536.0f;
             lfo.depth       = 0.25f;
-            lfo.destination = LFO_DEST_RESONANCE;
+            lfo.destination = LFO_DEST_AMPLITUDE;
             engine.commit();
             const Wiring::Lfo &wave = played.engine.wiring().lfo(0, i);
             const std::string named =
@@ -625,14 +624,17 @@ void test_lfo() {
         const char *name;
     };
     const Reach reaches[] = {
-            {LFO_DEST_RESONANCE, Wiring::moves_resonance, 0.25f, 0.25,
-             "a quarter octave of Q"},
+            {LFO_DEST_AMPLITUDE, Wiring::moves_gain, 50.0f, 0.25,
+             "a dip of half the level is a quarter of the wave's swing of two"},
             {LFO_DEST_PITCH, Wiring::moves_pitch, 3.0f, 0.25,
              "three semitones of pitch are a quarter octave"},
+            {LFO_DEST_PITCH_2, Wiring::moves_pitch_2, -6.0f, -0.5,
+             "six semitones of oscillator 2's pitch are half an octave"},
             {LFO_DEST_CUTOFF, Wiring::moves_cutoff, -24.0f, -2.0,
              "24 semitones of cutoff are two octaves"},
-            {LFO_DEST_DUTY, Wiring::moves_duty, 12.5f, 0.25,
-             "12.5 points of pulse width are a quarter of the way to the rail"},
+            {LFO_DEST_DUTY, Wiring::moves_duty, 12.5f, 0.125,
+             "12.5 points of pulse width are a quarter of the way to the rail, "
+             "the wave running from 0 to 2"},
     };
     for (const Reach &reach : reaches) {
         lfo_t &lfo      = engine.channel[0].lfo[1];
@@ -655,17 +657,17 @@ void test_lfo() {
     lfo.shape               = WAVE_SINE;
     lfo.rate                = 5.0f;
     lfo.depth               = 0.0f;
-    lfo.destination         = LFO_DEST_RESONANCE;
+    lfo.destination         = LFO_DEST_PITCH_2;
     engine.commit();
     check(played.dword(sine.step) == csp::lfo_rate(5.0f),
           "an LFO with no depth still runs at its rate");
     for (int moved = 0; moved < Wiring::moved_count; ++moved) {
         check(played.word(sine.depth[moved]) == 0, "and moves nothing");
     }
-    lfo.depth = 1.0f;
+    lfo.depth = 12.0f;
     engine.commit();
     check(played.dword(sine.step) == csp::lfo_rate(5.0f)
-                  && played.word(sine.depth[Wiring::moves_resonance]) == 16384,
+                  && played.word(sine.depth[Wiring::moves_pitch_2]) == 16384,
           "given a depth, it moves what it is pointed at");
 
     lfo.rate  = 2.0f;
@@ -673,8 +675,58 @@ void test_lfo() {
     engine.commit();
     check(played.dword(sine.step) == csp::lfo_rate(2.0f),
           "a new rate is written");
+    lfo.delay = 3.0f;
+    engine.commit();
     check(link.loads == 1,
-          "no shape, destination, depth or rate of an LFO loads a program");
+          "no shape, destination, depth, rate or delay of an LFO loads a "
+          "program");
+}
+
+// An LFO's delay: the engine sets what a voice's fade rises by a pass, in the
+// channel, and writes the fade to nothing at a note on. The program does the
+// rest.
+void test_fade() {
+    Played played;
+    Recorder &link        = played.link;
+    SoundEngine &engine   = played.engine;
+    constexpr int64_t one = int64_t{1} << csp::wide_fraction_bits;
+
+    check(played.dword(played.wires().fade_step[0]) == one
+                  && played.dword(played.wires().fade_step[1]) == one,
+          "with no delay the step is all of the LFO at once");
+    engine.channel[0].lfo[0].delay = 2.0f;
+    engine.commit();
+    check(played.dword(played.wires().fade_step[0])
+                          == (one + csp::pass_rate) / (2 * csp::pass_rate)
+                  && played.dword(played.wires().fade_step[1]) == one,
+          "a delay's step is 1.0 over its passes, of that LFO alone");
+    check(played.dword(played.wires(3).fade_step[0]) == one,
+          "and of that channel alone");
+    engine.channel[0].lfo[0].delay = 10.0f;
+    engine.commit();
+    check(played.dword(played.wires().fade_step[0])
+                  == (one + 5 * csp::pass_rate) / (10 * csp::pass_rate),
+          "the longest delay's step is still a step");
+
+    engine.note_on(0, 60, 1.0f);
+    const int struck           = played.struck_last();
+    const Wiring::Voice &wires = played.voice_wires(struck);
+    for (const Graph::Wire fade : wires.fade) {
+        const Write *upper = link.written(played.at(fade));
+        const Write *lower = link.written(played.at(fade) + 1);
+        check(upper != nullptr && lower != nullptr && upper->raw == 0
+                      && lower->raw == 0 && upper->force && lower->force,
+              "a note on writes the fade to nothing, whatever was last "
+              "written");
+    }
+    check(link.written(played.at(wires.stage[Wiring::envelope_amp])) != nullptr,
+          "in the attack's swap");
+    const size_t swaps             = link.swaps.size();
+    engine.channel[0].lfo[0].delay = 1.0f;
+    engine.commit();
+    check(link.swaps.size() == swaps + 1
+                  && link.written(played.at(wires.fade[0])) == nullptr,
+          "a delay turned under a note is the step's write, not the fade's");
 }
 
 // A knob loads no program, and nor does a preset: what they reach is wired
@@ -741,7 +793,7 @@ void test_knobs() {
     preset_t preset;
     preset_init(&preset);
     preset.lfo[0].shape       = WAVE_SINE;
-    preset.lfo[0].destination = LFO_DEST_RESONANCE;
+    preset.lfo[0].destination = LFO_DEST_AMPLITUDE;
     preset.lfo[0].depth       = 1.0f;
     preset.lfo[1].shape       = WAVE_TRI;
     preset.lfo[1].destination = LFO_DEST_PITCH;
@@ -858,8 +910,8 @@ void test_sound() {
                   == (preset.osc[0].wave | (1 << 3)),
           "the mode word: waveform and cascade");
     check(played.word(played.wires().duty_base[0]) == 0
-                  && played.word(played.wires().resonance_base) == 0,
-          "a square and Butterworth are zero, before the LFOs");
+                  && state.at(sinks + ChannelSink::resonance) == 0,
+          "a square and Butterworth are zero");
 
     // half the spread: the far side is there, 11.9 dB under the near one
     preset.voice.unison_stereo = 50.0f;
@@ -886,19 +938,18 @@ void test_sound() {
     check(played.word(played.wires().duty_base[0]) == 8192
                   && played.word(played.wires().duty_base[1]) == -8192,
           "a pulse width is its distance from the square, the rail being 1.0");
-    check(std::abs(played.word(played.wires().resonance_base) - 2 * 16384) <= 1,
+    check(std::abs(state.at(sinks + ChannelSink::resonance) - 2 * 16384) <= 1,
           "a Q four times Butterworth's is two octaves");
     check(state.at(sinks + ChannelSink::mode_0)
                   == (WAVE_PULSE | (FILTER_HIGHPASS << 4)),
           "the mode word: one section, highpass");
     preset.filter.resonance = std::numeric_limits<float>::infinity();
     engine.commit();
-    check(played.word(played.wires().resonance_base) == (1 << 17) - 1,
+    check(state.at(sinks + ChannelSink::resonance) == (1 << 17) - 1,
           "a Q of infinity is the largest word");
     check(state.count(sinks + ChannelSink::duty_0) == 0
-                  && state.count(sinks + ChannelSink::duty_1) == 0
-                  && state.count(sinks + ChannelSink::resonance) == 0,
-          "the pulse width and resonance sinks are the program's to write");
+                  && state.count(sinks + ChannelSink::duty_1) == 0,
+          "the pulse widths are a voice's sinks, the program's to write");
 
     // two plain partials; the make-up lifts them by half an octave of gain
     // over the volume's eighth of full scale
@@ -948,14 +999,15 @@ void test_pointers() {
         check(pointer >= 0 && pointer < 1024, "pointers stay in the sink area");
     }
     const int channel_sinks = ChannelSink::base - csp::sink_base;
-    check(first[0]
-                  == VoiceSink::base - csp::sink_base + 3 * VoiceSink::block
-                             + VoiceSink::pitch,
-          "the voice's pitch");
+    const int voice_sinks =
+            VoiceSink::base - csp::sink_base + 3 * VoiceSink::block;
+    check(first[0] == voice_sinks + VoiceSink::pitch, "the voice's pitch");
+    check(second[0] == voice_sinks + VoiceSink::pitch_2,
+          "the second oscillator's own pitch, which an LFO moves alone");
     check(first[1] == channel_sinks + ChannelSink::detune + 2, "its detune");
-    check(first[7] == channel_sinks + ChannelSink::duty_0,
-          "the first oscillator's duty");
-    check(second[7] == channel_sinks + ChannelSink::duty_1, "the second's");
+    check(first[7] == voice_sinks + VoiceSink::duty_0,
+          "the first oscillator's duty, the voice's");
+    check(second[7] == voice_sinks + VoiceSink::duty_1, "the second's");
     check(second[9] == channel_sinks + ChannelSink::mode_1, "and its mode");
     check(first[8] == second[8], "the resonance is the channel's");
 
@@ -966,7 +1018,7 @@ void test_pointers() {
     check(link.pointings - pointings
                   == SoundEngine::voice_count * SoundEngine::partials_per_voice,
           "a new voice structure points every partial of the channel's voices");
-    check(link.pointers.at(3 * 8 + 6)[7] == channel_sinks + ChannelSink::duty_1,
+    check(link.pointers.at(3 * 8 + 6)[7] == voice_sinks + VoiceSink::duty_1,
           "four and four: the upper slots are the second oscillator's");
     pointings                             = link.pointings;
     engine.channel[0].voice.unison_detune = 0.1f;
@@ -983,9 +1035,9 @@ void test_pointers() {
                   == channel_sinks + 5 * ChannelSink::block
                              + ChannelSink::detune,
           "its partials read the channel's block");
-    check(link.pointers.at(voice * 8 + 1)[7]
-                  == channel_sinks + 5 * ChannelSink::block
-                             + ChannelSink::duty_1,
+    check(link.pointers.at(voice * 8 + 1)[0]
+                  == VoiceSink::base - csp::sink_base + voice * VoiceSink::block
+                             + VoiceSink::pitch_2,
           "by that channel's voice structure");
     check(played.word(played.voice_wires(voice).channel)
                   == played.graph().address(played.wires(5).record),
@@ -1087,6 +1139,7 @@ int main() {
     test_notes();
     test_controllers();
     test_lfo();
+    test_fade();
     test_knobs();
     test_reload();
     test_sound();

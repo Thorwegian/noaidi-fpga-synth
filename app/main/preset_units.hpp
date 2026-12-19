@@ -61,8 +61,8 @@ inline constexpr const char *lfo_shapes[]       = {"saw", "pulse", "triangle",
                                                    "sine"};
 inline constexpr const char *filter_types[]     = {"lowpass", "bandpass",
                                                    "highpass"};
-inline constexpr const char *lfo_destinations[] = {"pulse_width", "resonance",
-                                                   "pitch", "cutoff"};
+inline constexpr const char *lfo_destinations[] = {
+        "pulse_width", "osc2_pitch", "pitch", "cutoff", "amplitude"};
 
 // ── The ranges ──────────────────────────────────────────────────────
 // What the engine can practically do, not what a MIDI controller reaches.
@@ -86,18 +86,20 @@ inline constexpr Range mod_depth{-129.0f, 129.0f};
 // The mod envelope's pitch amount, inside a word's eight octaves.
 inline constexpr Range mod_pitch_depth{-48.0f, 48.0f};
 inline constexpr Range lfo_rate{0.0029f, 187.0f};
+inline constexpr Range lfo_delay{0.0f, 10.0f};
 inline constexpr Range volume{-77.5f, 18.0f, 0.0f, -infinity};
 inline constexpr Range bend_range{0.0f, 48.0f, 1.0f};
 
 // An LFO's depth, in its destination's unit.
 constexpr Range lfo_depth(lfo_dest_t destination) {
     switch (destination) {
-    case LFO_DEST_RESONANCE:
-        return {-5.5f, 5.5f}; // octaves of Q
     case LFO_DEST_PITCH:
+    case LFO_DEST_PITCH_2:
         return tune; // semitones
     case LFO_DEST_CUTOFF:
         return mod_depth; // semitones
+    case LFO_DEST_AMPLITUDE:
+        return percent; // of the level: how far it dips
     case LFO_DEST_DUTY:
         break;
     }
@@ -159,6 +161,7 @@ void visit(Preset &preset, Visitor &&visitor) {
         visitor.number("rate", lfo.rate, lfo_rate);
         visitor.name("destination", lfo.destination, lfo_destinations);
         visitor.number("depth", lfo.depth, lfo_depth(lfo.destination));
+        visitor.number("delay", lfo.delay, lfo_delay);
     }
 
     visitor.table("part");

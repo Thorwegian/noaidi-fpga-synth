@@ -11,12 +11,12 @@ unison_stereo = 0
 [[osc]]
 wave = "pulse"
 tune = 0
-pulse_width = 84.613
+pulse_width = 72.211
 
 [[osc]]
 wave = "saw"
 tune = 0
-pulse_width = 50
+pulse_width = 37.598
 
 [filter]
 type = "lowpass"
@@ -45,13 +45,15 @@ pitch = 0
 shape = "triangle"
 rate = 1.0872
 destination = "pulse_width"
-depth = 12.402
+depth = 24.804
+delay = 0
 
 [[lfo]]
 shape = "triangle"
 rate = 2.3289
 destination = "pulse_width"
 depth = 0
+delay = 0
 
 [part]
 volume = -0.37629

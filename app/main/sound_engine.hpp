@@ -38,14 +38,17 @@
 // from sources, operators and sinks:
 //
 //   an LFO      a phase and the wave of its shape at that phase
-//   a channel   two LFOs through movable wires, each onto what it moves of
-//               the pitch, the cutoff, the pulse width and the resonance,
-//               by a depth of its own; with the bend, the cutoff and the
-//               key tracking, the channel's pitch and cutoff for its
-//               voices; and the pulse width and resonance sinks an LFO
-//               moves
-//   a voice     two envelopes, amp and mod, and through a movable wire to
-//               its channel, its pitch, cutoff and gain sinks
+//   a channel   two LFOs through movable wires, and each one's swing of
+//               what it moves (the pitch, oscillator 2's pitch, the cutoff,
+//               the pulse width, the gain), by a depth of its own; with the
+//               bend, the cutoff and the key tracking, the channel's cutoff
+//               for its voices
+//   a voice     two envelopes, amp and mod, a fade for each of its
+//               channel's LFOs, rising from its note on, and through a
+//               movable wire to its channel, its sinks: the pitch,
+//               oscillator 2's pitch, the cutoff, the gain and each
+//               oscillator's pulse width, with the LFOs' swings in them,
+//               each weighed by the voice's fade
 //
 // Every channel is wired alike and every voice alike, whatever its preset,
 // so the graph finds them to be copies and loops over them. Each of a
@@ -55,9 +58,14 @@
 // are all computed at the phase, and one is chosen by compares, so the
 // shape knob writes a word and no path follows it. What a channel's LFO
 // moves is a path; a knob moves it, so the tree's program has every one,
-// each LFO moving all four destinations by its own depth. In a graph wired
-// for fewer paths, what no LFO moves is not the program's: a pulse width or
-// a resonance is then a sink word the engine writes.
+// each LFO moving all five destinations by its own depth. In a graph wired
+// for fewer paths, what no LFO moves is not the program's: a pulse width is
+// then the channel's sink word, which the engine writes.
+//
+// An LFO's delay is the program's to run: a voice's fade for an LFO rises by
+// its channel's step a pass, to 1.0 over the delay, and the voice takes the
+// LFO by the fade's square. The engine writes the fade to nothing at the
+// note on.
 //
 // The conversions from a unit to a word are the class's own. The words go
 // out through a Link: the engine link on the board, a recorder in a host
@@ -215,29 +223,33 @@ public:
         enum { envelope_amp, envelope_mod };
         enum { stage_attack, stage_decay, stage_release };
 
-        // What an LFO moves in a channel.
+        // What an LFO moves of a voice.
         enum {
-            moves_pitch,
+            moves_pitch,   // of both oscillators
+            moves_pitch_2, // of oscillator 2 alone
             moves_cutoff,
-            moves_duty,
-            moves_resonance,
+            moves_duty, // the pulse width of both oscillators
+            moves_gain,
             moved_count
         };
 
         // A voice's block of sinks: what the program computes for each note.
+        // Oscillator 2's partials read its pitch at pitch_2 where an LFO
+        // moves that oscillator alone, and a partial reads its oscillator's
+        // pulse width here where an LFO moves the pulse width.
         struct VoiceSink {
             static constexpr int base  = csp::sink_base;
             static constexpr int block = 8;
             static constexpr int pitch = 0, cutoff = 1, gain = 2;
+            static constexpr int pitch_2 = 3;
+            static constexpr int duty_0 = 4, duty_1 = 5;
         };
 
-        // A channel's block. The pulse widths and the resonance come first:
-        // they are the program's where an LFO moves them, and it reaches
-        // them at offsets 0–2 from a block whose address is a multiple of
-        // 16; where no LFO does they are the engine's. The rest are the
-        // engine's always, what only a parameter moves: a word for each of the eight oscillator and unison
+        // A channel's block, the engine's: what only a parameter moves. The
+        // pulse widths, which a partial reads here where no LFO moves them;
+        // the resonance; a word for each of the eight oscillator and unison
         // positions for the detune, the cutoff's offset and the gain on each
-        // side, and one for each oscillator's mode.
+        // side; and one for each oscillator's mode.
         struct ChannelSink {
             static constexpr int base =
                     VoiceSink::base + voice_count * VoiceSink::block;
@@ -266,7 +278,7 @@ public:
         struct Lfo {
             // The record a channel's LFO pointer holds: everything a knob
             // sets of it. The step is a dword, added to the phase every
-            // pass; the four depths are onto each of what an LFO moves; and
+            // pass; the depths are onto each of what an LFO moves; and
             // the shape says which of the four waves the phase is read as.
             Wire step;
             std::array<Wire, moved_count> depth;
@@ -288,18 +300,30 @@ public:
             // loads, and nothing writes it again
             std::array<Wire, channel_lfo_count> phase;
             Wire bend, cutoff_base, key_track, mod_cut_amount, mod_pit_amount;
-            std::array<Wire, PRESET_NUM_OSC> duty_base; // the pulse widths
-            Wire resonance_base;
+            // the pulse widths, where an LFO moves them: what a voice's
+            // swing is around
+            std::array<Wire, PRESET_NUM_OSC> duty_base;
             std::array<std::array<Segment, stage_count>, envelope_count>
                     segments;
-            Wire pitch, cutoff; // the program's, for the channel's voices
-            Record record;      // what a voice's channel pointer holds
+            // What a voice's fade for each LFO rises by a pass, a dword:
+            // 1.0 over the LFO's delay.
+            std::array<Wire, channel_lfo_count> fade_step;
+            // The program's, for the channel's voices: the cutoff, and each
+            // LFO's swing of each of what it moves, its wave by its depth.
+            Wire cutoff;
+            std::array<std::array<Wire, moved_count>, channel_lfo_count> swing;
+            Record record; // what a voice's channel pointer holds
         };
 
         struct Voice {
             Wire channel; // movable: the address of a channel
             Wire note;
             std::array<Wire, envelope_count> velocity; // an envelope's amount
+            // How much of each of its channel's LFOs the voice takes, a
+            // dword the program keeps: the engine writes it to nothing at a
+            // note on, it rises by the channel's step a pass, and the voice
+            // takes the LFO by its square, of no more than 1.0.
+            std::array<Wire, channel_lfo_count> fade;
             // The program's words, which the engine writes at a note: an
             // envelope's stage, the offset of its segment in the channel's
             // record, and its level, a dword.
@@ -453,9 +477,6 @@ private:
     uint32_t order_ = 0; // counts the notes on and off
 };
 
-static_assert(SoundEngine::Wiring::ChannelSink::base % 16 == 0
-                      && SoundEngine::Wiring::ChannelSink::block % 16 == 0,
-              "a channel's block of sinks is at a multiple of 16");
 static_assert(
         SoundEngine::Wiring::ChannelSink::base
                         + SoundEngine::channel_count

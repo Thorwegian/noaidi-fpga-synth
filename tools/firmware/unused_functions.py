@@ -59,8 +59,6 @@ REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
 # Functions kept although neither link has them, by qualified name, each with
 # what it is kept for.
 KEPT = {
-    "csp::DspGraph::minimum":
-        "the graph's node for MIN, an instruction the CSP has (docs/csp2_isa.md) and no patch wires yet",
     "csp::DspGraph::copy_sets":
         "the build's account of the circuits it folded into loops, which is how its tests see the fold",
 }

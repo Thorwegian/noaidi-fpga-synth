@@ -90,10 +90,11 @@ typedef struct {
 // ── [[lfo]] ─────────────────────────────────────────────────────────
 // What an LFO moves. Both LFOs take any of them.
 typedef enum {
-    LFO_DEST_DUTY = 0, // the pulse width of both oscillators
-    LFO_DEST_RESONANCE,
-    LFO_DEST_PITCH,
-    LFO_DEST_CUTOFF,
+    LFO_DEST_DUTY = 0,  // the pulse width of both oscillators
+    LFO_DEST_PITCH_2,   // the pitch of oscillator 2 alone
+    LFO_DEST_PITCH,     // the pitch of both oscillators
+    LFO_DEST_CUTOFF,    // the filter's cutoff
+    LFO_DEST_AMPLITUDE, // the note's level
 } lfo_dest_t;
 
 typedef struct {
@@ -101,7 +102,9 @@ typedef struct {
     float rate;       // Hz
     lfo_dest_t destination;
     float depth; // the destination's unit, peak: percentage points of pulse
-                 // width, octaves of Q, semitones of pitch or of cutoff
+                 // width, semitones of pitch or of cutoff, percent of the
+                 // level
+    float delay; // seconds from a note-on until the full depth on that note
 } lfo_t;
 
 // ── [part] ──────────────────────────────────────────────────────────

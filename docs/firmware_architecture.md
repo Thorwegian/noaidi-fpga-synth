@@ -100,12 +100,23 @@ CSP's memory or holds a voice number.
   loads no program: what a knob reaches is wired whatever the tree holds,
   and only a path no knob reaches follows the tree. An LFO's depth, shape
   and destination are knobs, so the tree's program has every path: each of
-  a channel's two LFOs is a record of its own, moving all four
+  a channel's two LFOs is a record of its own, moving all five
   destinations, and its four waves are all computed at its phase with the
   shape's word choosing among them. Every channel is wired alike and every
   voice alike, and the graph loops over them. A channel's LFO is its own in
   everything: its rate, its depths, its shape, and a phase that runs free
-  and is zero when the program loads, nothing writing it again.
+  and is zero when the program loads, nothing writing it again. The channel
+  computes each LFO's swing of each destination and leaves them apart in
+  its record; a voice adds them into its own sinks, each weighed by the
+  voice's fade for that LFO.
+- **The fade.** An LFO's delay is the program's to run. A voice's fade for
+  an LFO is a dword the program keeps: it rises by a step a pass, and the
+  voice takes the LFO by the square of the lesser of it and 1.0, so the
+  LFO comes in slowly at first, is all there when the delay has passed,
+  and stays. The step is the channel's, 1.0 over the delay's
+  passes, set with the LFO's other words. The engine writes a voice's fades
+  to nothing at its note-on, with the attack, and nothing after: a delay
+  turned under a held note changes the slope from where the fade is.
 - **Rewire and reload.** The first commit, and a commit of a tree with
   other paths than the wired ones, wires a graph for the tree's paths, has
   it build its program and loads it with every word the engine owns: a

@@ -1459,18 +1459,17 @@ void test_todays_synth() {
           "the graph finds its voices and its channels, and loops over them");
     for (const Graph::CopySet &set : graph.copy_sets()) {
         if (set.looped) {
-            // a voice's body: its two envelopes, its pitch, cutoff and
-            // gain; a channel's: its two LFOs' phases and waves, and what
-            // they move
-            check_equal(set.rows, set.copies == voice_count ? 24 : 59,
+            // a voice's body: its two envelopes, and its sinks with what it
+            // takes of its channel's LFOs in each; a channel's: its two
+            // LFOs' phases and waves, and each one's swing of what it moves
+            check_equal(set.rows, set.copies == voice_count ? 47 : 60,
                         "the instruction rows in the loop body of "
                                 + std::to_string(set.copies) + " copies");
         }
     }
     check_equal(
-            static_cast<int64_t>(graph.initial_values().size()),
-            channel_count + voice_count,
-            "words the graph has the firmware set at load: a pointer to its sinks for each element");
+            static_cast<int64_t>(graph.initial_values().size()), voice_count,
+            "words the graph has the firmware set at load: a pointer to its sinks for each voice");
     check(graph.writer(graph.initial_values().front().address)
                   == Graph::Writer::firmware,
           "such a word is the firmware's");
@@ -1479,32 +1478,24 @@ void test_todays_synth() {
     check_performed(performed, graphed, "every path");
     const csp::GraphEvaluator *evaluator = performed.evaluator.get();
     // the sinks are the layout's, and the comparison above was of all of
-    // them: three for each voice, three for each channel
+    // them: six for each voice
     const std::vector<int> sinks = evaluator->sink_addresses();
     auto has                     = [&](int address) {
         return std::find(sinks.begin(), sinks.end(), address) != sinks.end();
     };
     bool laid_out = true;
     for (int v = 0; v < voice_count; ++v) {
-        for (const int k : {Wiring::VoiceSink::pitch, Wiring::VoiceSink::cutoff,
-                            Wiring::VoiceSink::gain}) {
+        for (const int k :
+             {Wiring::VoiceSink::pitch, Wiring::VoiceSink::pitch_2,
+              Wiring::VoiceSink::cutoff, Wiring::VoiceSink::gain,
+              Wiring::VoiceSink::duty_0, Wiring::VoiceSink::duty_1}) {
             laid_out = laid_out
                        && has(Wiring::VoiceSink::base
                               + v * Wiring::VoiceSink::block + k);
         }
     }
-    for (int c = 0; c < channel_count; ++c) {
-        for (const int k :
-             {Wiring::ChannelSink::duty_0, Wiring::ChannelSink::duty_1,
-              Wiring::ChannelSink::resonance}) {
-            laid_out = laid_out
-                       && has(Wiring::ChannelSink::base
-                              + c * Wiring::ChannelSink::block + k);
-        }
-    }
-    check_equal(static_cast<int64_t>(sinks.size()),
-                3LL * (voice_count + channel_count),
-                "sinks: three for each voice and three for each channel");
+    check_equal(static_cast<int64_t>(sinks.size()), 6LL * voice_count,
+                "sinks: six for each voice");
     check(laid_out, "every sink is where the engine lays it out");
 
     // that the comparison is of live values: sinks move, and differ by voice
@@ -1523,24 +1514,25 @@ void test_todays_synth() {
 // so each is played on the model against the interpreter of its graph, as
 // the whole one is above.
 void test_fewer_paths() {
-    // a bit for each of what a channel's LFO moves (pitch, cutoff, pulse
-    // width, resonance), a set for each of its two
+    // a bit for each of what a channel's LFO moves (pitch, oscillator 2's
+    // pitch, cutoff, pulse width, gain), a set for each of its two
     struct Case {
         const char *name;
         unsigned moves_1, moves_2;
     };
     const Case cases[] = {
-            {"no LFO", 0b0000, 0b0000},
-            {"LFO 1 onto the pitch", 0b0001, 0b0000},
-            {"LFO 1 onto the cutoff", 0b0010, 0b0000},
-            {"LFO 1 onto the pulse width", 0b0100, 0b0000},
-            {"LFO 1 onto the resonance", 0b1000, 0b0000},
-            {"LFO 2 alone, onto the pitch", 0b0000, 0b0001},
-            {"both onto the pitch", 0b0001, 0b0001},
-            {"onto the resonance and the pulse width", 0b1000, 0b0100},
-            {"LFO 1 everywhere", 0b1111, 0b0000},
-            {"two each", 0b0011, 0b0011},
-            {"every path but the resonances'", 0b0111, 0b0111},
+            {"no LFO", 0b00000, 0b00000},
+            {"LFO 1 onto the pitch", 0b00001, 0b00000},
+            {"LFO 1 onto oscillator 2's pitch", 0b00010, 0b00000},
+            {"LFO 1 onto the cutoff", 0b00100, 0b00000},
+            {"LFO 1 onto the pulse width", 0b01000, 0b00000},
+            {"LFO 1 onto the gain", 0b10000, 0b00000},
+            {"LFO 2 alone, onto the pitch", 0b00000, 0b00001},
+            {"both onto the pitch", 0b00001, 0b00001},
+            {"onto the gain and the pulse width", 0b10000, 0b01000},
+            {"LFO 1 everywhere", 0b11111, 0b00000},
+            {"two each", 0b00101, 0b00101},
+            {"every path but the gains'", 0b01111, 0b01111},
     };
     for (const Case &wiring : cases) {
         Wiring::Paths paths;
@@ -1674,33 +1666,34 @@ void test_the_noaidis_formulas() {
     // the square's high level, 1.0, for every LFO
     played.word(synth.wiring().one, 1.0);
 
+    // each LFO's depth onto each of what it moves
+    using Depths = std::array<double, Wiring::moved_count>;
     struct Channel {
-        double bend, p1, c1, p2, c2, base, track, cut, pit;
-        double d1, d2, r1, r2, duty0, duty1, resonance;
+        double bend, base, track, cut, pit, duty0, duty1;
+        std::array<Depths, Wiring::channel_lfo_count> depth;
     };
     std::vector<Channel> channel(SoundEngine::channel_count);
     for (int c = 0; c < SoundEngine::channel_count; ++c) {
         Channel &a = channel[static_cast<size_t>(c)];
-        a          = {0.02 * (c - 8),     0.1 + 0.01 * c,  -0.2 + 0.03 * c,
-                      0.05 * (c % 4),     0.4 - 0.02 * c,  0.5 + 0.1 * (c % 5),
-                      0.25 * (c % 5),     0.3 + 0.05 * c,  0.04 * (c % 4) - 0.06,
-                      0.03 * (c % 5),     -0.02 * (c % 3), 0.1 * (c % 4),
-                      0.05 * (c % 6),     0.1 + 0.02 * c,  -0.3 + 0.03 * c,
-                      0.5 + 0.1 * (c % 7)};
+        a          = {0.02 * (c - 8),
+                      0.5 + 0.1 * (c % 5),
+                      0.25 * (c % 5),
+                      0.3 + 0.05 * c,
+                      0.04 * (c % 4) - 0.06,
+                      0.1 + 0.02 * c,
+                      -0.3 + 0.03 * c,
+                      {{{0.1 + 0.01 * c, 0.03 * (c % 5), -0.2 + 0.03 * c, 0.1 * (c % 4),
+                         0.05 * (c % 6)},
+                        {0.05 * (c % 4), -0.02 * (c % 3), 0.4 - 0.02 * c,
+                         0.05 * (c % 6) - 0.1, 0.04 * (c % 7)}}}};
         const Wiring::Channel &wired =
                 synth.wiring().channels[static_cast<size_t>(c)];
-        const Wiring::Lfo &first  = synth.wiring().lfo(c, 0);
-        const Wiring::Lfo &second = synth.wiring().lfo(c, 1);
-        played.word(first.depth[Wiring::moves_pitch], a.p1);
-        played.word(second.depth[Wiring::moves_pitch], a.p2);
-        played.word(first.depth[Wiring::moves_cutoff], a.c1);
-        played.word(second.depth[Wiring::moves_cutoff], a.c2);
-        // each LFO's wave bare: LFO 1 on the resonance and LFO 2 on the
-        // pulse width, so that a channel's sinks say what its two are
-        played.word(first.depth[Wiring::moves_duty], 0.0);
-        played.word(second.depth[Wiring::moves_duty], 1.0);
-        played.word(first.depth[Wiring::moves_resonance], 1.0);
-        played.word(second.depth[Wiring::moves_resonance], 0.0);
+        for (size_t l = 0; l < a.depth.size(); ++l) {
+            const Wiring::Lfo &lfo = synth.wiring().lfo(c, static_cast<int>(l));
+            for (size_t k = 0; k < a.depth[l].size(); ++k) {
+                played.word(lfo.depth[k], a.depth[l][k]);
+            }
+        }
         played.word(wired.bend, a.bend);
         played.word(wired.cutoff_base, a.base);
         played.word(wired.key_track, a.track);
@@ -1708,18 +1701,28 @@ void test_the_noaidis_formulas() {
         played.word(wired.mod_pit_amount, a.pit);
         played.word(wired.duty_base[0], a.duty0);
         played.word(wired.duty_base[1], a.duty1);
-        played.word(wired.resonance_base, a.resonance);
     }
 
+    // a voice's fades, which stand, their steps being zero: every third
+    // voice is past all of both LFOs, every fifth has none of the first, the
+    // rest are on their way
     struct Voice {
         double note, level_amp, level_mod, velocity;
+        std::array<double, Wiring::channel_lfo_count> fade;
         int channel;
     };
     std::vector<Voice> voice(SoundEngine::voice_count);
     for (int v = 0; v < SoundEngine::voice_count; ++v) {
         Voice &a = voice[static_cast<size_t>(v)];
-        a = {-1.0 + 0.1 * v, 0.1 + 0.02 * v, 0.9 - 0.02 * v, 0.3 + 0.02 * v,
-             (5 * v + 1) % SoundEngine::channel_count};
+        a        = {-1.0 + 0.1 * v,
+                    0.1 + 0.02 * v,
+                    0.9 - 0.02 * v,
+                    0.3 + 0.02 * v,
+                    {v % 3 == 0   ? 2.5
+                     : v % 5 == 0 ? 0.0
+                                  : 0.125 * (v % 8),
+              v % 3 == 0 ? 7.0 : 1.0 - 0.0625 * (v % 11)},
+                    (5 * v + 1) % SoundEngine::channel_count};
         const Wiring::Voice &wired =
                 synth.wiring().voices[static_cast<size_t>(v)];
         played.pointer(
@@ -1728,6 +1731,9 @@ void test_the_noaidis_formulas() {
         played.word(wired.note, a.note);
         played.word(wired.velocity[Wiring::envelope_amp], a.velocity);
         played.word(wired.velocity[Wiring::envelope_mod], 1.0);
+        for (size_t l = 0; l < a.fade.size(); ++l) {
+            played.dword(wired.fade[l], a.fade[l]);
+        }
         played.dword(wired.level[Wiring::envelope_amp], a.level_amp);
         played.dword(wired.level[Wiring::envelope_mod], a.level_mod);
         // in the decay, whose rate is 0: the levels stand
@@ -1792,58 +1798,146 @@ void test_the_noaidis_formulas() {
           "the steps carried the phases off zero: " + std::to_string(stepped)
                   + " of " + std::to_string(Wiring::lfo_count));
 
-    double worst_channel = 0;
-    for (int c = 0; c < SoundEngine::channel_count; ++c) {
-        const Channel &a     = channel[static_cast<size_t>(c)];
-        const double lfo1    = lfo_out[static_cast<size_t>(2 * c)];
-        const double lfo2    = lfo_out[static_cast<size_t>(2 * c + 1)];
-        const double want[3] = {a.duty0 + lfo2, a.duty1 + lfo2,
-                                a.resonance + lfo1};
-        const int fields[3]  = {Wiring::ChannelSink::duty_0,
-                                Wiring::ChannelSink::duty_1,
-                                Wiring::ChannelSink::resonance};
-        const int sinks =
-                Wiring::ChannelSink::base + Wiring::ChannelSink::block * c;
-        for (int k = 0; k < 3; ++k) {
-            worst_channel = std::max(
-                    worst_channel,
-                    std::fabs(played.sink(sinks + fields[k]) - want[k]));
-        }
-    }
-    check(worst_channel <= 6.0 / csp::word_one,
-          "the channels' pulse width and resonance sinks match their formulas: largest difference "
-                  + std::to_string(worst_channel));
-
+    // What a voice takes of its channel's LFOs onto one of what they move:
+    // each LFO's swing, its wave by its depth, by the square of the voice's
+    // fade for it, a fade past 1.0 counting as 1.0. The gain only dips, the wave being taken from −2
+    // to 0, and the pulse width only leaves the channel's, the wave being
+    // taken from 0 to 2.
     double worst_voice = 0;
+    double least_fade  = 1.0;
+    double most_fade   = 0.0;
     for (int v = 0; v < SoundEngine::voice_count; ++v) {
-        const Voice &a    = voice[static_cast<size_t>(v)];
-        const Channel &c  = channel[static_cast<size_t>(a.channel)];
-        const double lfo1 = lfo_out[static_cast<size_t>(2 * a.channel)];
-        const double lfo2 = lfo_out[static_cast<size_t>(2 * a.channel + 1)];
-        const double channel_pitch = c.bend + lfo1 * c.p1 + lfo2 * c.p2;
+        const Voice &a   = voice[static_cast<size_t>(v)];
+        const Channel &c = channel[static_cast<size_t>(a.channel)];
+        auto swung       = [&](int what) {
+            double sum = 0;
+            for (size_t l = 0; l < a.fade.size(); ++l) {
+                const double wave =
+                        lfo_out[2 * static_cast<size_t>(a.channel) + l];
+                sum += std::pow(std::min(a.fade[l], 1.0), 2)
+                       * (what == Wiring::moves_gain   ? wave - 1.0
+                                : what == Wiring::moves_duty ? wave + 1.0
+                                                             : wave)
+                       * c.depth[l][static_cast<size_t>(what)];
+            }
+            return sum;
+        };
+        least_fade = std::min({least_fade, a.fade[0], a.fade[1]});
+        most_fade  = std::max({most_fade, a.fade[0], a.fade[1]});
         // the cutoff tracks the bend and the note, not the pitch LFOs: an
         // LFO on the pitch does not sweep the filter too
-        const double channel_cutoff =
-                c.base + lfo1 * c.c1 + lfo2 * c.c2 + c.track * c.bend;
-        const double want[3] = {a.note + channel_pitch + a.level_mod * c.pit,
+        const double pitch = a.note + c.bend + swung(Wiring::moves_pitch)
+                             + a.level_mod * c.pit;
+        const double level   = a.level_amp * a.velocity;
+        const double want[6] = {pitch,
+                                pitch + swung(Wiring::moves_pitch_2),
                                 4 * a.level_mod * c.cut + a.note * c.track
-                                        + channel_cutoff,
-                                a.level_amp * a.velocity};
-        const int fields[3]  = {Wiring::VoiceSink::pitch,
-                                Wiring::VoiceSink::cutoff,
-                                Wiring::VoiceSink::gain};
+                                        + swung(Wiring::moves_cutoff) + c.base
+                                        + c.track * c.bend,
+                                level + level * swung(Wiring::moves_gain),
+                                c.duty0 + swung(Wiring::moves_duty),
+                                c.duty1 + swung(Wiring::moves_duty)};
+        const int fields[6]  = {
+                Wiring::VoiceSink::pitch,  Wiring::VoiceSink::pitch_2,
+                Wiring::VoiceSink::cutoff, Wiring::VoiceSink::gain,
+                Wiring::VoiceSink::duty_0, Wiring::VoiceSink::duty_1};
         const int sinks =
                 Wiring::VoiceSink::base + Wiring::VoiceSink::block * v;
-        for (int k = 0; k < 3; ++k) {
+        for (int k = 0; k < 6; ++k) {
             worst_voice = std::max(
                     worst_voice,
                     std::fabs(played.sink(sinks + fields[k]) - want[k]));
         }
     }
+    check(least_fade == 0.0, "a voice with none of an LFO is among them");
+    check(most_fade > 1.0, "and a voice whose fade is past 1.0");
     // the cutoff's mod-envelope term is multiplied by 4
     check(worst_voice <= 16.0 / csp::word_one,
-          "the voices' pitch, cutoff and gain sinks match their formulas: largest difference "
+          "the voices' sinks match their formulas, the LFOs in them by each "
+          "voice's fades: largest difference "
                   + std::to_string(worst_voice));
+}
+
+// A voice's fade from a note on, pass for pass: it rises by its channel's
+// step, the voice takes the LFO by the fade's square and no more than all
+// of it, and the fade stands at the top of its range however long the note
+// lasts.
+void test_the_noaidis_fade() {
+    Played played;
+    if (!played.wire_and_build("the Noaidi, for a fade")) {
+        return;
+    }
+    const SoundEngine &synth       = *played.synth;
+    const Wiring::Channel &channel = synth.wiring().channels[0];
+    // LFO 1 stands at the top of its square, half an octave onto the pitch;
+    // a fade is all there in 100 passes
+    constexpr double depth = 0.5, step = 0.01;
+    const Wiring::Lfo &lfo = synth.wiring().lfo(0, 0);
+    played.word(synth.wiring().one, 1.0);
+    played.dword(lfo.step, 0);
+    played.word(lfo.shape, Wiring::shape_square);
+    played.word(lfo.depth[Wiring::moves_pitch], depth);
+    played.pointer(channel.lfo[0], lfo.record);
+    played.pointer(channel.lfo[1], synth.wiring().lfo(0, 1).record);
+    played.dword(channel.fade_step[0], step);
+    for (const Wiring::Voice &voice : synth.wiring().voices) {
+        played.pointer(voice.channel, channel.record);
+        for (int e = 0; e < Wiring::envelope_count; ++e) {
+            played.stage(voice.stage[static_cast<size_t>(e)],
+                         channel.segments[static_cast<size_t>(e)]
+                                         [Wiring::stage_release]
+                                                 .record);
+        }
+    }
+    played.send();
+    csp::Processor &processor = *played.processor;
+    start(processor, played.built->image);
+    auto pitch_of = [&](int v) {
+        return played.sink(Wiring::VoiceSink::base
+                           + Wiring::VoiceSink::block * v
+                           + Wiring::VoiceSink::pitch);
+    };
+
+    // from the load, where every fade is nothing
+    double worst = 0;
+    for (int n = 1; n <= 150; ++n) {
+        pass(processor, "the fade rising");
+        worst = std::max(
+                worst,
+                std::fabs(pitch_of(0)
+                          - depth * std::pow(std::min(n * step, 1.0), 2)));
+    }
+    check(worst <= 2.0 / csp::word_one,
+          "the pitch takes the LFO by the square of a fade that rises a step "
+          "a pass and stops at all of it: largest difference "
+                  + std::to_string(worst));
+    // a dword holds 8.0: the fade is there after 800 passes, and stays
+    for (int n = 0; n < 1000; ++n) {
+        pass(processor, "the fade standing");
+    }
+    check_equal(processor.read_wide(
+                        played.address(synth.wiring().voices[0].fade[0])),
+                (int64_t{1} << (csp::dword_bits - 1)) - 1,
+                "a fade left to itself stands at the top of a dword's range");
+    check(std::fabs(pitch_of(0) - depth) <= 1.0 / csp::word_one,
+          "and the voice still takes all of the LFO, and no more");
+
+    // a note on: the firmware writes the voice's fade to nothing
+    played.dword(synth.wiring().voices[0].fade[0], 0);
+    played.send();
+    for (int n = 0; n < 10; ++n) {
+        pass(processor, "the note on lands");
+    }
+    check(pitch_of(0) > 0 && pitch_of(0) < depth * 144 * step * step,
+          "a note on takes the LFO from nothing again: "
+                  + std::to_string(pitch_of(0)));
+    check(std::fabs(pitch_of(1) - depth) <= 1.0 / csp::word_one,
+          "and the voice beside it keeps all of it");
+    for (int n = 0; n < 150; ++n) {
+        pass(processor, "the second fade");
+    }
+    check(std::fabs(pitch_of(0) - depth) <= 1.0 / csp::word_one,
+          "and is all there again after the delay");
 }
 
 // An envelope from a note on to its release, pass for pass by its formula:
@@ -1995,8 +2089,10 @@ void test_the_shapes() {
     constexpr int passes_a_cycle = 3289; // 7.2927 Hz at 24 kHz
 
     const Wiring::Channel &channel = synth.wiring().channels[0];
-    const int pitch_at             = synth.graph().address(channel.pitch);
-    const int phase_at             = synth.graph().address(channel.phase[0]);
+    // LFO 1's swing of the pitch: its wave by its depth
+    const int pitch_at =
+            synth.graph().address(channel.swing[0][Wiring::moves_pitch]);
+    const int phase_at = synth.graph().address(channel.phase[0]);
 
     // the trace of each shape, with the phase it was taken at, both in words:
     // the phase runs +-8 to the cycle, 14 bits below them
@@ -2211,6 +2307,7 @@ int main() {
     test_todays_synth();
     test_fewer_paths();
     test_the_noaidis_formulas();
+    test_the_noaidis_fade();
     test_the_noaidis_envelope();
     std::printf("dsp graph: %s (%d checks, %d failures)\n",
                 failures ? "FAIL" : "ALL PASS", checks, failures);

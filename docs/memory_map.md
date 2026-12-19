@@ -32,9 +32,9 @@ a MIDI-to-CV converter). Consequences:
   [csp2_architecture.md](csp2_architecture.md).
 - A partial is **pointers only**: ten pointers into the **sink area**, which
   the CSP publishes. A voice's partials point at the voice's sinks (pitch,
-  cutoff, gain) and at their channel's (detune, offset, the gain on each
-  side, pulse width, resonance, mode). Which sink a partial reads is wiring,
-  set when the voice layout changes.
+  oscillator 2's pitch, cutoff, gain, each oscillator's pulse width) and at
+  their channel's (detune, offset, the gain on each side, resonance, mode).
+  Which sink a partial reads is wiring, set when the voice layout changes.
 - Note-on/off is a handful of writes to a voice's registers (its note, the
   amounts its velocity sets, its envelopes' stages: attack at note-on,
   release at note-off); the CSP steps the envelopes and ends an attack at
@@ -190,7 +190,7 @@ in its 512 × 36 configuration:
 | `0x040–0x05F` | inputs (read only; a write is dropped) |
 | `0x060–0x7FF` | the graph's: a source the firmware sets, an operator's output, a record |
 | `0x800–0x8FF` | voice sinks (the CSP's): 32 × 8 |
-| `0x900–0xBFF` | channel sinks (the firmware's, with the exceptions below): 16 × 48 |
+| `0x900–0xBFF` | channel sinks (the firmware's): 16 × 48 |
 | `0xC00–0xFFF` | the graph's, DMEM's high file: a loop's records |
 
 DMEM is two files of registers, the low one below the sink area and the high
@@ -202,9 +202,9 @@ room for them. The sink area's layout is `app/main/sound_engine.hpp`'s. Sink wor
 firmware writes land on the sink area's shadow page, like the CSP's own, and
 are taken over at the page flip; a partial never reads a page being written
 (`csp2_architecture.md` rule 2). The CSP's own sink words are written every
-pass by the program, and the firmware must not write them. A channel's duty
-and resonance sinks are the program's (they move with the LFOs); the rest of
-its block is the firmware's.
+pass by the program, and the firmware must not write them: a voice's block
+is the program's, with what an LFO moves in it (the pitches, the cutoff, the
+gain, the pulse widths), and a channel's block is the firmware's.
 
 The FIFO holds 511 dwords (its 512th row is the one the parked reader sits
 on), so a batch larger than that needs a swap and a wait between chunks. The write window applies 48 a pass, a pass being 20.8 µs:
@@ -263,11 +263,11 @@ The ten words, as the partial pipeline reads them (all Q4.14):
 
 | Sink | Word | Effective value |
 |---|---|---|
-| pitch | voice + channel | octaves from middle C, plus the pipeline's reference (`0x1400`, UQ4.10): note, bend and pitch LFOs, tune and unison detune |
+| pitch | voice + channel | octaves from middle C, plus the pipeline's reference (`0x1400`, UQ4.10): note, bend and pitch LFOs, tune and unison detune. Oscillator 2's partials read a voice word of their own, which an LFO onto that oscillator's pitch moves alone |
 | cutoff | voice + channel | likewise, clamped to the flat `FC_MAX` |
 | resonance | one | octaves of Q above Butterworth, never below zero |
-| duty | one | pulse width, 1.0 being the rail (`2^23`) |
-| gain | voice × (left, right) | all linear (#176): the voice's word is the gain itself (the envelope's level × the velocity's amount), clamped at unity, silent at zero and below; the channel's left and right are linear; the product signed, clamped to ±8.0. Loudness laws (velocity, sustain) are the firmware's, computed once |
+| duty | one, the voice's for the partial's oscillator | pulse width, 1.0 being the rail (`2^23`) |
+| gain | voice × (left, right) | all linear (#176): the voice's word is the gain itself (the envelope's level × the velocity's amount, less an amplitude LFO's dip), clamped at unity, silent at zero and below; the channel's left and right are linear; the product signed, clamped to ±8.0. Loudness laws (velocity, sustain) are the firmware's, computed once |
 | mode | one | `[2:0]` waveform (0 saw, 1 pulse, 2 triangle, 3 sine, 4 noise; 5 to 7 unassigned, read as the sine), `[3]` cascade (24 dB/oct), `[5:4]` filter type (0 LP, 1 BP, 2 HP) |
 
 The partial pipeline takes two cycles a partial (512 of the sample's 768

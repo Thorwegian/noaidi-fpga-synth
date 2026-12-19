@@ -213,17 +213,26 @@ float lfo_rate_of(int value) {
     return 0.03f * std::pow(1000.0f, static_cast<float>(value) / 127.0f);
 }
 
+// LFO delay: a square law over the field's range, so that the knob's bottom
+// is no delay at all and its lower half holds the short ones.
+float lfo_delay_of(int value) {
+    const float turn = static_cast<float>(value) / 127.0f;
+    return preset_units::lfo_delay.high * turn * turn;
+}
+
 // ---- the LFO depth knobs ----------------------------------------------------------------------
 //
 // Coarse and Fine make one depth: Coarse counts whole units of span, several
 // knob steps a unit, and Fine the 128ths of a unit between them. The unit is
-// the destination's: on pitch a semitone, four Coarse steps each (vibrato
-// lives on Fine, intervals and effects on Coarse); on the cutoff and the
-// resonance an octave (of cutoff, of Q), sixteen Coarse steps each, so a span
-// reaches eight octaves, as far as the cutoff knob itself (#256); on the
-// pulse width 25/128 of a percentage point, a Coarse step each. The span is
-// from the low end to the high one and the preset's depth is the peak, half
-// of it.
+// the destination's: on either pitch a semitone, four Coarse steps each
+// (vibrato lives on Fine, intervals and effects on Coarse); on the cutoff an
+// octave, sixteen Coarse steps each, so a span reaches eight octaves, as far
+// as the cutoff knob itself (#256). The span is from the low end to the
+// high one and the preset's depth is the peak, half of it. On the pulse
+// width and the amplitude, which an LFO moves to one side only, the depth is
+// the span itself: 25/128 of a percentage point of pulse width a Coarse
+// step, and on the amplitude the two knobs together from no dip to the whole
+// level.
 struct DepthLaw {
     int coarse_shift; // log2 of the Coarse steps a unit
     float fine_step;  // what a Fine step adds to the depth, in its unit
@@ -233,15 +242,16 @@ constexpr int fine_steps_a_unit = 128;
 DepthLaw depth_law(lfo_dest_t destination) {
     switch (destination) {
     case LFO_DEST_PITCH:
+    case LFO_DEST_PITCH_2:
         return {2, 1.0f / 256.0f}; // semitones
     case LFO_DEST_CUTOFF:
         return {4, 12.0f / 256.0f}; // semitones, an octave a unit
-    case LFO_DEST_RESONANCE:
-        return {4, 1.0f / 256.0f}; // octaves of Q
+    case LFO_DEST_AMPLITUDE:
+        return {0, 100.0f / 16383.0f}; // percent of the level
     case LFO_DEST_DUTY:
         break;
     }
-    return {0, 25.0f / 32768.0f}; // percentage points of pulse width
+    return {0, 25.0f / 16384.0f}; // percentage points of pulse width
 }
 
 float lfo_depth_of(lfo_dest_t destination, const DepthKnobs &knobs) {
@@ -281,13 +291,13 @@ void set_lfo_depth(preset_t &preset, Knobs &knobs, int i, uint8_t value,
     lfo.depth                          = lfo_depth_of(lfo.destination, depth);
 }
 
-// Four destinations, four equal bands of the knob: pulse width, resonance,
-// pitch, cutoff. A change works the depth out again from the knobs, when
-// they are known.
+// Five destinations, five equal bands of the knob: pulse width, oscillator
+// 2's pitch, pitch, cutoff, amplitude. A change works the depth out again
+// from the knobs, when they are known.
 void set_lfo_destination(preset_t &preset, const Knobs &knobs, int i,
                          uint8_t value) {
     lfo_t &lfo      = preset.lfo[i];
-    lfo.destination = static_cast<lfo_dest_t>((value * 4) >> 7);
+    lfo.destination = static_cast<lfo_dest_t>(five_way_index(value));
     if (knobs.lfo_depth[i].known) {
         lfo.depth = lfo_depth_of(lfo.destination, knobs.lfo_depth[i]);
     }
@@ -430,6 +440,10 @@ bool apply(preset_t &preset, Knobs &knobs, uint8_t cc, uint8_t value) {
     case 112:
         set_lfo_destination(preset, knobs, cc == 114 ? 0 : 1, value);
         return true;
+    case 78:
+    case 89:
+        preset.lfo[cc == 78 ? 0 : 1].delay = lfo_delay_of(value);
+        return true;
 
     default:
         return false;
@@ -460,10 +474,11 @@ void dump_lfo(const preset_t &preset, const Knobs &knobs, int i, Emit emit,
                                      ? knobs.lfo_depth[i]
                                      : lfo_knobs_of(lfo.destination, lfo.depth);
     emit(i == 0 ? 113 : 111, four_way(lfo.shape), user);
-    emit(i == 0 ? 114 : 112, four_way(lfo.destination), user);
+    emit(i == 0 ? 114 : 112, five_way(lfo.destination), user);
     emit(i == 0 ? 76 : 109, nearest(lfo_rate_of, lfo.rate), user);
     emit(i == 0 ? 77 : 110, depth.coarse, user);
     emit(i == 0 ? 115 : 116, depth.fine, user);
+    emit(i == 0 ? 78 : 89, nearest(lfo_delay_of, lfo.delay), user);
 }
 
 } // namespace

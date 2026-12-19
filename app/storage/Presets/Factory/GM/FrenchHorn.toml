@@ -46,12 +46,14 @@ shape = "triangle"
 rate = 5.5
 destination = "pitch"
 depth = 0.12
+delay = 0
 
 [[lfo]]
 shape = "triangle"
 rate = 1
 destination = "pitch"
 depth = 0
+delay = 0
 
 [part]
 volume = 13.9
