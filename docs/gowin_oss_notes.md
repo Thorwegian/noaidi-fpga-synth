@@ -350,8 +350,12 @@ and the DSP. Issue #230 carries the patch work (fork
   program in `tools/csp/programs/checks/` is the acceptance, and the control program
   itself goes the same way, as the program the firmware runs: `csp script
   --noaidi -f <seed>` for the lines (the set-up is
-  `tools/csp/performance.hpp`'s, and the program counts its passes in a word
-  of the graph's own choosing, which match knows), `chip_check.py` on the
+  `tools/csp/performance.hpp`'s, the program counts its passes in a word
+  of the graph's own choosing, which match knows, and the load writes
+  zero into every channel's gains, so the partials are silent from
+  `csp go` on whatever the program makes of the fill; a note that sounds
+  when `csp hold` lands sounds on until then, and the gains are the
+  firmware's again with its boot's image), `chip_check.py` on the
   lab box, `csp match --noaidi -c <dump> -f <seed>`; a check of the control
   program found the vector loop's copies read one pass stale at one
   register of 2016. It starts

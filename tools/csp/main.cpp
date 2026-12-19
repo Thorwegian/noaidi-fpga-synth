@@ -33,7 +33,9 @@
 // its graph. Its script and its match load a set-up with it (performance.hpp:
 // a value for every source, every pointer and stage one the program can
 // follow), and for them the program counts its passes as well, in a word of
-// the graph's own choosing, which match knows. `--selftest` in the same place
+// the graph's own choosing, which match knows, and the load writes zero
+// into every channel's gains, so the chip is silent while it is checked.
+// `--selftest` in the same place
 // is the boot self-test the firmware builds (app/main/csp/selftest.cpp).
 //
 // Diagnostics go to stderr as file:line: error|warning: message; the exit
@@ -277,12 +279,15 @@ csp::Program program_of(const csp::ProgramBuilder::Built &built) {
 }
 
 // The synth the firmware wires and the program its graph builds, as `csp`
-// takes a program: the image, the register writes of its load and where it
-// counts its passes. A program that counts its passes, for the chip check,
-// has the one thing added to the firmware's graph: a sum onto its own delayed
-// output of a word the load sets to one raw step, wrapping, so that it counts
-// from whatever the fill left in its word. The graph keeps what a sink
-// reads, so a spare word of the first voice's block of sinks reads the count.
+// takes a program: the image, the writes of its load and where it counts its
+// passes. A program for the chip check has the one thing added to the
+// firmware's graph: a sum onto its own delayed output of a word the load sets
+// to one raw step, wrapping, so that it counts from whatever the fill left in
+// its word. The graph keeps what a sink reads, so a spare word of the first
+// voice's block of sinks reads the count. Its load also writes zero into
+// each channel's gains, the firmware's own sink words: the partials are then
+// silent whatever the program makes of the fill, and no register changes by
+// it, since no row reads a sink.
 struct Noaidi {
     csp::Program program;
     std::vector<RawWrite> writes;
@@ -292,7 +297,7 @@ struct Noaidi {
 constexpr int run_count_sink = SoundEngine::Wiring::VoiceSink::base
                                + SoundEngine::Wiring::VoiceSink::block - 1;
 
-bool build_noaidi(Noaidi &noaidi, bool counts_passes) {
+bool build_noaidi(Noaidi &noaidi, bool chip_check) {
     using Graph = csp::DspGraph;
     performance::Unplayed link;
     const auto synth = std::make_unique<SoundEngine>(link);
@@ -300,7 +305,7 @@ bool build_noaidi(Noaidi &noaidi, bool counts_passes) {
     const auto built = std::make_unique<csp::ProgramBuilder::Built>();
     Graph &graph     = synth->graph();
     Graph::Wire step, count;
-    if (counts_passes) {
+    if (chip_check) {
         step                      = graph.source();
         const Graph::Wire counted = graph.delay();
         count = graph.sum(counted, step, {}, Graph::Overflow::wrap);
@@ -322,9 +327,19 @@ bool build_noaidi(Noaidi &noaidi, bool counts_passes) {
     for (const Graph::InitialValue &initial : graph.initial_values()) {
         noaidi.writes.push_back({initial.address, initial.value});
     }
-    if (counts_passes) {
+    if (chip_check) {
         noaidi.writes.push_back({graph.address(step), 1});
-        noaidi.run_count = graph.address(count);
+        noaidi.run_count  = graph.address(count);
+        using ChannelSink = SoundEngine::Wiring::ChannelSink;
+        for (int channel = 0; channel < SoundEngine::channel_count; ++channel) {
+            const int sinks = ChannelSink::base + ChannelSink::block * channel;
+            for (int slot = 0; slot < SoundEngine::partials_per_voice; ++slot) {
+                noaidi.writes.push_back(
+                        {sinks + ChannelSink::gain_left + slot, 0});
+                noaidi.writes.push_back(
+                        {sinks + ChannelSink::gain_right + slot, 0});
+            }
+        }
     }
     return true;
 }
