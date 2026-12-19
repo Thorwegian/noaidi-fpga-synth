@@ -70,14 +70,14 @@ module top (
     //----------------------------------------------------------------
     logic       csp_held_sclk, test_tone_sclk, data_stream_sclk;
     logic [synth_pkg::STREAM_SOURCE_W-1:0] stream_source_sclk;
-    logic [csp_pkg::REGISTER_W-1:0] probe_address_sclk;
+    logic [csp_pkg::ADDRESS_W-1:0]  probe_address_sclk;
     logic [csp_pkg::ADDRESS_W-1:0]  trap_address_sclk, trap_address_meta, trap_address_sync;   // the write trap (#238)
     logic [synth_pkg::SPI_DWORD_W-1:0] trap_capture;
     logic       csp_held_meta, csp_held_sync;
     logic       test_tone_meta, test_tone_sync;
     logic       data_stream_meta, data_stream_sync;
     logic [synth_pkg::STREAM_SOURCE_W-1:0] stream_source_meta, stream_source_sync;
-    logic [csp_pkg::REGISTER_W-1:0] probe_address_meta, probe_address_sync;
+    logic [csp_pkg::ADDRESS_W-1:0]  probe_address_meta, probe_address_sync;
     always_ff @(posedge sysclk or negedge rst_n)
         if (!rst_n) begin
             {csp_held_meta, csp_held_sync}           <= 2'b11;     // held until released
@@ -163,8 +163,8 @@ module top (
     logic [csp_pkg::CYCLE_W-1:0] cycle;
     logic [31:0]                 pass_counter;
     logic [csp_pkg::DWORD_W-1:0]  probe_pair;
-    logic [csp_pkg::REGISTER_W-1:0] probe_register;   // the register the pair was read at
-    // the stream's dump source walks the register file: the probe takes every register in turn,
+    logic [csp_pkg::ADDRESS_W-1:0] probe_register;    // the register the pair was read at
+    // the stream's dump source walks DMEM's two files: the probe takes every register in turn,
     // moving on only when the stream's word two samples on will carry it (not a header's)
     wire probe_sweep = data_stream_sync && stream_source_sync == synth_pkg::STREAM_SOURCE_DUMP;
     logic stream_carries_in_two;

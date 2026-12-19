@@ -21,10 +21,10 @@
 //                 left channel on even positions and the right on odd ones
 //                 (the S/PDIF output as the debug port: what the program
 //                 published and what the partials made of it, a sample at a
-//                 time), or the register file — the probe walking it a
-//                 register a pass, each word the register's index in the top
-//                 11 bits and its word in the low 18: the whole file in 2048
-//                 samples, 43 ms, held or running
+//                 time), or DMEM — the probe walking its two files a
+//                 register a pass, each word the register's address in the
+//                 top 12 bits and its word in the low 18: the whole of it in
+//                 a little over 3072 passes, held or running
 //   word 63       the CRC-32 of words 0..62 (IEEE 802.3's polynomial, MSB
 //                 first, initial all ones, no final inversion)
 //
@@ -46,7 +46,7 @@ module spdif_stream (
     input  wire [synth_pkg::STREAM_SOURCE_W-1:0] source,   // synth_pkg::STREAM_SOURCE_*
     input  wire [31:0] sample_counter,  // the passes since reset
     input  wire [35:0] probe_pair,      // the probe's pair as of the last pass: {even, odd}
-    input  wire [10:0] probe_register,  // the register the pair was read at, csp_pkg::REGISTER_W bits (the dump walks the file)
+    input  wire [11:0] probe_register,  // the register the pair was read at, csp_pkg::ADDRESS_W bits (the dump walks DMEM's two files)
     input  wire [17:0] sink_word,       // the sink word at the probe's address, as the partials read it
     input  wire signed [23:0] mix_left, // the partial pipeline's mix, before the output low-pass
     input  wire signed [23:0] mix_right,
@@ -89,8 +89,8 @@ module spdif_stream (
             synth_pkg::STREAM_SOURCE_PROBE:   payload = position[0] ? {14'b0, probe_pair[17:0]}
                                                                     : {14'b0, probe_pair[35:18]};
             synth_pkg::STREAM_SOURCE_ENGINE:  payload = {sink_word, position[0] ? mix_right[23:10] : mix_left[23:10]};
-            // the register file, a register a pass: its index, then its word out of the pair
-            synth_pkg::STREAM_SOURCE_DUMP:    payload = {probe_register, 3'b0, probe_register[0] ? probe_pair[17:0] : probe_pair[35:18]};
+            // DMEM, a register a pass: its address, then its word out of the pair
+            synth_pkg::STREAM_SOURCE_DUMP:    payload = {probe_register, 2'b0, probe_register[0] ? probe_pair[17:0] : probe_pair[35:18]};
             default:                          payload = lfsr;
         endcase
     end

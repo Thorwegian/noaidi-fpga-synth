@@ -319,11 +319,11 @@ and the DSP. Issue #230 carries the patch work (fork
   from 73.728 to find a bitstream's real limit.
 - **The S/PDIF pipe is the debug port** (#236, 2026-10-21): 1.5 Mbit/s
   against the console's bytes a second. `csp stream dump` carries the whole
-  register file in 43 ms, held or running (the probe walks it a register a
+  register file, held or running (the probe walks it a register a
   pass), `csp stream engine` the sink word at the probe's address as the
   partials read it beside the pipeline's mix, a sample at a time (the
   address's low ten bits: `csp peek <sink index>` sets it, 0 … 1023, as
-  `csp peek` refuses 0x800 and above);
+  `csp peek` refuses a sink word's address);
   `tools/lab/spdif_capture.py stream` decodes both (`--dump` writes the file
   as csp peek prints it). The first use found the silent engine's cause in
   one capture under a held note: the program's sinks moving, the firmware's

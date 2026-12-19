@@ -88,10 +88,10 @@ cycles below count from there.
 | D1 | −3 | IMEM's output register holds the row; a register takes it, and its op field into the ROM's address register (parked while held) | IMEM's own register; the row, its pc, the ROM's pin register |
 | D2 | −2 | the ROM's address pins are driven from that register | the ROM's own register |
 | D3 | −1 | the ROM's output register holds the control word; a register takes it | the control word, captured |
-| A | 0 | the control word is out of the ROM's register; each operand's address is formed by mode (direct, the index's bits beside the offset's, the immediate); a `LOOP` is pushed, a loop's last row repeats or ends it and steps its index register; the read rows of DMEM's banks are chosen, the idle banks parked | the addresses, the control word, the row's fields, DMEM's read pins |
+| A | 0 | the control word is out of the ROM's register; each operand's address is formed by mode (direct, the index's bits beside the offset's, the immediate); a `LOOP` is pushed, a loop's last row repeats or ends it and steps its index register; the read rows of DMEM's blocks are chosen, the idle banks and the other file's block parked | the addresses, the control word, the row's fields, DMEM's read pins |
 | R1 | 1 | DMEM's three copies sample their pins | the blocks' own |
 | R2 | 2 | the words are in the blocks' output registers; registers take them as they come | the words, captured |
-| E1 | 3 | the words picked (the odd or even half, or the immediate) and formatted | the operands |
+| E1 | 3 | the words picked (the pair of the address's file, its odd or even half, or the immediate) and formatted | the operands |
 | E1b | 4 | A and Y in the accumulator's format; the multiply-add's operands formed (ADD3's sum saturated here); MIN, MAX, SEL and ANDXOR; the shifter's count worked out; an `IDX` written (the sum registered one stage, so a flop drives the element-copy LUT-RAM, #238) | the multiply-add's operand registers; the logic result, the shifter's inputs; the index registers and copies |
 | E2 | 5 | the block's input registers sample the operand registers | the block's own input registers |
 | E3 | 6 | the multiply-add computes; the shifter's coarse stage | the block's own output register; the shifter |
@@ -136,7 +136,7 @@ row, the ROM's control word, DMEM's words and the write FIFO's head are each
 captured by a register before anything reads them, and the ROM's address
 register and DMEM's read registers are the pins. A block's pins have a
 register of their own: the program counter's next value is registered in
-each of IMEM's eight slices, DMEM's write in each bank of each copy, the
+each of IMEM's eight slices, DMEM's write in each block of each copy, the
 sink area's write in each of its blocks (`keep`, or yosys merges the copies).
 The tool times no path into a pin, and one register driving six blocks'
 pins across the chip dropped an address bit on some boots (#238: a voice's
@@ -164,7 +164,7 @@ the chip issues in the cycle the model counts.
 |---|---|---|---|
 | IMEM, the instruction memory | 8 × (2048 × 9): eight nonet slices of one qword row, the same address on all eight, not replicas | A: the SPI load on the SPI clock, with the CSP held; B: the fetch | a dual-clocked block: the load crosses no logic; a row is two 36-bit dwords on the wire (`memory_map.md`) |
 | decode ROM | 1 × (1024 × 18) | A: this word's row; B: the next word's | loaded with the program, as one image |
-| DMEM, the data memory | 6 × (1024 × 18): a copy for each of the three read ports (R, X and Y), each an even and an odd bank for the aligned pairs; every copy takes every write | A: the write (every copy); B: a read | parked on a row nothing writes when no instruction reads; the write from a registered word; the probe reads on the pass's last cycle, after the window's last write has landed |
+| DMEM, the data memory | 12 × (1024 × 18): a copy for each of the three read ports (R, X and Y), each an even and an odd bank for the aligned pairs, each bank a block for the low file (`0x000–0x7FF`) and a block for the high file (`0xC00–0xFFF`, the upper half of its rows: the lower half are the rows the sink area's addresses name, and nothing writes them); every copy takes every write | A: the write (every copy); B: a read | parked on a row nothing writes when no instruction reads; both blocks of a bank answer a read, a register takes each pair, and the pair of the address's file is picked after it; the write from a registered word; the probe reads on the pass's last cycle, after the window's last write has landed |
 | the write FIFO | 1 × (512 × 36), holding 511: one 36-bit wire dword an entry | A: the SPI write, on the SPI clock; B: the pop | the one queue in the system (the firmware keeps a *pending* bit per word, no queue of its own): it crosses the clocks, lands a group of writes in one pass, and holds the boot image while it lands 48 a pass; its depth is a size. The two ports never meet: the pointers cannot coincide on a row that holds data, and when the FIFO is empty the read port idles one row *behind* the head, not on the row the next write takes — the first revision idled on the head and hid the lost first word behind a decoy write. Landscaping to consider under the map's rule: a port of the firmware's own into DMEM would leave only the crossing |
 | sink area | 6 × (1024 × 18): three pairs of blocks, a pair a page each | both ports read: port A of each block is an even read port of the partial pipeline's six, port B the odd one above it, and the page a read was made from picks the block that answers; a write takes port A of the block it lands in for one clock | the double buffer: the partials read the active page on every clock and the CSP writes the shadow page, whose port A nobody listens to, so its words land at any time; the pages swap at the pass boundary. The firmware's words (through the pass's window) go to both pages, so that a flip keeps them, and take the active page's port A too: the window lies in the pass's last sample after the issue slots, when the pipeline parks every port on the zero word, the row nothing writes |
 
@@ -231,8 +231,8 @@ A pass is every fourth 96 kHz sample, 24 kHz, 3072 cycles (#268).
 | 3008 … 3017 | the pipeline drains |
 | 3018 … 3065 | the write window: up to 48 of the firmware's writes popped from the FIFO; each is on the FIFO's head two cycles after its pop (3020 … 3067), a register of `csp_pass` takes it, the core's write registers the cycle after, and DMEM samples it one cycle on, 1486 … 1533 |
 | 3069 | the pass counter, for the next pass, is asked for through the same registers (sampled at 3070) into input register 0x040 — while the CSP runs; held, the register keeps the number of the pass after the last one that ran, so a frozen chip's state matches the model's |
-| 3070 | the probe asks for its pair: the R copy's read registers take the probe's row |
-| 3071 | the probe's read pins are driven from those registers; its words are out in the cycle after, the next pass's first |
+| 3070 | the probe asks for its pair: the R copy's read registers take the probe's row, in the block of its file |
+| 3071 | the probe's read pins are driven from those registers; its words are out in the cycle after, the next pass's first, and the pair of its file is picked in the second |
 
 Every DMEM pin, read and write, is a register of the core's: the rows with the
 parked ones already chosen, the banks' enables already decoded (a word write takes one

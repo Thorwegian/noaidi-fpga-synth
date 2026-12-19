@@ -57,7 +57,7 @@ module spi_bus #(
     output logic        test_tone_enable,     // CTRL[2]
     output logic        data_stream_enable,   // CTRL[3]: the 48 kHz S/PDIF carries the data stream
     output logic [synth_pkg::STREAM_SOURCE_W-1:0] stream_source,   // CTRL[6:4]
-    output logic [csp_pkg::REGISTER_W-1:0] probe_address,   // system dword 0xC
+    output logic [csp_pkg::ADDRESS_W-1:0] probe_address,    // system dword 0xC
     output logic [csp_pkg::ADDRESS_W-1:0]  trap_address,    // system dword 0x7: the register a write trap watches (#238)
     input  wire  [synth_pkg::SPI_DWORD_W-1:0] trap_capture,  //   and what it caught, read back at the same dword (the system clock's: read twice)
     output logic [synth_pkg::STROKE_W-1:0] note_stroke,     // system dword 0x1: {toggle, voice}, the note-on stroke (#624)
@@ -132,10 +132,10 @@ module spi_bus #(
     // request, which is an event and not a state.
     //--------------------------------------------------------------------
     logic [synth_pkg::SPI_DWORD_W-1:0] system_dword [synth_pkg::MAP_STORED_DWORDS];
-    logic [csp_pkg::REGISTER_W-1:0] probe_register;
+    logic [csp_pkg::ADDRESS_W-1:0] probe_register;
     initial begin
         for (int dword = 0; dword < synth_pkg::MAP_STORED_DWORDS; dword++) system_dword[dword] = '0;
-        probe_register = csp_pkg::REGISTER_W'(csp_pkg::PARK_REGISTER);   // a pair nothing writes
+        probe_register = csp_pkg::ADDRESS_W'(csp_pkg::PARK_REGISTER);   // a pair nothing writes
     end
 
     function automatic logic [synth_pkg::SPI_DWORD_W-1:0] system_at(input logic [synth_pkg::SPI_ADDRESS_W-1:0] address);
@@ -263,7 +263,7 @@ module spi_bus #(
             system_dword[dword_address[2:0]] <= to_ctrl ? dword_data & ~(synth_pkg::SPI_DWORD_W'(1) << synth_pkg::CTRL_SWAP) : dword_data;
         end
         if (to_system && dword_address == synth_pkg::MAP_PROBE_ADDRESS) begin
-            probe_register <= dword_data[csp_pkg::REGISTER_W-1:0];
+            probe_register <= dword_data[csp_pkg::ADDRESS_W-1:0];
         end
     end
     assign probe_address = probe_register;

@@ -67,7 +67,7 @@ module tb_csp_cosim (
     logic [csp_pkg::CYCLE_W-1:0]  cycle;
     logic [31:0]                  pass_counter;
     logic [csp_pkg::DWORD_W-1:0]   probe_pair;
-    logic [csp_pkg::REGISTER_W-1:0] probe_register;
+    logic [csp_pkg::ADDRESS_W-1:0] probe_register;
     logic                         sink_write_enable, sink_write_both;
     logic [csp_pkg::SINK_WORD_W-1:0] sink_write_address;
     logic [csp_pkg::WORD_W-1:0]   sink_write_data;
@@ -77,7 +77,7 @@ module tb_csp_cosim (
         .fetch_next (fetch_next), .fetch_row (fetch_row), .rom_op (rom_op), .control_word (control_word),
         .fifo_pop (fifo_pop), .fifo_committed (fifo_committed), .fifo_head_valid (fifo_head_valid),
         .fifo_head_dword (fifo_head_dword),
-        .probe_address (csp_pkg::REGISTER_W'(csp_pkg::PARK_REGISTER)), .probe_sweep (1'b0), .probe_step (1'b0), .probe_pair (probe_pair), .probe_register (probe_register),
+        .probe_address (csp_pkg::ADDRESS_W'(csp_pkg::PARK_REGISTER)), .probe_sweep (1'b0), .probe_step (1'b0), .probe_pair (probe_pair), .probe_register (probe_register),
         .trap_address ('0), .trap_capture (),
         .cycle (cycle), .pass_counter (pass_counter),
         .sink_write_enable (sink_write_enable), .sink_write_both (sink_write_both), .sink_write_address (sink_write_address), .sink_write_data (sink_write_data)

@@ -71,7 +71,7 @@ SoundEngine *sound_engine = nullptr;
 // The registers the loaded program writes, by its graph's layout: the link's
 // own copy, so that a diagnostic on another task never asks a graph the
 // engine is replacing.
-std::bitset<csp::register_count> program_written;
+std::bitset<csp::address_space> program_written; // by address
 
 // The master limiter's gain reduction in codes of 0.375 dB (16 an octave),
 // from DIAG_LIMITER: the applied gain, linear, UQ0.18, unity 0x40000. The
@@ -115,8 +115,8 @@ int send(int limit, fpga_map::dword_t ctrl_bits) {
     return image.send(port, limit, ctrl_word(ctrl_bits));
 }
 
-// Every register to zero, while the CSP is held, before a program's words:
-// the register file outlives this chip's reset and a program's load, and
+// The registers from `first` up to `end` to zero, while the CSP is held, before
+// a program's words: DMEM outlives this chip's reset and a program's load, and
 // keeps whatever ran last left (the self-test's values, a chip check's fill
 // and pointers, a saturated scratch word, the last program's phases), and a
 // register the image never writes — a scratch field, a delay's word — would
@@ -126,19 +126,18 @@ int send(int limit, fpga_map::dword_t ctrl_bits) {
 // #238), committed a chunk at a time and applied by the held CSP's window,
 // as csp burst does (cli_csp.cpp). The lock is not held while a chunk is
 // applied.
-void clear_registers() {
+void clear_registers(int first, int end) {
     constexpr int burst_dwords = 8;
     constexpr int chunk_dwords = fpga_map::queue_depth / 2;
     int since_commit           = 0;
-    for (int at = 1; at < csp::register_count; at += burst_dwords) {
+    for (int at = first; at < end; at += burst_dwords) {
         fpga_map::dword_t dwords[burst_dwords];
-        const int n = std::min(burst_dwords, csp::register_count - at);
+        const int n = std::min(burst_dwords, end - at);
         for (int k = 0; k < n; ++k) {
             dwords[k] = fpga_map::fifo_dword(at + k, 0);
         }
         since_commit += n;
-        const bool commit =
-                since_commit >= chunk_dwords || at + n >= csp::register_count;
+        const bool commit = since_commit >= chunk_dwords || at + n >= end;
         xSemaphoreTake(lock, portMAX_DELAY);
         spi_link::write_repeated(fpga_map::fifo_door, dwords,
                                  static_cast<size_t>(n));
@@ -281,9 +280,12 @@ struct Differing {
 Differing verify_image(int *registers, int32_t *wanted, int32_t *held,
                        int limit) {
     Differing differing;
-    // The probe reads the register file (0x000–0x7FF) a pair at a time; the
-    // sinks beyond it cannot be read back.
-    for (int even = 0; even < 0x800; even += 2) {
+    // The probe reads DMEM a pair at a time; the sinks between its two files
+    // cannot be read back.
+    for (const int even : csp::registers()) {
+        if (even % 2 != 0) {
+            continue;
+        }
         int32_t expected[2];
         const bool known[2] = {image.known(even, &expected[0]),
                                image.known(even + 1, &expected[1])};
@@ -516,14 +518,16 @@ public:
         csp_held = true;
         spi_link::write_one(fpga_map::ctrl, ctrl_word(0));
         image.forget();
-        for (int at = 0; at < csp::register_count; ++at) {
+        for (const int at : csp::registers()) {
             program_written[static_cast<size_t>(at)] =
                     sound_engine->graph().writer(at)
                     == csp::DspGraph::Writer::program;
         }
         xSemaphoreGive(lock);
 
-        clear_registers();
+        clear_registers(1, csp::low_file_count);
+        clear_registers(csp::high_file_base,
+                        csp::high_file_base + csp::high_file_count);
         load_program(program.image);
         write(writes);
         send_held();
@@ -714,7 +718,7 @@ uint32_t engine_link_status(uint32_t address) {
 }
 
 bool engine_link_peek(int address, uint64_t *pair) {
-    if (!running || pair == nullptr || address < 0 || address >= 0x800) {
+    if (!running || pair == nullptr || !csp::is_register(address)) {
         return false;
     }
     *pair = probe_pair(address & ~1);
@@ -732,7 +736,7 @@ int engine_link_verify(int *registers, int32_t *wanted, int32_t *held,
 }
 
 bool engine_link_program_writes(int address) {
-    if (lock == nullptr || address < 0 || address >= csp::register_count) {
+    if (lock == nullptr || !csp::is_register(address)) {
         return false;
     }
     xSemaphoreTake(lock, portMAX_DELAY);

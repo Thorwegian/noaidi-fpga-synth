@@ -13,7 +13,7 @@ package csp_pkg;
 
     // ---- the memories -------------------------------------------------------
     parameter int REGISTER_COUNT = 3072;          // DMEM, 18-bit words: the low file 0x000–0x7FF, the high file 0xC00–0xFFF
-    parameter int REGISTER_W     = 11;            // a register of the low file, which is what the probe reaches
+    parameter int REGISTER_W     = 11;            // a register within its file's block: the block's row, and the bank
     parameter int SINK_BASE      = 'h800;         // the sink area: 0x800–0xBFF, between the two files
     parameter int SINK_COUNT     = 1024;
     parameter int ADDRESS_W      = 12;            // a register or a sink word
@@ -67,7 +67,7 @@ package csp_pkg;
     parameter int WINDOW_END      = 3066;         //   pops in WINDOW_START … WINDOW_END-1
     parameter int WRITE_WINDOW    = WINDOW_END - WINDOW_START;
     parameter int COUNTER_CYCLE   = 3069;         // the pass counter's write for the next pass, after the window's last lands (3067)
-    parameter int PROBE_CYCLE     = CYCLES_PER_PASS - 2;   // the probe asks for its pair: the read pins are driven in the cycle after, its words are out in the next
+    parameter int PROBE_CYCLE     = CYCLES_PER_PASS - 2;   // the probe asks for its pair: the read pins are driven in the cycle after, its words are out in the next, the pair of its block picked in the one after
     parameter int CYCLE_W         = 12;
 
     // ---- the core's pipeline (docs/csp2_architecture.md section 1) --------------

@@ -37,11 +37,11 @@ module csp (
 
     // the probe: the firmware's register, or with probe_sweep every register in turn, one a pass
     // (the data stream's dump of the register file); the pair, and the register it was read at
-    input  wire  [csp_pkg::REGISTER_W-1:0]   probe_address,
+    input  wire  [csp_pkg::ADDRESS_W-1:0]    probe_address,
     input  wire                              probe_sweep,        // the sweep's register is the probe's
     input  wire                              probe_step,         // and it moves on at this pass's start
     output logic [csp_pkg::DWORD_W-1:0]       probe_pair,
-    output logic [csp_pkg::REGISTER_W-1:0]   probe_register,
+    output logic [csp_pkg::ADDRESS_W-1:0]    probe_register,
 
     // the write trap (#238): a write of the core's or the pass's to this register or sink word, named by
     // its address, latches the pass's cycle and the word, with a count of hits — a stray write's source
@@ -72,13 +72,20 @@ module csp (
     logic [csp_pkg::ADDRESS_W-1:0]    pass_write_address;
     logic [csp_pkg::WORD_W-1:0]       pass_write_word;
 
-    // the probe's register: the sweep's counter, stepped a register a pass, or the firmware's
-    logic [csp_pkg::REGISTER_W-1:0] sweep_register;
+    // the probe's register: the sweep's counter, stepped a register a pass through the low file and
+    // the high file and past the sink area between them, or the firmware's
+    logic [csp_pkg::ADDRESS_W-1:0] sweep_register;
+    wire  [csp_pkg::ADDRESS_W-1:0] sweep_next = sweep_register + 1'b1;
     always_ff @(posedge clk or negedge reset_n) begin
-        if (!reset_n)                        sweep_register <= '0;
-        else if (pass_start && probe_step)   sweep_register <= sweep_register + 1'b1;
+        if (!reset_n) begin
+            sweep_register <= '0;
+        end else if (pass_start && probe_step) begin
+            sweep_register <= sweep_next == csp_pkg::ADDRESS_W'(csp_pkg::SINK_BASE) ? csp_pkg::ADDRESS_W'(csp_pkg::SINK_BASE + csp_pkg::SINK_COUNT)
+                                                                                    : sweep_next;
+        end
     end
-    wire [csp_pkg::REGISTER_W-1:0] probe_register_asked = probe_sweep ? sweep_register : probe_address;
+    wire [csp_pkg::ADDRESS_W-1:0] probe_register_asked = probe_sweep ? sweep_register : probe_address;
+    logic [csp_pkg::DWORD_W-1:0]  probe_read_pair;
 
     csp_core u_core (
         .clk                 (clk),
@@ -100,7 +107,8 @@ module csp (
         .read_y_odd_index    (read_y_odd_index),
         .read_y_pair         (read_y_pair),
         .probe_request       (probe_request),
-        .probe_index         (probe_register_asked[csp_pkg::REGISTER_W-1:1]),
+        .probe_address       (probe_register_asked),
+        .probe_read_pair     (probe_read_pair),
         .write_even_enable   (write_even_enable),
         .write_odd_enable    (write_odd_enable),
         .write_index         (write_index),
@@ -131,7 +139,7 @@ module csp (
         .dmem_write_word    (pass_write_word),
         .probe_request      (probe_request),
         .probe_register_in  (probe_register_asked),
-        .dmem_read_pair     (read_r_pair[0]),           // the probe's pair is of the low file
+        .dmem_read_pair     (probe_read_pair),
         .probe_pair         (probe_pair),
         .probe_register     (probe_register)
     );

@@ -26,9 +26,10 @@
 // the cycle after, and DMEM's pins are driven the cycle after that, so the 48
 // pops of 3018 to 3065 are sampled by DMEM at 3022 to 3069. The pass counter's
 // write is asked at 3069 and sampled at 3070. The probe is asked at 3070, its
-// read pins are driven in 3071 and its words are out in the cycle after, the
-// pass's first: its read follows the counter's write by one clock and the
-// window's last write by two.
+// read pins are driven in 3071, its words are out in the cycle after, the
+// pass's first, and the core has the pair of the register's block in the
+// second: its read follows the counter's write by one clock and the window's
+// last write by two.
 //------------------------------------------------------------------------
 `default_nettype none
 module csp_pass (
@@ -52,12 +53,13 @@ module csp_pass (
     output logic [csp_pkg::WORD_W-1:0]      dmem_write_word,
 
     // the probe: a pair read at the pass's end, through DMEM's R copy. The request is a
-    // cycle ahead of the read pins (which come from a register), the words two cycles on.
+    // cycle ahead of the read pins (which come from a register), the words two cycles on,
+    // the pair of the register's block out of the core's registers three cycles on.
     output logic                            probe_request,
-    input  wire  [csp_pkg::REGISTER_W-1:0]  probe_register_in,  // the register asked for, when asked
+    input  wire  [csp_pkg::ADDRESS_W-1:0]   probe_register_in,  // the register asked for, when asked
     input  wire  [csp_pkg::DWORD_W-1:0]      dmem_read_pair,
     output logic [csp_pkg::DWORD_W-1:0]      probe_pair,         // as of the last pass
-    output logic [csp_pkg::REGISTER_W-1:0]  probe_register      // the register it was read at
+    output logic [csp_pkg::ADDRESS_W-1:0]   probe_register      // the register it was read at
 );
 
     // ---- the cycle count -----------------------------------------------------
@@ -82,8 +84,8 @@ module csp_pass (
     wire window_open = cycle >= csp_pkg::CYCLE_W'(csp_pkg::WINDOW_START) && cycle < csp_pkg::CYCLE_W'(csp_pkg::WINDOW_END);
     assign fifo_pop = window_open && fifo_committed;
 
-    // A dword's address names a register (0x000–0x7FF) or a sink word
-    // (0x800–0xBFF): both go through the core's write registers, a register
+    // A dword's address names a register (0x000–0x7FF, 0xC00–0xFFF) or a sink
+    // word (0x800–0xBFF): both go through the core's write registers, a register
     // to DMEM, a sink word to the sink area's both pages (the firmware's
     // words survive the flip: the model does the same). The inputs
     // (0x040–0x05F) are read-only.
@@ -115,18 +117,20 @@ module csp_pass (
     // ---- the probe -----------------------------------------------------------
     assign probe_request = cycle == csp_pkg::CYCLE_W'(csp_pkg::PROBE_CYCLE);
 
-    logic probe_pins_q, probe_words_q;
-    logic [csp_pkg::REGISTER_W-1:0] probe_register_asked;
+    logic probe_pins_q, probe_words_q, probe_picked_q;
+    logic [csp_pkg::ADDRESS_W-1:0] probe_register_asked;
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
             probe_pins_q   <= 1'b0;
             probe_words_q  <= 1'b0;
+            probe_picked_q <= 1'b0;
             probe_pair     <= '0;
             probe_register <= '0;
         end else begin
-            probe_pins_q  <= probe_request;      // the read pins are driven
-            probe_words_q <= probe_pins_q;       // the words are in the blocks' output registers
-            if (probe_words_q) begin
+            probe_pins_q   <= probe_request;     // the read pins are driven
+            probe_words_q  <= probe_pins_q;      // the words are in the blocks' output registers
+            probe_picked_q <= probe_words_q;     // the core's registers have them, and the block's pair is picked
+            if (probe_picked_q) begin
                 probe_pair     <= dmem_read_pair;
                 probe_register <= probe_register_asked;
             end

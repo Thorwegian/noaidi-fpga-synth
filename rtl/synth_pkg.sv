@@ -102,7 +102,7 @@ package synth_pkg;
     parameter logic [STREAM_SOURCE_W-1:0] STREAM_SOURCE_COUNTER = 3'd1;   // the pass counter
     parameter logic [STREAM_SOURCE_W-1:0] STREAM_SOURCE_PROBE   = 3'd2;   // the probe's pair: even and odd words alternating
     parameter logic [STREAM_SOURCE_W-1:0] STREAM_SOURCE_ENGINE  = 3'd3;   // the sink word at the probe's address, and the mix (left, right alternating)
-    parameter logic [STREAM_SOURCE_W-1:0] STREAM_SOURCE_DUMP    = 3'd4;   // the register file, one register a pass: its index and its word
+    parameter logic [STREAM_SOURCE_W-1:0] STREAM_SOURCE_DUMP    = 3'd4;   // DMEM, one register a pass: its address and its word
 
     //--- Partial sinks (docs/csp2_architecture.md, the sink area) ------
     // A partial reads ten sink words, named by ten pointers into the sink

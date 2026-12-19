@@ -61,7 +61,9 @@ module tb_csp_memories;
     );
 
     wire [DWORD_W-1:0]     probe_pair;
-    logic [REGISTER_W-1:0] probe_address = REGISTER_W'(PARK_REGISTER);
+    wire [ADDRESS_W-1:0]   probe_register;
+    logic [ADDRESS_W-1:0]  probe_address = ADDRESS_W'(PARK_REGISTER);
+    logic                  probe_sweep = 0;         // the data stream's dump, driven in section 6
     logic [ADDRESS_W-1:0]  trap_address = '0;       // the write trap, driven in section 5
     wire  [DWORD_W-1:0]    trap_capture;
     logic pass_start = 0;
@@ -78,7 +80,7 @@ module tb_csp_memories;
         .clk(clk), .reset_n(reset_n), .pass_start(pass_start), .held(1'b1),
         .fetch_next(unused_fetch_address), .fetch_row(fetch_row), .rom_op(unused_rom_op), .control_word(control_word),
         .fifo_pop(pop), .fifo_committed(committed), .fifo_head_valid(head_valid), .fifo_head_dword(head_dword),
-        .probe_address(probe_address), .probe_sweep(1'b0), .probe_step(1'b0), .probe_pair(probe_pair), .probe_register(), .trap_address(trap_address), .trap_capture(trap_capture), .cycle(cycle), .pass_counter(passes),
+        .probe_address(probe_address), .probe_sweep(probe_sweep), .probe_step(probe_sweep), .probe_pair(probe_pair), .probe_register(probe_register), .trap_address(trap_address), .trap_capture(trap_capture), .cycle(cycle), .pass_counter(passes),
         .sink_write_enable(unused_sink_enable), .sink_write_both(), .sink_write_address(unused_sink_address), .sink_write_data(unused_sink_data)
     );
 
@@ -90,6 +92,7 @@ module tb_csp_memories;
     end
 
     int errors = 0;
+    localparam int HIGH_PROBED = 'hC40;   // sixteen registers of the high file, written in section 3
 
     // ---- the row rule, at every edge (DMEM counts its own violations in simulation) ----
     always @(posedge sclk) begin
@@ -181,7 +184,7 @@ module tb_csp_memories;
         repeat (3 * CYCLES_PER_PASS + 10) @(posedge clk);
         if (committed) begin $display("FAIL: dwords still waiting after three passes"); errors++; end
         for (int i = 0; i < 100; i += 2) begin
-            probe_address = REGISTER_W'('h100 + i);
+            probe_address = ADDRESS_W'('h100 + i);
             repeat (2 * CYCLES_PER_PASS) @(posedge clk);          // the pair is read at the pass's end
             if (probe_pair != {WORD_W'('h2000 + 3 * i), WORD_W'('h2000 + 3 * (i + 1))}) begin
                 $display("FAIL probe pair at 0x%03h: %09h, want %05h %05h", 'h100 + i, probe_pair,
@@ -189,6 +192,27 @@ module tb_csp_memories;
             end
         end
         $display("pass: 100 words through the window, 50 pairs probed");
+        // the high file, and the low file's registers on the same rows of the other block
+        for (int i = 0; i < 16; i++) begin
+            fifo_dword = dword_of(HIGH_PROBED + i, 'h3000 + 5 * i); fifo_write = 1; sclk_edge();
+            fifo_dword = dword_of(HIGH_PROBED - SINK_BASE + i, 'h1000 + 7 * i); sclk_edge();
+        end
+        fifo_write = 0;
+        swap = 1; sclk_edge(); swap = 0;
+        repeat (CYCLES_PER_PASS + 10) @(posedge clk);
+        for (int i = 0; i < 16; i += 2) begin
+            probe_address = ADDRESS_W'(HIGH_PROBED + i);
+            repeat (2 * CYCLES_PER_PASS) @(posedge clk);
+            if (probe_pair != {WORD_W'('h3000 + 5 * i), WORD_W'('h3000 + 5 * (i + 1))}) begin
+                $display("FAIL probe pair at 0x%03h: %09h", HIGH_PROBED + i, probe_pair); errors++;
+            end
+            probe_address = ADDRESS_W'(HIGH_PROBED - SINK_BASE + i);
+            repeat (2 * CYCLES_PER_PASS) @(posedge clk);
+            if (probe_pair != {WORD_W'('h1000 + 7 * i), WORD_W'('h1000 + 7 * (i + 1))}) begin
+                $display("FAIL probe pair at 0x%03h: %09h", HIGH_PROBED - SINK_BASE + i, probe_pair); errors++;
+            end
+        end
+        $display("pass: 16 words of the high file and the low file's on the same rows, each pair its own");
 
         $display("--- 4. register 0 and the inputs refuse writes; a sink word is dropped here ---");
         fifo_dword = dword_of(0, 'h3FFFF); fifo_write = 1; sclk_edge();
@@ -202,7 +226,7 @@ module tb_csp_memories;
         repeat (2 * CYCLES_PER_PASS) @(posedge clk);
         if (probe_pair != {WORD_W'(0), WORD_W'('h12345)}) begin $display("FAIL pair 0: %09h", probe_pair); errors++; end
         else $display("pass: register 0 stays zero, register 1 written");
-        probe_address = REGISTER_W'(IO_BASE + 2);
+        probe_address = ADDRESS_W'(IO_BASE + 2);
         repeat (2 * CYCLES_PER_PASS) @(posedge clk);
         if (probe_pair != '0) begin $display("FAIL input pair: %09h", probe_pair); errors++; end
         else $display("pass: the inputs stay zero");
@@ -231,6 +255,31 @@ module tb_csp_memories;
         end else $display("pass: re-arming clears the capture, an unwritten register stays zero");
         trap_address = '0;
 
+        $display("--- 6. the sweep: every register of both files in turn, a pass each, and no sink word ---");
+        probe_sweep = 1;
+        begin
+            automatic int at = -1, seen = 0, out_of_turn = 0, wrong_word = 0;
+            automatic int wanted;
+            // two more passes than registers: a register asked at a pass's end is out in the next
+            for (int pass = 0; pass < REGISTER_COUNT + 2; pass++) begin
+                @(posedge clk iff cycle == CYCLE_W'(CYCLES_PER_PASS / 2));
+                if (at >= 0) begin
+                    wanted = at == SINK_BASE - 1 ? SINK_BASE + SINK_COUNT : (at + 1) % (1 << ADDRESS_W);
+                    if (int'(probe_register) != wanted) out_of_turn++;
+                end
+                at = int'(probe_register);
+                seen++;
+                if (at >= HIGH_PROBED && at < HIGH_PROBED + 16
+                    && (at[0] ? probe_pair[WORD_W-1:0] : probe_pair[DWORD_W-1:WORD_W]) != WORD_W'('h3000 + 5 * (at - HIGH_PROBED))) wrong_word++;
+                if (at >= HIGH_PROBED - SINK_BASE && at < HIGH_PROBED - SINK_BASE + 16
+                    && (at[0] ? probe_pair[WORD_W-1:0] : probe_pair[DWORD_W-1:WORD_W]) != WORD_W'('h1000 + 7 * (at - HIGH_PROBED + SINK_BASE))) wrong_word++;
+            end
+            if (out_of_turn != 0 || wrong_word != 0) begin
+                $display("FAIL sweep: %0d registers out of turn, %0d words wrong, in %0d passes", out_of_turn, wrong_word, seen); errors++;
+            end else $display("pass: %0d passes of the sweep, every register after the one before, the words written read", seen);
+        end
+        probe_sweep = 0;
+
         if (u_csp.u_dmem_r.row_rule_violations != 0) begin
             $display("FAIL row rule: DMEM counted %0d read-while-written rows", u_csp.u_dmem_r.row_rule_violations); errors++;
         end
@@ -241,7 +290,7 @@ module tb_csp_memories;
     end
 
     initial begin
-        #80_000_000;
+        #250_000_000;
         $display("TIMEOUT");
         $finish;
     end

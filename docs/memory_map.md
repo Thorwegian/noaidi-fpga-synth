@@ -128,7 +128,7 @@ widened; the map's rule stands — firm, and landscaped where the chip asks.
 | `0x009` | `DIAG_QUEUE` | read-only. `[9:0]` the write queue's read pointer, Gray-coded; `[10]` the queue is full |
 | `0x00A` | `DIAG_LIMITER` | read-only. `[18:0]` the master limiter's applied gain, linear, UQ0.18 (unity `0x40000`; the top 19 bits of its UQ0.24 state). The limiter is a feedback one (`master_limiter.sv`, [design.md](design.md) "The post-mix chain"). The firmware takes the log (`engine_link.cpp` `reduction_codes`, 16 codes of 0.375 dB an octave) for its health line and the console's meter, which reads it twenty times a second, one column per code |
 | `0x00B` | `DIAG_DROPPED` | read-only. `[15:0]` writes dropped because the queue was full (saturating) |
-| `0x00C` | `PROBE_ADDRESS` | `[10:0]` the CSP register (an aligned pair) the probe reads once a pass; at power-up the pair at `0x05E`, in the inputs, which nothing writes |
+| `0x00C` | `PROBE_ADDRESS` | `[11:0]` the CSP register (an aligned pair, in either file of DMEM) the probe reads once a pass; at power-up the pair at `0x05E`, in the inputs, which nothing writes |
 | `0x00D` | `DIAG_PROBE_EVEN` | read-only. `[17:0]` the even register of the probed pair, as of the last pass |
 | `0x00E` | `DIAG_PROBE_ODD` | read-only. `[17:0]` the odd register of the probed pair |
 | `0x00F` | `DIAG_STREAM` | read-only. `[15:0]` the data stream's frames sent since reset |
@@ -178,7 +178,7 @@ are zero, which is `NOP`.
 ## Write FIFO — the door at `0x06000`
 
 A dword written to the door queues a write of its 18-bit word (`[23:6]`) to
-the register or sink word its top 12 bits (`[35:24]`) name (`0x000–0xBFF`),
+the register or sink word its top 12 bits (`[35:24]`) name (`0x000–0xFFF`),
 as the CSP's address space has it ([csp2_isa.md](csp2_isa.md), the register
 map); a batch is one frame of dwords to the door without auto-increment, in
 any order of addresses, and the dword is the FIFO's entry as it is, the block
@@ -191,11 +191,14 @@ in its 512 × 36 configuration:
 | `0x060–0x7FF` | the graph's: a source the firmware sets, an operator's output, a record |
 | `0x800–0x8FF` | voice sinks (the CSP's): 32 × 8 |
 | `0x900–0xBFF` | channel sinks (the firmware's, with the exceptions below): 16 × 48 |
+| `0xC00–0xFFF` | the graph's, DMEM's high file: a loop's records |
 
-Where a word of the register file lives is the graph's to say
+DMEM is two files of registers, the low one below the sink area and the high
+one above it. Where a word of them lives is the graph's to say
 (`app/main/csp/dsp_graph.hpp`): a direct operand reaches the first 1024
-words, and a loop's copies lie in records of one layout from the top of DMEM
-down. The sink area's layout is `app/main/sound_engine.hpp`'s. Sink words the
+words, and a loop's copies lie in records of one layout from the top of the
+high file down, and from the top of the low file when the high file has no
+room for them. The sink area's layout is `app/main/sound_engine.hpp`'s. Sink words the
 firmware writes land on the sink area's shadow page, like the CSP's own, and
 are taken over at the page flip; a partial never reads a page being written
 (`csp2_architecture.md` rule 2). The CSP's own sink words are written every
@@ -231,9 +234,9 @@ positions, its odd word on the odd ones, 18 bits each), 3 is the engine's
 view — the sink word at the probe address's low ten bits, as the partials
 read it, in `[31:14]`, and the mix's top 14 bits in `[13:0]`, the left
 channel on even positions and the right on odd ones: the S/PDIF output as
-the debug port; 4 is the register file — the probe walks it a register a
-pass, each word the register's index in `[31:21]` and its word in `[17:0]`,
-the whole file in a little over 2048 samples (the probe holds its register while the word two samples on would be a header's, so none is missed; 45 ms), held or running, which is how
+the debug port; 4 is DMEM — the probe walks its two files a register a
+pass, each word the register's address in `[31:20]` and its word in `[17:0]`,
+the whole of it in a little over 3072 passes (the probe holds its register while the word two samples on would be a header's, so none is missed), held or running, which is how
 `chip_check.py --stream` reads a frozen chip back. A receiver that lost or repeated a sample fails
 the frame's CRC and re-synchronises on the next sync word; the sequence
 number says how many frames went. `DIAG_STREAM` (dword `0xF`) counts the

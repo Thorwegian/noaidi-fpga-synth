@@ -27,8 +27,7 @@ import spdif_capture
 from console_port import find_console
 
 PORT = find_console()
-REGISTERS = 0x800              # DMEM: the registers csp peek reads, 16 a line
-PEEK_WORDS = 16
+PEEK_WORDS = 16                # the registers a csp peek line asks for
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]|\x1b[78]")
 PASS_REGISTER = re.compile(r"040: [0-9a-f]{5}")
 
@@ -71,7 +70,7 @@ def read_registers(port, out, before, windows):
     (--peek), each (first, count): a micro-program's few registers in seconds."""
     with open(out, "w") as file:
         file.write("# before the run: %s\n" % before)
-        for first, count in windows or [(0, REGISTERS)]:
+        for first, count in windows or spdif_capture.REGISTER_FILES:
             for at in range(first, first + count, PEEK_WORDS):
                 words = min(PEEK_WORDS, first + count - at)
                 file.write(command(port, "csp peek 0x%03x %d" % (at, words), 0.25))
@@ -94,7 +93,7 @@ def main():
                         help="read only this window, first:count (repeatable); default every register. "
                              "Keep 0x040:2 and RUN_COUNT's 0x3f0:16 in, for csp match")
     parser.add_argument("--stream", action="store_true",
-                        help="read every register over the S/PDIF pipe (csp stream dump, 43 ms a file) instead of peeking")
+                        help="read every register over the S/PDIF pipe (csp stream dump) instead of peeking")
     parser.add_argument("--device", default="hw:1,0", help="--stream: the ALSA capture device of the S/PDIF input")
     args = parser.parse_args()
     with open(args.script) as file:
@@ -110,7 +109,7 @@ def main():
         time.sleep(args.run)
         print(command(port, "csp freeze", 0.5).strip())
         if args.stream:
-            # the debug port: the register file over the pipe, every register a few times over
+            # the debug port: DMEM over the pipe, every register a few times over
             command(port, "csp stream dump", 0.3)
             samples = spdif_capture.capture_stream(0.3, args.device, None)
             command(port, "csp stream off", 0.3)

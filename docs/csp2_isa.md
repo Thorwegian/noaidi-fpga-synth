@@ -83,7 +83,7 @@ An operand field is a 2-bit mode and 10 bits:
 
 | mode | meaning | the 10 bits |
 |---|---|---|
-| 0 | direct | a register, 0–1023 (the low half of the file; section 7) |
+| 0 | direct | a register, 0–1023 (the lower half of the low file; section 7) |
 | 1 | `i` + offset | the offset, 0–1023 |
 | 2 | `j` + offset | the offset |
 | 3 | the immediate (`x` or `y`); for `r`: no result | — |
@@ -97,8 +97,8 @@ beside them, wiring, no carry chain. The offset is a ten-bit field, and
 the graph keeps every block a loop walks at a power-of-two stride, which
 is the layout's rule (section 7).
 
-The **index registers `i` and `j`** hold full addresses, reach the whole
-file and the sink area, and are set by `IDX` (section 4) or stepped by
+The **index registers `i` and `j`** hold full addresses, reach both files
+of DMEM and the sink area, and are set by `IDX` (section 4) or stepped by
 a loop. Inside a vector loop (section 5) the loop's own index is the
 element's, and the other index may be the element's private one, set
 by an `IDX` in the body.
@@ -252,10 +252,12 @@ each.
 Where a value's word lives is the program's choice: the graph lays the
 file out by reach, and says where each value is and who writes it
 (`app/main/csp/dsp_graph.hpp`). A direct operand reaches the first 1024
-words; a loop's copies lie in records of one layout from the top of
-DMEM down, a power-of-two stride apart. The file is 2048 words of 18
-bits (the first revision's three read copies kept), and only these
-regions have a fixed meaning:
+words; a loop's copies lie in records of one layout, a power-of-two
+stride apart, from the top of the high file down, and from the top of
+the low file when the high file has no room for them. DMEM is 3072 words
+of 18 bits in two files, the low one of 2048 words below the sink area
+and the high one of 1024 above it (the first revision's three read copies
+kept), and only these regions have a fixed meaning:
 
 | region | contents | rule |
 |---|---|---|
@@ -263,6 +265,7 @@ regions have a fixed meaning:
 | `0x040–0x05F` | inputs: the pass counter's low word, and the rows an idle read port parks on | read only |
 | `0x060–0x7FF` | the graph's: a source the firmware sets, an operator's output, a record | laid out by reach |
 | `0x800–0xBFF` | sinks: what the partials read | write only; the architecture's page rule |
+| `0xC00–0xFFF` | the graph's, the high file: a loop's records | through an index register |
 
 Register 0 reads zero and takes no write. The sink area's layout is the
 firmware's (`app/main/sound_engine.hpp`).

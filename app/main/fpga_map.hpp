@@ -33,7 +33,7 @@ constexpr dword_t stream_source_probe =
 constexpr dword_t stream_source_engine =
         3; // the sink word at the probe address's low ten bits, and the mix
 constexpr dword_t stream_source_dump =
-        4; // the register file, a register a pass: its index and its word
+        4; // DMEM, a register a pass: its address and its word
 constexpr dword_t stream_source_mask = 7; // CTRL[6:4]
 
 // The note-on stroke: written at every note-on as {toggle, voice}, the

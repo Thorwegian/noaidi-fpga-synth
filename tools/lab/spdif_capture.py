@@ -225,6 +225,9 @@ STREAM_CRC_POLYNOMIAL = 0x04C11DB7
 STREAM_LFSR_SEED = 1
 STREAM_LFSR_TAPS = 0x00400007
 SOURCE_LFSR, SOURCE_COUNTER, SOURCE_PROBE, SOURCE_ENGINE, SOURCE_DUMP = 0, 1, 2, 3, 4
+# DMEM's two files, each (first, count), the sink area between them (app/main/csp/csp.hpp)
+REGISTER_FILES = ((0x000, 0x800), (0xC00, 0x400))
+REGISTER_COUNT = sum(count for _, count in REGISTER_FILES)
 
 
 def crc32_words(words):
@@ -310,9 +313,9 @@ def analyse_stream(samples, probe_counter=False):
                 for _ in range(63):
                     lfsr = lfsr_32_steps(lfsr)
         elif source == SOURCE_DUMP:
-            # the register file: a register a pass, its index in the top 11 bits, its word in the low 18
+            # DMEM: a register a pass, its address in the top 12 bits, its word in the low 18
             for word in payload:
-                registers[word >> 21] = word & 0x3FFFF
+                registers[word >> 20] = word & 0x3FFFF
                 dump_words += 1
             if lfsr is not None:
                 for _ in range(63):
@@ -357,8 +360,8 @@ def analyse_stream(samples, probe_counter=False):
         for (even, odd), count in sorted(probe_pairs.items(), key=lambda item: -item[1])[:8]:
             print("probe pair: even %05x odd %05x in %d frames" % (even, odd, count))
     if dump_words:
-        print("dump: %d registers of 2048 seen in %d words (%.1f times each)" % (
-            len(registers), dump_words, dump_words / max(len(registers), 1)))
+        print("dump: %d registers of %d seen in %d words (%.1f times each)" % (
+            len(registers), REGISTER_COUNT, dump_words, dump_words / max(len(registers), 1)))
     if sink_words:
         def signed18(raw):
             return raw - 0x40000 if raw & 0x20000 else raw
@@ -392,15 +395,16 @@ def write_dump(registers, path, before=""):
     carries the pass counter's register before the run, as chip_check.py writes it."""
     with open(path, "w") as out:
         out.write("# before the run: %s\n" % before)
-        for even in range(0, 2048, 2):
-            if even not in registers and even + 1 not in registers:
-                continue
-            fields = []
-            for address in (even, even + 1):
-                if address in registers:
-                    raw = registers[address]
-                    fields.append("%03x: %05x (%d)" % (address, raw, raw - 0x40000 if raw & 0x20000 else raw))
-            out.write("  " + "   ".join(fields) + "\n")
+        for first, count in REGISTER_FILES:
+            for even in range(first, first + count, 2):
+                if even not in registers and even + 1 not in registers:
+                    continue
+                fields = []
+                for address in (even, even + 1):
+                    if address in registers:
+                        raw = registers[address]
+                        fields.append("%03x: %05x (%d)" % (address, raw, raw - 0x40000 if raw & 0x20000 else raw))
+                out.write("  " + "   ".join(fields) + "\n")
 
 
 def capture_stream(seconds, device, keep):

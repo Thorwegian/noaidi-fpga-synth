@@ -144,9 +144,11 @@ control signal once a pass. The instruction set is
   of its own, and the ROM's image is the assembler's, loaded with the
   program as one **image**.
 - **IMEM** — the instruction memory, 2048 rows of one qword, eight blocks
-  of 2048 × 9. **DMEM** — the data memory, the **register file**: 2048
-  registers, kept as three copies (one per read port R, X, Y), each an even
-  and an odd **bank** for the pairs.
+  of 2048 × 9. **DMEM** — the data memory, the **register file**: 3072
+  registers in two **files**, the low one (`0x000–0x7FF`) below the sink
+  area and the high one (`0xC00–0xFFF`) above it, kept as three copies (one
+  per read port R, X, Y), each an even and an odd **bank** for the pairs, a
+  bank a block for each file.
 - **register** — one place in the file, a word in size, at the address the
   graph laid out for it; a **register pair** is a dword at an even address.
 - **index registers `i`, `j`** — hold the address of a block (a voice, a

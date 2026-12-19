@@ -29,7 +29,7 @@ module tb_spi_bus;
 
     wire        swap, csp_held, test_tone_enable, data_stream_enable;
     wire [1:0]  stream_source;
-    wire [csp_pkg::REGISTER_W-1:0] probe_address;
+    wire [csp_pkg::ADDRESS_W-1:0] probe_address;
     wire [csp_pkg::ADDRESS_W-1:0]  trap_address;                        // the trap's register, as written to dword 0x7
     wire [STROKE_W-1:0]            note_stroke;                         // the note-on stroke, as written to dword 0x1
     logic [SPI_DWORD_W-1:0]        trap_capture = 36'hC_AFE0_0042;      // what dword 0x7 reads: the CSP's capture
@@ -225,11 +225,11 @@ module tb_spi_bus;
         for (j = 0; j < 4; j = j + 1)
             check36($sformatf("status[0x%0h]", 8 + j), read_dwords[j], 36'hA_0000_0000 | 36'(j + 1));
         checkn("probe address parked at power-up", probe_address, csp_pkg::PARK_REGISTER);
-        write_dwords[0] = 36'h2A4;
+        write_dwords[0] = 36'hEA4;                         // a register of the high file
         write_burst(MAP_PROBE_ADDRESS, 1, 1);
-        checkn("probe address written", probe_address, 11'h2A4);
+        checkn("probe address written", probe_address, 12'hEA4);
         read_burst(MAP_PROBE_ADDRESS, 3, 1);
-        check36("probe address read back", read_dwords[0], 36'h2A4);
+        check36("probe address read back", read_dwords[0], 36'hEA4);
         check36("probe even (status 0xD)", read_dwords[1], 36'hA_0000_0006);
         check36("probe odd (status 0xE)", read_dwords[2], 36'hA_0000_0007);
 

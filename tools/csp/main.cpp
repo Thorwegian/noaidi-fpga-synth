@@ -337,7 +337,7 @@ int script_command(const csp::Program &program, int fill,
     if (fill != no_fill) {
         std::printf("csp burst 1 %d %d\n", csp::low_file_count - 1, fill);
         std::printf("csp burst %d %d %d\n", csp::high_file_base,
-                    csp::high_file_base + csp::high_file_count - 1, fill);
+                    csp::high_file_count, fill);
     }
     for (int row = 0; row < image.rom_used; ++row) {
         std::printf("csp rom %d %05x\n", row,

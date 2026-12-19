@@ -325,8 +325,8 @@ int op_stream(int argc, char **argv) {
         engine_link_data_stream(
                 true, static_cast<int>(fpga_map::stream_source_engine));
     } else if (std::strcmp(what, "dump") == 0) {
-        // the register file over the pipe: a register a pass, its index and its word, the whole
-        // file in 43 ms (tools/lab/spdif_capture.py stream --dump, chip_check.py --stream)
+        // DMEM over the pipe: a register a pass, its address and its word
+        // (tools/lab/spdif_capture.py stream --dump, chip_check.py --stream)
         engine_link_data_stream(true,
                                 static_cast<int>(fpga_map::stream_source_dump));
     } else {

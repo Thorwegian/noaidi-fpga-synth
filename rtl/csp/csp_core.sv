@@ -93,9 +93,11 @@ module csp_core (
     output logic [csp_pkg::DMEM_BLOCKS-1:0][csp_pkg::BANK_INDEX_W-1:0] read_y_odd_index,
     input  wire  [csp_pkg::DMEM_BLOCKS-1:0][csp_pkg::DWORD_W-1:0] read_y_pair,
 
-    // the probe's read, through the R copy while the core is idle: asked a cycle ahead of the pins
+    // the probe's read, through the R copy while the core is idle: asked a cycle ahead of the pins, its
+    // pair out three cycles after it was asked, as an instruction's is
     input  wire                              probe_request,
-    input  wire  [csp_pkg::BANK_INDEX_W-1:0] probe_index,
+    input  wire  [csp_pkg::ADDRESS_W-1:0]    probe_address,
+    output logic [csp_pkg::DWORD_W-1:0]      probe_read_pair,
 
     // W: DMEM's write pins, registers too and decoded: a block's enable in each bank, one row, a word for each bank
     output logic [csp_pkg::DMEM_BLOCKS-1:0]  write_even_enable,
@@ -525,8 +527,8 @@ module csp_core (
                                                                    input logic [csp_pkg::DMEM_BLOCK_W-1:0] block);
         block_row = read && address[11] == block ? address[AW-1:1] : csp_pkg::PARK_INDEX;
     endfunction
-    // the R copy's read: the row's, or the probe's pair in the low file
-    wire [11:0] r_read_address = probe_request ? {1'b0, probe_index, 1'b0} : a_r_address;
+    // the R copy's read: the row's, or the probe's pair
+    wire [11:0] r_read_address = probe_request ? probe_address : a_r_address;
     wire        r_read_even    = probe_request || (a_read_r && (a_r_wide || !a_r_address[0]));
     wire        r_read_odd     = probe_request || (a_read_r && (a_r_wide ||  a_r_address[0]));
 
@@ -562,7 +564,7 @@ module csp_core (
             read_y_even_index[block] <= block_row(a_read_y && (a_wide_y || !a_y_address[0]), a_y_address, csp_pkg::DMEM_BLOCK_W'(block));
             read_y_odd_index[block]  <= block_row(a_read_y && (a_wide_y ||  a_y_address[0]), a_y_address, csp_pkg::DMEM_BLOCK_W'(block));
         end
-        r1_r_block <= a_r_address[11];
+        r1_r_block <= r_read_address[11];
         r1_x_block <= a_x_address[11];
         r1_y_block <= a_y_address[11];
     end
@@ -655,6 +657,7 @@ module csp_core (
         end
     endfunction
     wire [35:0] e1_r_pair = pair_of(e1_r_pairs, e1_r_block);
+    assign probe_read_pair = e1_r_pair;
     wire [35:0] e1_x_pair = pair_of(e1_x_pairs, e1_x_block);
     wire [35:0] e1_y_pair = pair_of(e1_y_pairs, e1_y_block);
 

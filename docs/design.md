@@ -359,7 +359,7 @@ of the channel, multiplied by each voice's note and by the channel's bend.
 **Codified as [csp2_isa.md](csp2_isa.md)** (the instruction set) and
 [csp2_architecture.md](csp2_architecture.md) (the machine). In brief:
 partials are dumb sinks — a waveform, a filter type and ten pointers into the
-sink area. Every dynamic value is computed by the CSP, a processor with 2048
+sink area. Every dynamic value is computed by the CSP, a processor with 3072
 registers running its program once per pass (3072 cycles, 24 kHz): the
 envelopes (RC, one step a pass), the LFOs (four shapes), and each voice's
 pitch (note + bend + pitch LFOs + tune), cutoff (envelope + key tracking +
