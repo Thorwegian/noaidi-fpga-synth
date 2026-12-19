@@ -477,14 +477,13 @@ void ProgramBuilder::build(Built &built) const {
                 return;
             }
             for (const int address : access.addresses) {
-                if (address >= 0 && address < register_count) {
-                    cycle = std::max(
-                            cycle,
-                            at_board.ready[static_cast<size_t>(address)]);
-                    if (pair && address + 1 < register_count) {
+                if (is_register(address)) {
+                    cycle = std::max(cycle, at_board.ready[static_cast<size_t>(
+                                                    register_index(address))]);
+                    if (pair && is_register(address + 1)) {
                         cycle = std::max(cycle,
                                          at_board.ready[static_cast<size_t>(
-                                                 address + 1)]);
+                                                 register_index(address + 1))]);
                     }
                 }
             }
@@ -541,12 +540,12 @@ void ProgramBuilder::build(Built &built) const {
                         std::max(at_board.unknown, cycle + result_latency);
             }
             for (const int address : access.addresses) {
-                if (address > 0 && address < register_count) {
-                    at_board.ready[static_cast<size_t>(address)] =
-                            cycle + result_latency;
-                    if (entry.wide && address + 1 < register_count) {
-                        at_board.ready[static_cast<size_t>(address + 1)] =
-                                cycle + result_latency;
+                if (address != 0 && is_register(address)) {
+                    at_board.ready[static_cast<size_t>(
+                            register_index(address))] = cycle + result_latency;
+                    if (entry.wide && is_register(address + 1)) {
+                        at_board.ready[static_cast<size_t>(register_index(
+                                address + 1))] = cycle + result_latency;
                     }
                 }
             }
@@ -730,12 +729,12 @@ void ProgramBuilder::build(Built &built) const {
                             return;
                         }
                         for (const int address : access.addresses) {
-                            if (address >= 0 && address < register_count) {
+                            if (is_register(address)) {
                                 need(row_of_ready[static_cast<size_t>(
-                                        address)]);
-                                if (pair && address + 1 < register_count) {
+                                        register_index(address))]);
+                                if (pair && is_register(address + 1)) {
                                     need(row_of_ready[static_cast<size_t>(
-                                            address + 1)]);
+                                            register_index(address + 1))]);
                                 }
                             }
                         }
@@ -802,13 +801,13 @@ void ProgramBuilder::build(Built &built) const {
                             row_unknown = row;
                         }
                         for (const int address : access.addresses) {
-                            if (address > 0 && address < register_count) {
-                                row_of_ready[static_cast<size_t>(address)] =
-                                        row;
+                            if (address != 0 && is_register(address)) {
+                                row_of_ready[static_cast<size_t>(
+                                        register_index(address))] = row;
                                 if (body_entry.wide
-                                    && address + 1 < register_count) {
+                                    && is_register(address + 1)) {
                                     row_of_ready[static_cast<size_t>(
-                                            address + 1)] = row;
+                                            register_index(address + 1))] = row;
                                 }
                             }
                         }

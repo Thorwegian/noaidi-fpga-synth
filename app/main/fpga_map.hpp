@@ -98,7 +98,7 @@ constexpr int pointer_words       = 4;
 // one its parked reader sits on.
 constexpr uint32_t fifo_door  = 0x06000;
 constexpr int queue_depth     = 511;
-constexpr int address_count   = 0xC00;
+constexpr int address_count   = 0x1000;
 constexpr int writes_per_pass = 48;
 constexpr int word_bits       = 18;
 constexpr uint32_t word_mask  = (uint32_t{1} << word_bits) - 1;

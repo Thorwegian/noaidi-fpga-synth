@@ -53,8 +53,8 @@ namespace csp {
 
 namespace {
 
-constexpr int direct_first  = io_base + io_count; // behind the inputs
-constexpr int high_base     = direct_reach; // DMEM's upper half, through i
+constexpr int direct_first = io_base + io_count; // behind the inputs
+constexpr int high_base = direct_reach; // the low file's upper half, through i
 constexpr int sink_area_end = sink_base + sink_count;
 
 int power_of_two_at_least(int size) {
@@ -315,8 +315,8 @@ int DspGraph::offset(Record inner) const {
 }
 
 DspGraph::Writer DspGraph::writer(int address) const {
-    return address >= 0 && address < register_count
-                   ? writers_[static_cast<size_t>(address)]
+    return is_register(address)
+                   ? writers_[static_cast<size_t>(register_index(address))]
                    : Writer::nobody;
 }
 
@@ -1995,15 +1995,22 @@ struct DspGraph::Lowering {
         return looped;
     }
 
-    // The loops' records from the top of DMEM down, a block of copies each.
-    // Returns where the lowest block begins.
+    // The loops' records, a block of copies each: from the top of the high
+    // file down, and a block the high file has no room left for from the top
+    // of the low file down. Returns where the low file's lowest block begins.
     int lay_loops() {
-        int ceiling = register_count;
+        int high_ceiling = high_file_base + high_file_count;
+        int low_ceiling  = low_file_count;
         for (Loop &loop : loops) {
             const Shape &shape = graph.shapes_[static_cast<size_t>(loop.shape)];
-            ceiling = (ceiling - loop.count * loop.stride) / loop.stride
-                      * loop.stride;
-            loop.base = ceiling;
+            const int size     = loop.count * loop.stride;
+            const auto below   = [&](int ceiling) {
+                return (ceiling - size) / loop.stride * loop.stride;
+            };
+            const bool in_high = below(high_ceiling) >= high_file_base;
+            int &ceiling       = in_high ? high_ceiling : low_ceiling;
+            ceiling            = below(ceiling);
+            loop.base          = ceiling;
             if (ceiling < direct_first) {
                 graph.issue("the loops' records do not fit DMEM");
                 return ceiling;
@@ -2042,7 +2049,7 @@ struct DspGraph::Lowering {
                 }
             }
         }
-        return ceiling;
+        return low_ceiling;
     }
 
     void lay_out() {
@@ -2050,9 +2057,10 @@ struct DspGraph::Lowering {
             each.address = none;
         }
         graph.initial_values_.clear();
-        // Straight-line code reaches the lower half directly and the upper
-        // half through i. With a loop in the program i is the loops', and
-        // straight-line code has the lower half below the loops' records.
+        // Straight-line code reaches the low file's lower half directly and
+        // its upper half through i. With a loop in the program i is the
+        // loops', and straight-line code has the lower half below the loops'
+        // records.
         const int ceiling = lay_loops();
         const bool upper  = loops.empty();
         int direct = direct_first, high = high_base;
@@ -2089,13 +2097,13 @@ struct DspGraph::Lowering {
                 high += size;
             }
         }
-        if (high > register_count) {
-            graph.issue("the graph's words do not fit DMEM: "
-                        + std::to_string(high - register_count) + " too many");
+        if (high > low_file_count) {
+            graph.issue("the graph's words do not fit DMEM's low file: "
+                        + std::to_string(high - low_file_count) + " too many");
         }
         if (direct > direct_end) {
             graph.issue("the graph's words do not fit below "
-                        + std::string(upper ? "DMEM's upper half"
+                        + std::string(upper ? "the low file's upper half"
                                             : "the loops' records")
                         + ": " + std::to_string(direct - direct_end)
                         + " too many");
@@ -2110,7 +2118,7 @@ struct DspGraph::Lowering {
             const Node &root = nodes[static_cast<size_t>(
                     storage_root(static_cast<int32_t>(at)))];
             each.address     = root.address;
-            if (each.address == none || each.address >= register_count) {
+            if (each.address == none || !is_register(each.address)) {
                 continue;
             }
             const Writer writer =
@@ -2119,14 +2127,14 @@ struct DspGraph::Lowering {
                             : Writer::program;
             const int size = each.width == Width::dword ? 2 : 1;
             for (int word = 0; word < size; ++word) {
-                Writer &slot = graph.writers_[static_cast<size_t>(each.address
-                                                                  + word)];
+                Writer &slot = graph.writers_[static_cast<size_t>(
+                        register_index(each.address + word))];
                 slot         = slot == Writer::program ? slot : writer;
             }
         }
         for (const InitialValue &initial : graph.initial_values_) {
-            graph.writers_[static_cast<size_t>(initial.address)] =
-                    Writer::firmware;
+            graph.writers_[static_cast<size_t>(
+                    register_index(initial.address))] = Writer::firmware;
         }
     }
 

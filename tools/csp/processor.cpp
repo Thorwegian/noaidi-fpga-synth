@@ -190,7 +190,7 @@ int Processor::apply_window(int limit) {
     while (applied < limit && !queue_.empty() && queue_.front().committed) {
         const QueuedWrite queued = queue_.front();
         queue_.pop_front();
-        if (queued.address > 0 && queued.address < register_count
+        if (queued.address != 0 && is_register(queued.address)
             && !is_input(queued.address)) {
             registers_[queued.address] = queued.raw;
         } else if (is_sink(queued.address)) {
@@ -206,7 +206,7 @@ int Processor::apply_window(int limit) {
 // ---- observation ----------------------------------------------------------
 
 int32_t Processor::read(int address) const {
-    return address > 0 && address < register_count ? registers_[address] : 0;
+    return address != 0 && is_register(address) ? registers_[address] : 0;
 }
 
 int64_t Processor::read_wide(int address) const {
@@ -277,7 +277,7 @@ int Processor::resolve_checked(const Operand &operand, PassState &state) const {
 
 void Processor::check_ready(int address, bool wide, PassState &state) const {
     for (int reg = address; reg < address + (wide ? 2 : 1); ++reg) {
-        if (reg > 0 && reg < register_count
+        if (reg != 0 && is_register(reg)
             && state.scoreboard.register_ready[reg] > state.cycle) {
             char text[96];
             std::snprintf(
@@ -297,7 +297,7 @@ int32_t Processor::read_operand(const Operand &operand, int32_t immediate,
         return immediate;
     }
     const int address = resolve_checked(operand, state);
-    if (address >= register_count) {
+    if (!is_register(address)) {
         state.report.errors.push_back("read from " + hex(address)
                                       + ", outside the register file");
         return 0;
@@ -311,7 +311,7 @@ int32_t Processor::read_operand(const Operand &operand, int32_t immediate,
 
 int64_t Processor::read_wide_operand(const Operand &operand, PassState &state) {
     const int address = resolve_checked(operand, state);
-    if (address < 0 || address % 2 != 0 || address + 1 >= register_count) {
+    if (address % 2 != 0 || !is_register(address)) {
         state.report.errors.push_back("wide read from " + hex(address)
                                       + ", not an even register");
         return 0;
@@ -335,7 +335,7 @@ void Processor::write_operand(const Operand &operand, int32_t raw,
         state.report.errors.push_back("write to input " + hex(address));
         return;
     }
-    if (address < register_count) {
+    if (is_register(address)) {
         note_access(address, true, state);
         registers_[address] = raw;
         if (trace_) {
@@ -363,8 +363,7 @@ void Processor::write_wide_operand(const Operand &operand, int64_t raw,
     if (address == 0) {
         return;
     }
-    if (address % 2 != 0 || address + 1 >= register_count
-        || is_input(address)) {
+    if (address % 2 != 0 || !is_register(address) || is_input(address)) {
         state.report.errors.push_back("wide write to " + hex(address)
                                       + ", not an even, writable register");
         return;
@@ -389,11 +388,10 @@ void Processor::note_writes(const Decoded &decoded, PassState &state) {
     const Control &control = decoded.control;
     if (control.writes == Writes::word || control.writes == Writes::pair) {
         const int address = resolve(decoded.word.r);
-        if (address > 0 && address < register_count) {
+        if (address != 0 && is_register(address)) {
             state.scoreboard.register_ready[address] =
                     state.cycle + result_latency;
-            if (control.writes == Writes::pair
-                && address + 1 < register_count) {
+            if (control.writes == Writes::pair && is_register(address + 1)) {
                 state.scoreboard.register_ready[address + 1] =
                         state.cycle + result_latency;
             }
@@ -411,7 +409,7 @@ void Processor::note_writes(const Decoded &decoded, PassState &state) {
 // Note a register access inside a vector loop: an element must not read a
 // register another element writes.
 void Processor::note_access(int address, bool write, PassState &state) const {
-    if (!state.vector || address <= 0 || address >= register_count) {
+    if (!state.vector || address == 0 || !is_register(address)) {
         return;
     }
     VectorRun &run = *state.vector;

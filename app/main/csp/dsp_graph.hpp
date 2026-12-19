@@ -55,7 +55,8 @@
 // (docs/csp2_isa.md sections 5 and 8).
 //
 // The layout goes by reach. A loop's copies lie in records of one layout, a
-// power-of-two stride apart, from the top of DMEM down. The loop's index
+// power-of-two stride apart, from the top of DMEM's high file down and then
+// from the top of its low file. The loop's index
 // register reaches the element's record, in which a word holds one value
 // after another where their lives do not meet. An element's block of sinks
 // is reached through a pointer in its record, a word the firmware sets when
@@ -239,7 +240,7 @@ private:
     std::vector<RecordLayout> records_;
     std::vector<std::vector<int32_t>> target_sets_; // a pointer's records
     std::vector<std::pair<int32_t, Wire>> sinks_;   // address, value
-    std::vector<Writer> writers_;                   // by DMEM address
+    std::vector<Writer> writers_;                   // by csp::register_index
     std::vector<Shape> shapes_;
     std::vector<CopySet> copy_sets_; // what copy_sets() reports of them
     std::vector<InitialValue> initial_values_;

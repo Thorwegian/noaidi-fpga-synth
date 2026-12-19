@@ -126,8 +126,8 @@ private:
     // and the index registers are per element inside a
     // vector loop (run_vector swaps them with the element).
     struct Scoreboard {
-        std::array<int64_t, register_count> register_ready{};
-        int64_t state_ready = 0; // the flags
+        std::array<int64_t, address_space> register_ready{}; // by address
+        int64_t state_ready = 0;                             // the flags
         std::array<int64_t, 2> index_ready{};
     };
 
@@ -175,7 +175,7 @@ private:
     void set_flags(int64_t result, bool overflow);
     int apply_window(int limit);
 
-    std::array<int32_t, register_count> registers_{};
+    std::array<int32_t, address_space> registers_{}; // by address
     std::array<std::array<int32_t, sink_count>, 2> sink_pages_{};
     int active_page_ = 0;
     std::set<int> owned_sinks_;

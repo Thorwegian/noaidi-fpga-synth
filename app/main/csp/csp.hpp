@@ -13,19 +13,42 @@
 
 #include <array>
 #include <cstdint>
+#include <ranges>
 #include <string_view>
 
 namespace csp {
 
 // ---- sizes ---------------------------------------------------------------
 
-constexpr int register_count = 2048;  // DMEM: 0x000–0x7FF
-constexpr int sink_base      = 0x800; // the sink area: 0x800–0xBFF
-constexpr int sink_count     = 1024;
-constexpr int address_space  = 4096;  // what i and j can address
-constexpr int io_base        = 0x040; // read-only inputs
-constexpr int io_count       = 32;
-constexpr int direct_reach   = 1024; // a direct operand: 0–1023
+constexpr int low_file_count  = 2048;  // DMEM's low file: 0x000–0x7FF
+constexpr int sink_base       = 0x800; // the sink area: 0x800–0xBFF
+constexpr int sink_count      = 1024;
+constexpr int high_file_base  = 0xC00; // DMEM's high file: 0xC00–0xFFF
+constexpr int high_file_count = 1024;
+constexpr int register_count  = low_file_count + high_file_count; // DMEM
+constexpr int address_space   = 4096;  // what i and j can address
+constexpr int io_base         = 0x040; // read-only inputs
+constexpr int io_count        = 32;
+constexpr int direct_reach    = 1024; // a direct operand: 0–1023
+
+// An address is a register's in either file: the sink area lies between them.
+constexpr bool is_register(int address) {
+    return (address >= 0 && address < low_file_count)
+           || (address >= high_file_base
+               && address < high_file_base + high_file_count);
+}
+
+// DMEM's addresses in turn, the low file's and then the high file's.
+inline auto registers() {
+    return std::views::iota(0, address_space) | std::views::filter(is_register);
+}
+
+// A register's place among DMEM's words, in that order: the index of a table
+// that holds one entry a register.
+constexpr int register_index(int address) {
+    return address < low_file_count ? address
+                                    : address - high_file_base + low_file_count;
+}
 constexpr int program_rows =
         2048; // IMEM's rows: eight blocks of 2048 × 9 (#271)
 constexpr int program_limit =

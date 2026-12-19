@@ -636,7 +636,7 @@ void SoundEngine::set_up(Writes &writes) {
     // Every word the engine owns, at zero: a source the program reads is in
     // the image whatever the register file held before, so a channel nobody
     // plays on computes nothing the register file left it (issue #238).
-    for (int at = 0; at < csp::register_count; ++at) {
+    for (const int at : csp::registers()) {
         if (graph().writer(at) == Graph::Writer::firmware) {
             put(writes, at, 0);
         }

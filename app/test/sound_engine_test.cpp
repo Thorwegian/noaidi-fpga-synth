@@ -166,7 +166,7 @@ void test_set_up() {
     // every word the engine owns is in the image, so the program reads
     // nothing the register file held before (issue #238)
     bool every_word = true;
-    for (int address = 0; address < csp::register_count; ++address) {
+    for (const int address : csp::registers()) {
         every_word =
                 every_word
                 && (played.graph().writer(address) != Graph::Writer::firmware
@@ -223,7 +223,7 @@ void test_set_up() {
                   && link.state.at(Wiring::zero_sink) == 0,
           "the zero sink is written zero");
     for (const Write &write : link.swaps.front()) {
-        check(write.address > 0 && write.address < 0xC00,
+        check(write.address > 0 && write.address < csp::address_space,
               "writes stay in the registers and sinks");
     }
     check(link.pointers.size()
@@ -772,7 +772,7 @@ void test_reload() {
     Recorder &link      = played.link;
     SoundEngine &engine = played.engine;
     auto every_word     = [&] {
-        for (int address = 0; address < csp::register_count; ++address) {
+        for (const int address : csp::registers()) {
             if (played.graph().writer(address) == Graph::Writer::firmware
                 && link.state.count(address) == 0) {
                 return false;

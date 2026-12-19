@@ -5,7 +5,7 @@
 //
 // Runs the same programs and firmware writes on the RTL (Verilated
 // tb_csp_cosim.sv) and on the reference model, and after every pass
-// compares everything a program can leave behind: all 2048 registers, the
+// compares everything a program can leave behind: every register, the
 // published sink page, i, j, the flags, the cycles the
 // pass took, and that DMEM's row rule held at every edge. Programs come from
 // three places: the boot self-test, built as the firmware builds it, and some
@@ -134,7 +134,7 @@ private:
             }
             ++differences;
         };
-        for (int address = 0; address < csp::register_count; ++address) {
+        for (const int address : csp::registers()) {
             if (rtl_.reg(address) != model_.read(address)) {
                 char where[32];
                 std::snprintf(where, sizeof where, "register 0x%03x", address);
@@ -250,6 +250,16 @@ std::vector<FirmwareWrite> directed_setup() {
         setup.push_back({0x200 + 8 * item, word_of(0.125 * (item - 8))});
         setup.push_back({0x200 + 8 * item + 1, word_of(0.0625 * item)});
     }
+    // the high file's registers that checks/high_file.s names, and the low
+    // file's on the same rows of their blocks
+    for (const int block : {0xC40, 0xFF8}) {
+        for (int word = 0; word < 8; ++word) {
+            setup.push_back({block + word,
+                             static_cast<int32_t>(random() % 60000) - 30000});
+            setup.push_back({block - csp::sink_base + word,
+                             static_cast<int32_t>(random() % 60000) - 30000});
+        }
+    }
     return setup;
 }
 
@@ -298,6 +308,7 @@ void run_directed(VerilatedContext &context) {
             {"vector_back_to_back",
              program_file("checks/vector_back_to_back.s"), 24},
             {"pair", program_file("checks/pair.s"), 24},
+            {"high_file", program_file("checks/high_file.s"), 24},
             {"flags", program_file("checks/flags.s"), 24},
             {"index_wait", program_file("checks/index_wait.s"), 24},
             {"arithmetic", std::string(registers) + R"(
@@ -393,125 +404,6 @@ end:
                               setup)
                     != 0;
     }
-}
-
-// ---- the high file: the RTL alone -----------------------------------------------------------------
-//
-// DMEM's high file (0xC00–0xFFF) is the RTL's only: the reference model's registers end at 0x7FF.
-// So this program runs on the RTL and is held to values worked out here. Its rows read a
-// register of the high file only from the pass before, since the assembler lays no wait for a
-// write it does not know of: a copy settles in two passes, and a sum is stated pass by pass.
-
-void run_high_file(VerilatedContext &context) {
-    const csp::Program program = csp::assemble(R"(
-        .reg A_, 0x060
-        .reg B_, 0x061
-        .reg C_, 0x062
-        .dword W_, 0x064
-        .dword V_, 0x066
-        .block HIGH
-        .field P, 1
-        .field Q, 1
-        .field R, 1
-        .field S, 1
-        .field D, 2
-        .field TOP_EVEN, 1
-        .field TOP_ODD, 1
-        .end
-            IDX    i, =#0xC40, 0
-            IDX    j, =#0xFF8, 0
-            MAC.d  V_, A_, [i+D]                ; V += D, a dword read of the high file
-            MAC.d  [i+D], A_, W_                ; D += W, a dword written to it
-            MAC    [i+R], 0, [i+P], =1.0        ; an even word of it to an even word of it
-            ADD3   [i+S], 0, [i+Q], B_          ; an odd word of it and a word of the low file
-            MAC    C_, 0, [i+R], =1.0           ; a word of it to the low file
-            MAC    [j+TOP_EVEN], 0, [j+TOP_ODD], =1.0   ; the file's last pair
-            IDX    i, =#0x800, 0
-            MAC    [i+5], 0, [j+TOP_ODD], =1.0  ; a word of it to a sink
-)");
-    for (const csp::Diagnostic &diagnostic : program.diagnostics) {
-        if (diagnostic.error) {
-            std::printf("high file, line %d: %s\n", diagnostic.line,
-                        diagnostic.message.c_str());
-            ++failures;
-            return;
-        }
-    }
-    constexpr int high = 0xC40, low = 0x440, top = 0xFF8;
-    constexpr int p = -6144, q = 4096, b = 2048, last = 24576;
-    constexpr int64_t w     = (int64_t{0x123} << 18) | 0x15555;
-    constexpr int passes    = 4;
-    constexpr int untouched = 0x2AAAA - 0x40000; // a pattern of the low file
-    const std::vector<FirmwareWrite> setup = {
-            {0x060, 16384},
-            {0x061, b},
-            {0x064, 0x123},
-            {0x065, 0x15555},
-            {0x066, 0},
-            {0x067, 0},
-            {high + 0, p},
-            {high + 1, q},
-            {high + 4, 0},
-            {high + 5, 0},
-            {top + 7, last},
-            // the rows of the low file's blocks that the high file's rows share
-            {low + 0, untouched},
-            {low + 1, untouched},
-            {low + 2, untouched},
-            {low + 3, untouched},
-            {low + 4, untouched},
-            {low + 5, untouched},
-            {0x7FE, untouched},
-            {0x7FF, untouched},
-    };
-    Rtl rtl(context);
-    rtl.hold(true);
-    rtl.load(program.image);
-    rtl.pass();
-    for (const FirmwareWrite &write : setup) {
-        rtl.write(write.address, write.raw);
-    }
-    rtl.swap();
-    rtl.pass();
-    rtl.pass();
-    rtl.hold(false);
-    for (int pass = 0; pass < passes; ++pass) {
-        rtl.pass();
-    }
-    int differences   = 0;
-    const auto expect = [&](const char *what, int64_t rtl_value,
-                            int64_t value) {
-        if (rtl_value != value) {
-            std::printf("  high file: %s rtl %" PRId64 " expected %" PRId64
-                        "\n",
-                        what, rtl_value, value);
-            ++differences;
-        }
-    };
-    const auto pair = [&](int address) {
-        return (static_cast<int64_t>(rtl.reg(address)) << 18)
-               | (rtl.reg(address + 1) & 0x3FFFF);
-    };
-    expect("the firmware's even word", rtl.reg(high + 0), p);
-    expect("the firmware's odd word", rtl.reg(high + 1), q);
-    expect("an even word copied", rtl.reg(high + 2), p);
-    expect("an odd word summed", rtl.reg(high + 3), q + b);
-    expect("a dword summed", pair(high + 4), passes * w);
-    expect("a dword read", pair(0x066), w * passes * (passes - 1) / 2);
-    expect("a word to the low file", rtl.reg(0x062), p);
-    expect("the last pair", rtl.reg(top + 6), last);
-    expect("a word to a sink", rtl.sink(5), last);
-    for (int offset = 0; offset < 6; ++offset) {
-        expect("the low file's word on the same row", rtl.reg(low + offset),
-               untouched);
-    }
-    expect("the low file's last pair, even", rtl.reg(0x7FE), untouched);
-    expect("the low file's last pair, odd", rtl.reg(0x7FF), untouched);
-    expect("row rule violations", rtl.row_rule_violations(), 0);
-    expect("FIFO drops", rtl.fifo_dropped(), 0);
-    std::printf("high file: %s (%d rows, the RTL alone)\n",
-                differences == 0 ? "ok" : "DIFFERS", program.image.length);
-    failures += differences != 0;
 }
 
 // ---- the Noaidi's program ------------------------------------------------------------------------
@@ -627,9 +519,10 @@ public:
 
     std::vector<FirmwareWrite> setup() {
         std::vector<FirmwareWrite> writes;
-        for (int address = 0x001; address < 0x800; ++address) {
-            if (address >= csp::io_base
-                && address < csp::io_base + csp::io_count) {
+        for (const int address : csp::registers()) {
+            if (address == 0
+                || (address >= csp::io_base
+                    && address < csp::io_base + csp::io_count)) {
                 continue;
             }
             writes.push_back({address, word()});
@@ -669,10 +562,12 @@ private:
         return which == Index::i ? i_valid_ : j_valid_;
     }
 
-    // IDX to a 64-aligned block of registers (or of sinks, for a sink group)
+    // IDX to a 64-aligned block of registers, of either file (or of sinks,
+    // for a sink group)
     void point(csp::ProgramBuilder &b, Index which, int base = -1) {
         if (base < 0) {
-            base = 0x100 + 64 * pick(0, 9);
+            base = chance(3) ? csp::high_file_base + 64 * pick(0, 15)
+                             : 0x100 + 64 * pick(0, 9);
         }
         b.idx(which, csp::Source::imm(base),
               csp::Source::reg(csp::Operand::direct(0)));
@@ -941,7 +836,6 @@ int main(int argc, char **argv) {
     const int programs =
             argc > 2 && argv[2][0] != '+' ? std::atoi(argv[2]) : 200;
     run_directed(context);
-    run_high_file(context);
     run_noaidi(context);
     run_random(context, seed, programs);
     std::printf("\n%d passes compared on both\n", CoSim::passes_run);

@@ -220,7 +220,7 @@ int simulate_command(const csp::Program &program, int passes,
         }
     }
     if (dump) {
-        for (int address = 0; address < csp::register_count; ++address) {
+        for (const int address : csp::registers()) {
             std::printf("%03x %05x\n", address,
                         processor.read(address) & 0x3FFFF);
         }
@@ -335,7 +335,9 @@ int script_command(const csp::Program &program, int fill,
     const csp::Image &image = program.image;
     std::printf("csp hold\n");
     if (fill != no_fill) {
-        std::printf("csp burst 1 %d %d\n", csp::register_count - 1, fill);
+        std::printf("csp burst 1 %d %d\n", csp::low_file_count - 1, fill);
+        std::printf("csp burst %d %d %d\n", csp::high_file_base,
+                    csp::high_file_base + csp::high_file_count - 1, fill);
     }
     for (int row = 0; row < image.rom_used; ++row) {
         std::printf("csp rom %d %05x\n", row,
@@ -365,8 +367,8 @@ int match_command(const csp::Program &program, const std::string &chip_path,
         std::fprintf(stderr, "cannot read %s\n", chip_path.c_str());
         return 2;
     }
-    std::vector<int32_t> chip(csp::register_count, 0);
-    std::vector<bool> seen(csp::register_count, false);
+    std::vector<int32_t> chip(csp::address_space, 0); // by address
+    std::vector<bool> seen(csp::address_space, false);
     // "# before the run: 040: hhhhh" (tools/lab/chip_check.py): the pass counter's register
     // as the first pass read it, the number the run before this one left there.
     constexpr int32_t no_value   = -1;
@@ -409,7 +411,7 @@ int match_command(const csp::Program &program, const std::string &chip_path,
                         line.substr(value_start, value_end - value_start)
                                 .c_str(),
                         nullptr, 16);
-                if (address >= 0 && address < csp::register_count) {
+                if (csp::is_register(address)) {
                     chip[static_cast<size_t>(address)] = static_cast<int32_t>(
                             csp::sign_extend(raw, csp::word_bits));
                     seen[static_cast<size_t>(address)] = true;
@@ -421,9 +423,10 @@ int match_command(const csp::Program &program, const std::string &chip_path,
     csp::Processor model;
     model.load(program.image);
     if (fill != no_fill) {
-        for (int address = 1; address < csp::register_count; ++address) {
-            if (address >= csp::io_base
-                && address < csp::io_base + csp::io_count) {
+        for (const int address : csp::registers()) {
+            if (address == 0
+                || (address >= csp::io_base
+                    && address < csp::io_base + csp::io_count)) {
                 continue;
             }
             model.write(address, fill_value(address, fill));
@@ -465,8 +468,8 @@ int match_command(const csp::Program &program, const std::string &chip_path,
     }
     std::printf("the chip ran %d passes\n", passes);
     int differing = 0;
-    for (int address = 1; address < csp::register_count; ++address) {
-        if (!seen[static_cast<size_t>(address)]) {
+    for (const int address : csp::registers()) {
+        if (address == 0 || !seen[static_cast<size_t>(address)]) {
             continue;
         }
         if (address >= csp::io_base && address < csp::io_base + csp::io_count) {

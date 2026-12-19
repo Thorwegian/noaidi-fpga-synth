@@ -87,7 +87,7 @@ public:
 
     // ---- the link ----------------------------------------------------------
 
-    // A register or a sink word, by address (0x000–0xBFF), and its raw value.
+    // A register or a sink word, by address (0x000–0xFFF), and its raw value.
     struct Write {
         int address;
         int32_t raw;

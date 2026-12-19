@@ -1384,7 +1384,7 @@ void test_todays_synth() {
         return;
     }
     int direct = 0, upper = 0;
-    for (int address = 0; address < csp::register_count; ++address) {
+    for (const int address : csp::registers()) {
         if (graph.writer(address) != Graph::Writer::nobody) {
             ++(address < csp::direct_reach ? direct : upper);
         }
