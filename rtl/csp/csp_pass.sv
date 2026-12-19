@@ -97,11 +97,12 @@ module csp_pass (
     always_ff @(posedge clk) head_dword_q <= fifo_head_dword;
 
     wire [csp_pkg::ADDRESS_W-1:0] head_address = head_dword_q[csp_pkg::DWORD_ADDRESS_LOW +: csp_pkg::ADDRESS_W];
-    wire                 head_is_register = head_address < csp_pkg::ADDRESS_W'(csp_pkg::REGISTER_COUNT)
-                                            && !(head_address >= csp_pkg::ADDRESS_W'(csp_pkg::IO_BASE)
-                                                 && head_address < csp_pkg::ADDRESS_W'(csp_pkg::IO_BASE + csp_pkg::IO_COUNT));
+    // the sink area lies between DMEM's two files, and every other address is a register's
     wire                 head_is_sink     = head_address >= csp_pkg::ADDRESS_W'(csp_pkg::SINK_BASE)
                                             && head_address < csp_pkg::ADDRESS_W'(csp_pkg::SINK_BASE + csp_pkg::SINK_COUNT);
+    wire                 head_is_register = !head_is_sink
+                                            && !(head_address >= csp_pkg::ADDRESS_W'(csp_pkg::IO_BASE)
+                                                 && head_address < csp_pkg::ADDRESS_W'(csp_pkg::IO_BASE + csp_pkg::IO_COUNT));
     // The pass counter, for the next pass, into the input register the program reads it from
     wire counter_write_now = cycle == csp_pkg::CYCLE_W'(csp_pkg::COUNTER_CYCLE) && program_ran;
     wire [31:0] next_pass  = pass_counter + 32'd1;

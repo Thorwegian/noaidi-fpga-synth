@@ -118,7 +118,14 @@ module tb_csp_cosim (
 
     function int cosim_register(input int address);
         logic [csp_pkg::WORD_W-1:0] word;
-        word = address[0] ? u_csp.u_dmem_r.odd_bank[address >> 1] : u_csp.u_dmem_r.even_bank[address >> 1];
+        logic [csp_pkg::BANK_INDEX_W-1:0] row;
+        row = address[csp_pkg::BANK_INDEX_W:1];
+        unique case ({address[11], address[0]})
+            2'b00: word = u_csp.u_dmem_r.g_block[0].u_even.rows[row];
+            2'b01: word = u_csp.u_dmem_r.g_block[0].u_odd.rows[row];
+            2'b10: word = u_csp.u_dmem_r.g_block[1].u_even.rows[row];
+            2'b11: word = u_csp.u_dmem_r.g_block[1].u_odd.rows[row];
+        endcase
         return int'($signed(word));
     endfunction
 

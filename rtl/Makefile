@@ -39,7 +39,7 @@ PKG = synth_pkg.sv
 BUILD_TIME := $(shell date +%s)
 BUILD_HASH := $(shell sh -c 'h=$$(git rev-parse --short=8 HEAD 2>/dev/null || echo 0); [ -n "$$(git status --porcelain --untracked-files=no 2>/dev/null)" ] && h=0; printf %d 0x$$h')
 BUILD_DEFINES = -DBUILD_TIME=$(BUILD_TIME) -DBUILD_HASH=$(BUILD_HASH)
-CSP = csp/csp_pkg.sv csp/csp_imem.sv csp/csp_decode_rom.sv csp/csp_write_fifo.sv csp/csp_dmem.sv csp/csp_pass.sv \
+CSP = csp/csp_pkg.sv csp/csp_imem.sv csp/csp_decode_rom.sv csp/csp_write_fifo.sv csp/csp_dmem_block.sv csp/csp_dmem.sv csp/csp_pass.sv \
       csp/csp_multiply_add.sv csp/csp_core.sv csp/csp.sv
 SINK = csp/csp_sink_area.sv
 AUDIO = dsp/partial_pipeline.sv dsp/noise_source.sv dsp/delay_line.sv dsp/svf_tpt.sv dsp/master_limiter.sv dsp/output_lpf.sv

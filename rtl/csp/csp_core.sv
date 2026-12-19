@@ -82,24 +82,24 @@ module csp_core (
     input  wire  [csp_pkg::ROM_W-1:0]        control_word,
 
     // R1 and R2: DMEM's three read copies — R (the result, as the A operand), X and Y. The pins are
-    // registers: each bank's row, the parked row when the bank is not read.
-    output logic [csp_pkg::BANK_INDEX_W-1:0] read_r_even_index,
-    output logic [csp_pkg::BANK_INDEX_W-1:0] read_r_odd_index,
-    input  wire  [csp_pkg::DWORD_W-1:0]       read_r_pair,
-    output logic [csp_pkg::BANK_INDEX_W-1:0] read_x_even_index,
-    output logic [csp_pkg::BANK_INDEX_W-1:0] read_x_odd_index,
-    input  wire  [csp_pkg::DWORD_W-1:0]       read_x_pair,
-    output logic [csp_pkg::BANK_INDEX_W-1:0] read_y_even_index,
-    output logic [csp_pkg::BANK_INDEX_W-1:0] read_y_odd_index,
-    input  wire  [csp_pkg::DWORD_W-1:0]       read_y_pair,
+    // registers: each block's row, the parked row when the block is not read. Every block's pair comes back.
+    output logic [csp_pkg::DMEM_BLOCKS-1:0][csp_pkg::BANK_INDEX_W-1:0] read_r_even_index,
+    output logic [csp_pkg::DMEM_BLOCKS-1:0][csp_pkg::BANK_INDEX_W-1:0] read_r_odd_index,
+    input  wire  [csp_pkg::DMEM_BLOCKS-1:0][csp_pkg::DWORD_W-1:0] read_r_pair,
+    output logic [csp_pkg::DMEM_BLOCKS-1:0][csp_pkg::BANK_INDEX_W-1:0] read_x_even_index,
+    output logic [csp_pkg::DMEM_BLOCKS-1:0][csp_pkg::BANK_INDEX_W-1:0] read_x_odd_index,
+    input  wire  [csp_pkg::DMEM_BLOCKS-1:0][csp_pkg::DWORD_W-1:0] read_x_pair,
+    output logic [csp_pkg::DMEM_BLOCKS-1:0][csp_pkg::BANK_INDEX_W-1:0] read_y_even_index,
+    output logic [csp_pkg::DMEM_BLOCKS-1:0][csp_pkg::BANK_INDEX_W-1:0] read_y_odd_index,
+    input  wire  [csp_pkg::DMEM_BLOCKS-1:0][csp_pkg::DWORD_W-1:0] read_y_pair,
 
     // the probe's read, through the R copy while the core is idle: asked a cycle ahead of the pins
     input  wire                              probe_request,
     input  wire  [csp_pkg::BANK_INDEX_W-1:0] probe_index,
 
-    // W: DMEM's write pins, registers too and decoded: a bank's enable, one row, a word for each bank
-    output logic                             write_even_enable,
-    output logic                             write_odd_enable,
+    // W: DMEM's write pins, registers too and decoded: a block's enable in each bank, one row, a word for each bank
+    output logic [csp_pkg::DMEM_BLOCKS-1:0]  write_even_enable,
+    output logic [csp_pkg::DMEM_BLOCKS-1:0]  write_odd_enable,
     output logic [csp_pkg::BANK_INDEX_W-1:0] write_index,
     output logic [csp_pkg::WORD_W-1:0]       write_even_data,
     output logic [csp_pkg::WORD_W-1:0]       write_odd_data,
@@ -141,6 +141,11 @@ module csp_core (
             csp_pkg::MODE_DIRECT: operand_address = {2'b00, operand[9:0]};
             default:              operand_address = 12'd0;
         endcase
+    endfunction
+
+    // an address is a register's in either file: the low one below the sink area, the high one above it
+    function automatic logic is_register(input logic [11:0] address);
+        is_register = address[11:10] != 2'b10;
     endfunction
 
     function automatic logic condition_holds(input logic [3:0] condition, input logic negative, input logic zero, input logic overflow);
@@ -394,9 +399,9 @@ module csp_core (
 
     // which read ports this row uses; the others are parked (a real row only: a
     // bubble's fields are anything, and a read of a row being written loses the write)
-    wire a_read_r = a_present && a_source == csp_pkg::A_SOURCE_RESULT && !a_r_none && !a_r_address[11];
-    wire a_read_x = a_present && a_reads_x && !a_x_immediate && !a_x_address[11];
-    wire a_read_y = a_present && a_reads_y && !a_y_immediate && !a_y_address[11];
+    wire a_read_r = a_present && a_source == csp_pkg::A_SOURCE_RESULT && !a_r_none && is_register(a_r_address);
+    wire a_read_x = a_present && a_reads_x && !a_x_immediate && is_register(a_x_address);
+    wire a_read_y = a_present && a_reads_y && !a_y_immediate && is_register(a_y_address);
 
     // ---- A: loops ---------------------------------------------------------------------------
     wire a_is_loop = a_present && a_live && a_unit == csp_pkg::UNIT_LOOP && !a_sub[1];   // scalar
@@ -514,12 +519,19 @@ module csp_core (
     logic               r1_r_wide, r1_y_wide, r1_x_immediate, r1_y_immediate, r1_r_none;
     logic [11:0]        r1_write_address;
 
-    // a bank's row for the read pins: the row of the address, or the parked row when the bank is not read
-    function automatic logic [csp_pkg::BANK_INDEX_W-1:0] bank_row(input logic read, input logic [AW-1:0] address);
-        bank_row = read ? address[AW-1:1] : csp_pkg::PARK_INDEX;
+    // a block's row for the read pins: the row of the address when the block is the address's and is read,
+    // the parked row otherwise
+    function automatic logic [csp_pkg::BANK_INDEX_W-1:0] block_row(input logic read, input logic [11:0] address,
+                                                                   input logic [csp_pkg::DMEM_BLOCK_W-1:0] block);
+        block_row = read && address[11] == block ? address[AW-1:1] : csp_pkg::PARK_INDEX;
     endfunction
+    // the R copy's read: the row's, or the probe's pair in the low file
+    wire [11:0] r_read_address = probe_request ? {1'b0, probe_index, 1'b0} : a_r_address;
+    wire        r_read_even    = probe_request || (a_read_r && (a_r_wide || !a_r_address[0]));
+    wire        r_read_odd     = probe_request || (a_read_r && (a_r_wide ||  a_r_address[0]));
 
     logic r1_r_odd, r1_x_odd, r1_y_odd;
+    logic [csp_pkg::DMEM_BLOCK_W-1:0] r1_r_block, r1_x_block, r1_y_block;   // the block each read is of
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) r1_live <= 1'b0;
@@ -540,13 +552,19 @@ module csp_core (
         r1_r_odd         <= a_r_address[0];
         r1_x_odd         <= a_x_address[0];
         r1_y_odd         <= a_y_address[0];
-        // the pins: a word read takes the bank of its address and parks the other; a dword read takes both
-        read_r_even_index <= probe_request ? probe_index : bank_row(a_read_r && (a_r_wide || !a_r_address[0]), a_r_address[AW-1:0]);
-        read_r_odd_index  <= probe_request ? probe_index : bank_row(a_read_r && (a_r_wide ||  a_r_address[0]), a_r_address[AW-1:0]);
-        read_x_even_index <= bank_row(a_read_x && !a_x_address[0], a_x_address[AW-1:0]);
-        read_x_odd_index  <= bank_row(a_read_x &&  a_x_address[0], a_x_address[AW-1:0]);
-        read_y_even_index <= bank_row(a_read_y && (a_wide_y || !a_y_address[0]), a_y_address[AW-1:0]);
-        read_y_odd_index  <= bank_row(a_read_y && (a_wide_y ||  a_y_address[0]), a_y_address[AW-1:0]);
+        // the pins: a word read takes the bank of its address and parks the other; a dword read takes both;
+        // either takes the block of its file and parks the other file's
+        for (int block = 0; block < csp_pkg::DMEM_BLOCKS; block++) begin
+            read_r_even_index[block] <= block_row(r_read_even, r_read_address, csp_pkg::DMEM_BLOCK_W'(block));
+            read_r_odd_index[block]  <= block_row(r_read_odd,  r_read_address, csp_pkg::DMEM_BLOCK_W'(block));
+            read_x_even_index[block] <= block_row(a_read_x && !a_x_address[0], a_x_address, csp_pkg::DMEM_BLOCK_W'(block));
+            read_x_odd_index[block]  <= block_row(a_read_x &&  a_x_address[0], a_x_address, csp_pkg::DMEM_BLOCK_W'(block));
+            read_y_even_index[block] <= block_row(a_read_y && (a_wide_y || !a_y_address[0]), a_y_address, csp_pkg::DMEM_BLOCK_W'(block));
+            read_y_odd_index[block]  <= block_row(a_read_y && (a_wide_y ||  a_y_address[0]), a_y_address, csp_pkg::DMEM_BLOCK_W'(block));
+        end
+        r1_r_block <= a_r_address[11];
+        r1_x_block <= a_x_address[11];
+        r1_y_block <= a_y_address[11];
     end
 
     // ---- R2: the words -------------------------------------------------------------------------
@@ -556,6 +574,7 @@ module csp_core (
     logic [23:0]        r2_imm;
     logic               r2_r_wide, r2_y_wide, r2_x_immediate, r2_y_immediate, r2_r_none;
     logic               r2_r_odd, r2_x_odd, r2_y_odd;
+    logic [csp_pkg::DMEM_BLOCK_W-1:0] r2_r_block, r2_x_block, r2_y_block;
     logic [11:0]        r2_write_address;
 
     always_ff @(posedge clk or negedge reset_n) begin
@@ -577,6 +596,9 @@ module csp_core (
         r2_r_odd         <= r1_r_odd;
         r2_x_odd         <= r1_x_odd;
         r2_y_odd         <= r1_y_odd;
+        r2_r_block       <= r1_r_block;
+        r2_x_block       <= r1_x_block;
+        r2_y_block       <= r1_y_block;
     end
 
     // ---- E1: the operands, formatted --------------------------------------------------------------
@@ -585,7 +607,9 @@ module csp_core (
     logic [3:0]         e1_cond;
     logic               e1_r_none;
     logic [11:0]        e1_write_address;
-    logic [35:0]        e1_r_pair, e1_x_pair, e1_y_pair;      // DMEM's words, captured as they came
+    // DMEM's words, captured as they came: every block's pair, and the block each read was of
+    logic [csp_pkg::DMEM_BLOCKS-1:0][35:0] e1_r_pairs, e1_x_pairs, e1_y_pairs;
+    logic [csp_pkg::DMEM_BLOCK_W-1:0]      e1_r_block, e1_x_block, e1_y_block;
     logic               e1_r_odd, e1_x_odd, e1_y_odd, e1_x_immediate, e1_y_immediate;
     logic [17:0]        e1_imm;
 
@@ -600,9 +624,12 @@ module csp_core (
         e1_cond          <= r2_cond;
         e1_r_none        <= r2_r_none;
         e1_write_address <= r2_write_address;
-        e1_r_pair        <= read_r_pair;
-        e1_x_pair        <= read_x_pair;
-        e1_y_pair        <= read_y_pair;
+        e1_r_pairs       <= read_r_pair;
+        e1_x_pairs       <= read_x_pair;
+        e1_y_pairs       <= read_y_pair;
+        e1_r_block       <= r2_r_block;
+        e1_x_block       <= r2_x_block;
+        e1_y_block       <= r2_y_block;
         e1_r_odd         <= r2_r_odd;
         e1_x_odd         <= r2_x_odd;
         e1_y_odd         <= r2_y_odd;
@@ -617,6 +644,19 @@ module csp_core (
     wire       e1_wide_y  = e1_control[8];
     wire [2:0] e1_sub     = e1_control[2:0];
     wire       e1_r_wide  = e1_writes == csp_pkg::WRITES_PAIR;
+
+    // the pair of the block a read was of: one constant select a block, where a computed subscript
+    // into the packed pairs would be built as a multiply
+    function automatic logic [35:0] pair_of(input logic [csp_pkg::DMEM_BLOCKS-1:0][35:0] pairs,
+                                            input logic [csp_pkg::DMEM_BLOCK_W-1:0] block);
+        pair_of = '0;
+        for (int index = 0; index < csp_pkg::DMEM_BLOCKS; index++) begin
+            if (block == csp_pkg::DMEM_BLOCK_W'(index)) pair_of = pairs[index];
+        end
+    endfunction
+    wire [35:0] e1_r_pair = pair_of(e1_r_pairs, e1_r_block);
+    wire [35:0] e1_x_pair = pair_of(e1_x_pairs, e1_x_block);
+    wire [35:0] e1_y_pair = pair_of(e1_y_pairs, e1_y_block);
 
     // the operands, picked out of the words: a word by its address's low bit, or the immediate
     wire [17:0] e1_x_word = e1_x_immediate ? e1_imm : (e1_x_odd ? e1_x_pair[17:0] : e1_x_pair[35:18]);
@@ -1038,23 +1078,27 @@ module csp_core (
     wire result_zero     = e6_r_wide ? e6_zero_high && e6_zero_low : e6_zero_low;
 
     // where the write goes: a register (not an input, which the program never writes), or a sink word
-    wire e5_is_register = !e5_write_address[11];
-    wire e5_is_input    = e5_write_address[10:0] >= 11'(csp_pkg::IO_BASE) && e5_write_address[10:0] < 11'(csp_pkg::IO_BASE + csp_pkg::IO_COUNT);
-    wire e5_is_sink     = e5_write_address[11:10] == 2'b10;
+    wire e5_is_register = is_register(e5_write_address);
+    wire e5_is_input    = e5_write_address >= 12'(csp_pkg::IO_BASE) && e5_write_address < 12'(csp_pkg::IO_BASE + csp_pkg::IO_COUNT);
+    wire e5_is_sink     = !e5_is_register;
     wire e5_writes_dest = e5_live && !e5_r_none && (e5_writes == csp_pkg::WRITES_WORD || e5_writes == csp_pkg::WRITES_PAIR);
 
-    // DMEM's write pins, decoded here so that they come from registers: a bank's enable (a word write
-    // takes the bank of its address, a dword one both, register 0 neither), one row, a word for each bank
+    // DMEM's write pins, decoded here so that they come from registers: a block's enable in each bank (a
+    // word write takes the bank of its address, a dword one both, register 0 neither; either takes the
+    // block of its file), one row, a word for each bank
     wire        e5_register_write = e5_writes_dest && e5_is_register && !e5_is_input;
     wire [AW-1:0] e5_address      = e5_write_address[AW-1:0];
-    wire        e5_discard        = e5_address == '0;
+    wire        e5_discard        = e5_write_address == '0;
     wire        core_even_enable  = e5_register_write && !e5_discard && (e5_r_wide || !e5_address[0]);
     wire        core_odd_enable   = e5_register_write && !e5_discard && (e5_r_wide ||  e5_address[0]);
     // the pass's writes arrive while the core is idle: one word, never a dword
-    wire        extra_is_sink     = extra_write_address[11:10] == 2'b10;     // 0x800 … 0xBFF
+    wire        extra_is_sink     = !is_register(extra_write_address);       // 0x800 … 0xBFF
     wire        extra_discard     = extra_write_address == '0;
     wire        extra_even_enable = extra_write_enable && !extra_is_sink && !extra_discard && !extra_write_address[0];
     wire        extra_odd_enable  = extra_write_enable && !extra_is_sink && !extra_discard &&  extra_write_address[0];
+    wire [11:0] write_address     = extra_write_enable ? extra_write_address : e5_write_address;
+    wire        bank_even_enable  = extra_write_enable ? extra_even_enable : core_even_enable;
+    wire        bank_odd_enable   = extra_write_enable ? extra_odd_enable  : core_odd_enable;
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
@@ -1091,12 +1135,16 @@ module csp_core (
     end
 
     // ---- W: the write pins ---------------------------------------------------------------------------------
-    // The register file's write: the next values, which every bank of every copy registers for
-    // itself beside its pins (csp_dmem.sv) — one register driving six blocks' pins across the chip
+    // The register file's write: the next values, which every block of every copy registers for
+    // itself beside its pins (csp_dmem_block.sv) — one register driving six blocks' pins across the chip
     // dropped an address bit on some boots (#238, as in the first revision).
-    assign write_even_enable = extra_write_enable ? extra_even_enable : core_even_enable;
-    assign write_odd_enable  = extra_write_enable ? extra_odd_enable  : core_odd_enable;
-    assign write_index       = extra_write_enable ? extra_write_address[AW-1:1] : e5_address[AW-1:1];
+    always_comb begin
+        for (int block = 0; block < csp_pkg::DMEM_BLOCKS; block++) begin
+            write_even_enable[block] = bank_even_enable && write_address[11] == csp_pkg::DMEM_BLOCK_W'(block);
+            write_odd_enable[block]  = bank_odd_enable  && write_address[11] == csp_pkg::DMEM_BLOCK_W'(block);
+        end
+    end
+    assign write_index       = write_address[AW-1:1];
     assign write_even_data   = extra_write_enable ? extra_write_word : (e5_r_wide ? result[35:18] : result[17:0]);
     assign write_odd_data    = extra_write_enable ? extra_write_word : result[17:0];
     // the sink area's write: the core's register, then a register of every page's own (csp_sink_area.sv)

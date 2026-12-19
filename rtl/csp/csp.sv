@@ -43,8 +43,8 @@ module csp (
     output logic [csp_pkg::DWORD_W-1:0]       probe_pair,
     output logic [csp_pkg::REGISTER_W-1:0]   probe_register,
 
-    // the write trap (#238): a write of the core's or the pass's to this register (bit 11: a sink
-    // word) latches the pass's cycle and the word, with a count of hits — a stray write's source
+    // the write trap (#238): a write of the core's or the pass's to this register or sink word, named by
+    // its address, latches the pass's cycle and the word, with a count of hits — a stray write's source
     // row follows from the cycle its W stage falls in. 0 watches nothing.
     input  wire  [csp_pkg::ADDRESS_W-1:0]    trap_address,
     output logic [csp_pkg::DWORD_W-1:0]      trap_capture,       // {hits[5:0], from the pass, cycle[10:0], word[17:0]}
@@ -60,10 +60,10 @@ module csp (
 );
 
     // the core's ports: DMEM's pins are the core's registers
-    logic [csp_pkg::BANK_INDEX_W-1:0] read_r_even_index, read_r_odd_index, read_x_even_index, read_x_odd_index,
-                                      read_y_even_index, read_y_odd_index;
-    logic [csp_pkg::DWORD_W-1:0]       read_r_pair, read_x_pair, read_y_pair;
-    logic                             write_even_enable, write_odd_enable;
+    logic [csp_pkg::DMEM_BLOCKS-1:0][csp_pkg::BANK_INDEX_W-1:0] read_r_even_index, read_r_odd_index, read_x_even_index,
+                                                                read_x_odd_index, read_y_even_index, read_y_odd_index;
+    logic [csp_pkg::DMEM_BLOCKS-1:0][csp_pkg::DWORD_W-1:0] read_r_pair, read_x_pair, read_y_pair;
+    logic [csp_pkg::DMEM_BLOCKS-1:0]   write_even_enable, write_odd_enable;
     logic [csp_pkg::BANK_INDEX_W-1:0] write_index;
     logic [csp_pkg::WORD_W-1:0]       write_even_data, write_odd_data;
 
@@ -131,7 +131,7 @@ module csp (
         .dmem_write_word    (pass_write_word),
         .probe_request      (probe_request),
         .probe_register_in  (probe_register_asked),
-        .dmem_read_pair     (read_r_pair),
+        .dmem_read_pair     (read_r_pair[0]),           // the probe's pair is of the low file
         .probe_pair         (probe_pair),
         .probe_register     (probe_register)
     );
@@ -168,9 +168,11 @@ module csp (
     // register's capture, not zero (#238). Re-aim through 0 (off) to re-measure the same register.
     wire trap_rearmed = trap_address != trap_address_prev;
     wire trap_armed = trap_address != '0;
-    wire trap_even  = write_even_enable && !trap_address[11] && {write_index, 1'b0} == trap_address[csp_pkg::REGISTER_W-1:0];
-    wire trap_odd   = write_odd_enable  && !trap_address[11] && {write_index, 1'b1} == trap_address[csp_pkg::REGISTER_W-1:0];
-    wire trap_sink  = sink_write_enable &&  trap_address[11] && sink_write_address == trap_address[csp_pkg::SINK_WORD_W-1:0];
+    // a sink word's address has bits 11:10 at 10; a register's block is its bit 11, in either file
+    wire trap_is_sink = trap_address[11:10] == 2'b10;
+    wire trap_even  = write_even_enable[trap_address[11]] && !trap_is_sink && {write_index, 1'b0} == trap_address[csp_pkg::REGISTER_W-1:0];
+    wire trap_odd   = write_odd_enable[trap_address[11]]  && !trap_is_sink && {write_index, 1'b1} == trap_address[csp_pkg::REGISTER_W-1:0];
+    wire trap_sink  = sink_write_enable && trap_is_sink && sink_write_address == trap_address[csp_pkg::SINK_WORD_W-1:0];
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
             trap_address_prev <= '0;

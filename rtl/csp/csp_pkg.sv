@@ -12,15 +12,17 @@
 package csp_pkg;
 
     // ---- the memories -------------------------------------------------------
-    parameter int REGISTER_COUNT = 2048;          // DMEM: 0x000–0x7FF, 18-bit words
-    parameter int REGISTER_W     = 11;
-    parameter int SINK_BASE      = 'h800;         // the sink area: 0x800–0xBFF
+    parameter int REGISTER_COUNT = 3072;          // DMEM, 18-bit words: the low file 0x000–0x7FF, the high file 0xC00–0xFFF
+    parameter int REGISTER_W     = 11;            // a register of the low file, which is what the probe reaches
+    parameter int SINK_BASE      = 'h800;         // the sink area: 0x800–0xBFF, between the two files
     parameter int SINK_COUNT     = 1024;
     parameter int ADDRESS_W      = 12;            // a register or a sink word
+    parameter int DMEM_BLOCKS    = 2;             // the blocks of a bank: the low file's, then the high file's
+    parameter int DMEM_BLOCK_W   = 1;             // $clog2(DMEM_BLOCKS): a register's block is its address's top bit
     parameter int IO_BASE        = 'h040;         // read-only inputs, never written:
     parameter int IO_COUNT       = 32;            //   the rows an idle read port parks on
     parameter int PARK_REGISTER  = IO_BASE + IO_COUNT - 2;   // 0x05E, an aligned pair
-    parameter int BANK_INDEX_W   = REGISTER_W - 1;           // a row of an even or an odd bank
+    parameter int BANK_INDEX_W   = REGISTER_W - 1;           // a row of a block: a register's address bits 10:1 in either file
     parameter logic [BANK_INDEX_W-1:0] PARK_INDEX = BANK_INDEX_W'(PARK_REGISTER >> 1);   // the row an idle read port sits on
 
     parameter int PROGRAM_ROWS   = 2048;          // IMEM's rows, eight blocks of 2048 × 9 (#271); a program ends
