@@ -176,22 +176,31 @@ of 46.
 
 ## 3. The budget
 
-| resource | first revision (parked seed 4) | second revision, measured (`2611b2b`) | of |
-|---|---|---|---|
-| flip-flops | 12193 | 11920 | 15552 (77 %) |
-| LUT4 | 10906 | 9053 | 20736 (44 %) |
-| block RAM | 35 | 43 | 46 (93 %) |
-| LUT-RAM (RAM16SDP4) | — | 17 | 648 (3 %) |
-| DSP (MULT) | the multiply-add | 6 × 36, 13 × 18, 4 × 9 | 156 |
+| resource | first revision (parked seed 4) | second revision, measured (`2611b2b`) | with DMEM's high file, placed (`d18ecc8`, the default seed) | of |
+|---|---|---|---|---|
+| flip-flops | 12193 | 11920 | 11928 | 15552 (77 %) |
+| LUT4 | 10906 | 9053 | 11115, and 2648 ALU | 20736 (54 %) |
+| block RAM | 35 | 43 | 43 | 46 (93 %) |
+| LUT-RAM (RAM16SDP4) | — | 17 | 145 | 648 (22 %) |
+| DSP (MULT) | the multiply-add | 6 × 36, 13 × 18, 4 × 9 | 26 × `MULT18X18`, 2 × `MULT36X36`, 1 × `MULTALU36X18` | 48, 12 and 24 |
 
 The second revision came in where it aimed. The SVF's ~6000 reset flops
 and the front end's per-element state brought the flip-flops down; the
 decoder's and the hazard check's LUTs and the 16-way selects (not the
 64-way) cut the LUT4, and dropping INTERP, ACC and SKIP (#238) took it
-from 10906 to **9053 (52 % → 44 %)**. **Block RAM is now the tightest
-resource at 93 %** — the four IMEM slices, the decode ROM, the six DMEM
-copies, the sink double-buffer and the lab's counters (#241) — and the
-flip-flops follow at 77 %, the fabric's packing limit described below.
+from 10906 to **9053 (52 % → 44 %)**. **Block RAM is the tightest
+resource at 93 %** — IMEM's eight slices, the decode ROM, DMEM's twelve
+blocks, the write FIFO, the sink area's six, the partial pipeline's
+fourteen and the test tone's sine table — and the flip-flops follow at
+77 %, the fabric's packing limit described below.
+
+Over nine placements of `d18ecc8` (the default seed and seeds 1 to 8,
+`--freq 73.728`) the CSP's clock came to 78.0 to 89.7 MHz, 85.0 on
+average, against 86.9 to 95.0 and 91.2 for the same seeds without the
+high file (`89aba23`). On seed 5, the slowest with it, the worst path of
+both is from a vector loop's element to the R copy's read-row registers:
+5.3 ns of logic in both, and 7.5 ns of routing with the high file against
+6.1 without.
 
 A slice is one LUT4 and one flip-flop, and the chip has six usable
 flip-flops for every eight LUTs: the fourth slice pair of each unit has
