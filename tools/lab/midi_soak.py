@@ -48,12 +48,14 @@ CC_VOLUME     = 7
 CC_VEL_AMP    = 86
 CC_VEL_MOD    = 87
 CC_LFO        = (76, 77, 109, 110, 111, 112, 113, 114, 115, 116)
+CC_WHEEL      = (3, 9)                # what the wheel moves, and how far
 CC_ALL_OFF    = 123
 CC_ALL_SOUND  = 120
 
 # weighted: the indexed-record writers dominate, a little realism on the rest
 CC_WEIGHTED = ([CC_CUTOFF] * 6 + [CC_RESONANCE] * 2 + list(CC_LFO) * 2
-               + [CC_MODWHEEL, CC_VOLUME, CC_VEL_AMP, CC_VEL_MOD])
+               + [CC_MODWHEEL, CC_VOLUME, CC_VEL_AMP, CC_VEL_MOD]
+               + list(CC_WHEEL))
 
 NOTE_LOW, NOTE_HIGH = 36, 84          # C2 .. C6
 

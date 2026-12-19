@@ -279,6 +279,63 @@ DepthKnobs lfo_knobs_of(lfo_dest_t destination, float depth) {
     return knobs;
 }
 
+// ---- the wheel's amount knob ------------------------------------------------------------------
+//
+// One knob and a square law, so that its lower half holds the small amounts
+// a vibrato is made of. Its top is the destination's: on an LFO's depth as
+// far as that LFO's own depth knobs reach, on the cutoff five octaves, on
+// oscillator 2's pitch one. The preset's amount is signed and the knob has
+// no sign: it reads back the amount's size.
+constexpr DepthKnobs depth_knobs_top{127, 127, true};
+
+float wheel_amount_top(const preset_t &preset) {
+    switch (preset.wheel.destination) {
+    case WHEEL_DEST_LFO1_DEPTH:
+        return lfo_depth_of(preset.lfo[0].destination, depth_knobs_top);
+    case WHEEL_DEST_LFO2_DEPTH:
+        return lfo_depth_of(preset.lfo[1].destination, depth_knobs_top);
+    case WHEEL_DEST_CUTOFF:
+        return 60.0f; // semitones
+    case WHEEL_DEST_PITCH_2:
+        break;
+    }
+    return 12.0f; // semitones
+}
+
+float wheel_amount_of(const preset_t &preset, int value) {
+    const float turn = static_cast<float>(value) / 127.0f;
+    return wheel_amount_top(preset) * turn * turn;
+}
+
+uint8_t wheel_amount_knob(const preset_t &preset) {
+    return nearest(
+            [&preset](int value) {
+                return wheel_amount_of(preset, value);
+            },
+            std::fabs(preset.wheel.amount));
+}
+
+// The amount worked out again from the knob, when its position is known:
+// what the wheel moves has changed, and the amount's unit with it.
+void rework_wheel_amount(preset_t &preset, const Knobs &knobs) {
+    if (knobs.wheel_amount) {
+        preset.wheel.amount = wheel_amount_of(preset, *knobs.wheel_amount);
+    }
+}
+
+// Four destinations, four equal bands of the knob: LFO 1's depth, LFO 2's
+// depth, the cutoff, oscillator 2's pitch.
+void set_wheel_destination(preset_t &preset, const Knobs &knobs,
+                           uint8_t value) {
+    preset.wheel.destination = static_cast<wheel_dest_t>(value >> 5);
+    rework_wheel_amount(preset, knobs);
+}
+
+void set_wheel_amount(preset_t &preset, Knobs &knobs, uint8_t value) {
+    knobs.wheel_amount  = value;
+    preset.wheel.amount = wheel_amount_of(preset, value);
+}
+
 void set_lfo_depth(preset_t &preset, Knobs &knobs, int i, uint8_t value,
                    bool fine) {
     lfo_t &lfo        = preset.lfo[i];
@@ -293,13 +350,18 @@ void set_lfo_depth(preset_t &preset, Knobs &knobs, int i, uint8_t value,
 
 // Five destinations, five equal bands of the knob: pulse width, oscillator
 // 2's pitch, pitch, cutoff, amplitude. A change works the depth out again
-// from the knobs, when they are known.
+// from the knobs, when they are known, and with it the amount of a wheel
+// that moves this LFO's depth.
 void set_lfo_destination(preset_t &preset, const Knobs &knobs, int i,
                          uint8_t value) {
     lfo_t &lfo      = preset.lfo[i];
     lfo.destination = static_cast<lfo_dest_t>(five_way_index(value));
     if (knobs.lfo_depth[i].known) {
         lfo.depth = lfo_depth_of(lfo.destination, knobs.lfo_depth[i]);
+    }
+    if (preset.wheel.destination
+        == (i == 0 ? WHEEL_DEST_LFO1_DEPTH : WHEEL_DEST_LFO2_DEPTH)) {
+        rework_wheel_amount(preset, knobs);
     }
 }
 
@@ -445,6 +507,14 @@ bool apply(preset_t &preset, Knobs &knobs, uint8_t cc, uint8_t value) {
         preset.lfo[cc == 78 ? 0 : 1].delay = lfo_delay_of(value);
         return true;
 
+    // ---- the wheel ----
+    case 3:
+        set_wheel_destination(preset, knobs, value);
+        return true;
+    case 9:
+        set_wheel_amount(preset, knobs, value);
+        return true;
+
     default:
         return false;
     }
@@ -462,6 +532,7 @@ Knobs knobs_of(const preset_t &preset) {
         knobs.lfo_depth[i] =
                 lfo_knobs_of(preset.lfo[i].destination, preset.lfo[i].depth);
     }
+    knobs.wheel_amount = wheel_amount_knob(preset);
     return knobs;
 }
 
@@ -532,6 +603,9 @@ void dump(const preset_t &preset, const Knobs &knobs, Emit emit, void *user) {
     // the LFOs
     dump_lfo(preset, knobs, 0, emit, user);
     dump_lfo(preset, knobs, 1, emit, user);
+    // the wheel, behind the LFOs whose destinations its amount can ride on
+    emit(3, four_way(preset.wheel.destination), user);
+    emit(9, knobs.wheel_amount.value_or(wheel_amount_knob(preset)), user);
 }
 
 } // namespace cc_map

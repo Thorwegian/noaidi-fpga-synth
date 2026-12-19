@@ -55,6 +55,10 @@ destination = "pulse_width"
 depth = 0
 delay = 0
 
+[wheel]
+destination = "lfo1_depth"
+amount = 0.5
+
 [part]
 volume = 17.686
 pan = 0

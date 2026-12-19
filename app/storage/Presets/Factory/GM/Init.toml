@@ -43,17 +43,21 @@ pitch = 0
 
 [[lfo]]
 shape = "triangle"
-rate = 1
+rate = 3
 destination = "pitch"
 depth = 0
 delay = 0
 
 [[lfo]]
 shape = "triangle"
-rate = 1
+rate = 3
 destination = "pulse_width"
 depth = 0
 delay = 0
+
+[wheel]
+destination = "lfo1_depth"
+amount = 0.5
 
 [part]
 volume = 0

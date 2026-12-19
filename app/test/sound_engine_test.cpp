@@ -542,14 +542,10 @@ void test_controllers() {
     const float middle_c_hz            = 261.62557f;
     engine.channel[0].filter.cutoff    = middle_c_hz * 2.0f; // an octave above
     engine.channel[0].filter.key_track = 100.0f;
-    engine.channel[0].wheel            = 0.5f;
     engine.channel[0].bend             = -2.0f;
     engine.commit();
-    // the preset's octave and the wheel's half of its 4.96
-    check(std::fabs(played.octaves(played.wires().cutoff_base)
-                    - (1.0 + 0.5 * 127.0 * 40.0 / 1024.0))
-                  < 1e-3,
-          "the cutoff is the preset's, from middle C, and the wheel");
+    check(std::fabs(played.octaves(played.wires().cutoff_base) - 1.0) < 1e-3,
+          "the cutoff is the preset's, from middle C");
     check(played.word(played.wires().key_track) == 16384,
           "key tracking of 100 % is 1.0");
     check(std::fabs(played.octaves(played.wires().bend) - (-2.0 / 12.0)) < 1e-4,
@@ -680,6 +676,127 @@ void test_lfo() {
     check(link.loads == 1,
           "no shape, destination, depth, rate or delay of an LFO loads a "
           "program");
+}
+
+// The wheel moves the one parameter its preset routes it to, by the preset's
+// amount at its top and on top of what the preset has there, and is in that
+// parameter's own words.
+void test_wheel() {
+    Played played;
+    SoundEngine &engine           = played.engine;
+    SoundEngine::Channel &channel = engine.channel[0];
+    const auto &depth_1           = played.engine.wiring().lfo(0, 0).depth;
+    const auto &depth_2           = played.engine.wiring().lfo(0, 1).depth;
+    auto near                     = [](double got, double want) {
+        return std::fabs(got - want) < 1e-4;
+    };
+    auto moves_only = [&](const auto &depth, int what, double octaves) {
+        for (int moved = 0; moved < Wiring::moved_count; ++moved) {
+            if (!near(played.octaves(depth[moved]),
+                      moved == what ? octaves : 0.0)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    const double cutoff_at_rest = played.octaves(played.wires().cutoff_base);
+
+    // the init preset: LFO 1 on the pitch with no depth, and the wheel on LFO
+    // 1's depth by half a semitone
+    check(channel.wheel.destination == WHEEL_DEST_LFO1_DEPTH
+                  && channel.wheel.amount == 0.5f
+                  && channel.lfo[0].destination == LFO_DEST_PITCH,
+          "the init preset has the wheel on LFO 1's depth, for a vibrato");
+    check(moves_only(depth_1, Wiring::moves_pitch, 0.0),
+          "the wheel at rest leaves the LFO's depth the preset's");
+    channel.modulation = 1.0f;
+    engine.commit();
+    check(moves_only(depth_1, Wiring::moves_pitch, 0.5 / 12.0),
+          "the wheel at its top adds its amount to LFO 1's depth, onto what "
+          "LFO 1 moves");
+    check(moves_only(depth_2, -1, 0.0)
+                  && near(played.octaves(played.wires().cutoff_base),
+                          cutoff_at_rest),
+          "and to nothing else");
+    channel.modulation = 0.5f;
+    engine.commit();
+    check(moves_only(depth_1, Wiring::moves_pitch, 0.25 / 12.0),
+          "half the wheel is half the amount");
+    channel.lfo[0].depth = 1.0f;
+    engine.commit();
+    check(moves_only(depth_1, Wiring::moves_pitch, 1.25 / 12.0),
+          "the wheel's part is on top of the preset's depth");
+
+    // LFO 2, on the cutoff: the amount is in semitones of cutoff there
+    channel.lfo[1].destination = LFO_DEST_CUTOFF;
+    channel.lfo[1].depth       = 12.0f;
+    channel.wheel.destination  = WHEEL_DEST_LFO2_DEPTH;
+    channel.wheel.amount       = 12.0f;
+    engine.commit();
+    check(moves_only(depth_2, Wiring::moves_cutoff, 1.5),
+          "on LFO 2's depth the amount has the unit of what LFO 2 moves");
+    check(moves_only(depth_1, Wiring::moves_pitch, 1.0 / 12.0),
+          "and the LFO the wheel has left is the preset's again");
+
+    // the depth with the wheel's part stays in the depth's range
+    channel.lfo[1].destination = LFO_DEST_AMPLITUDE;
+    channel.lfo[1].depth       = 80.0f;
+    channel.wheel.amount       = 100.0f;
+    channel.modulation         = 1.0f;
+    engine.commit();
+    check(moves_only(depth_2, Wiring::moves_gain, 0.5),
+          "a dip the wheel carries past the whole level stops at the whole "
+          "level");
+
+    // the cutoff, in semitones, and downwards for an amount below zero
+    channel.wheel.destination = WHEEL_DEST_CUTOFF;
+    channel.wheel.amount      = 24.0f;
+    channel.modulation        = 0.5f;
+    engine.commit();
+    check(near(played.octaves(played.wires().cutoff_base),
+               cutoff_at_rest + 1.0),
+          "on the cutoff, half the wheel of 24 semitones is an octave up");
+    check(moves_only(depth_2, Wiring::moves_gain, 0.4),
+          "and LFO 2's depth is the preset's again");
+    channel.wheel.amount = -12.0f;
+    channel.modulation   = 1.0f;
+    engine.commit();
+    check(near(played.octaves(played.wires().cutoff_base),
+               cutoff_at_rest - 1.0),
+          "an amount below zero closes the filter");
+
+    // oscillator 2's pitch: its partials' detune, and their cutoff's
+    // tracking of it; oscillator 1's stay
+    channel.voice.structure     = VOICE_4_PLUS_4;
+    channel.voice.unison_detune = 0.0f;
+    channel.filter.key_track    = 100.0f;
+    channel.osc[0].tune         = 0.0f;
+    channel.osc[1].tune         = -12.0f;
+    channel.wheel.destination   = WHEEL_DEST_PITCH_2;
+    channel.wheel.amount        = 12.0f;
+    channel.modulation          = 0.5f;
+    engine.commit();
+    auto sink = [&](int word) {
+        return played.link.state.at(ChannelSink::base + word) / 16384.0;
+    };
+    bool first_stays = true, second_moves = true;
+    for (int slot = 0; slot < 4; ++slot) {
+        first_stays = first_stays && near(sink(ChannelSink::detune + slot), 0.0)
+                      && near(sink(ChannelSink::cutoff_offset + slot), 0.0);
+        second_moves =
+                second_moves && near(sink(ChannelSink::detune + 4 + slot), -0.5)
+                && near(sink(ChannelSink::cutoff_offset + 4 + slot), -0.5);
+    }
+    check(second_moves,
+          "on oscillator 2's pitch, half the wheel of 12 semitones lifts its "
+          "partials half an octave from their tune, and their cutoff with "
+          "them at the tracking's ratio");
+    check(first_stays, "and oscillator 1's partials stay");
+    check(near(played.octaves(played.wires().cutoff_base), cutoff_at_rest),
+          "the cutoff the wheel has left is the preset's again");
+
+    check(played.link.loads == 1,
+          "the wheel, what it moves and by how much load no program");
 }
 
 // An LFO's delay: the engine sets what a voice's fade rises by a pass, in the
@@ -1139,6 +1256,7 @@ int main() {
     test_notes();
     test_controllers();
     test_lfo();
+    test_wheel();
     test_fade();
     test_knobs();
     test_reload();

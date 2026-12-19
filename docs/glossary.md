@@ -48,7 +48,7 @@ a bit count follows only where a reader needs it.
 - **scope ladder** — **global** fans out to all channels, **channel** to all
   voices on one channel, **voice** to all partials of one voice. Nothing in
   the CSP is global by intent: every register the firmware calls "global"
-  (bend, the wheel's cutoff, volume) is a channel register that coincides
+  (bend, the cutoff, volume) is a channel register that coincides
   with global scope while exactly one channel exists.
 - **MIDI time**, **modulation time**, **sample time** — when a value can
   change, and so which part computes it: at a MIDI message (the firmware),

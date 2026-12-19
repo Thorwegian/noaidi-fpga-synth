@@ -122,6 +122,8 @@ std::string differences(const preset_t &a, const preset_t &b) {
         field(l + "depth", a.lfo[i].depth, b.lfo[i].depth);
         field(l + "delay", a.lfo[i].delay, b.lfo[i].delay);
     }
+    field("wheel.destination", a.wheel.destination, b.wheel.destination);
+    field("wheel.amount", a.wheel.amount, b.wheel.amount);
     field("part.volume", a.part.volume, b.part.volume);
     field("part.pan", a.part.pan, b.part.pan);
     field("part.bend_range", a.part.bend_range, b.part.bend_range);
@@ -159,6 +161,9 @@ void test_dump_shape() {
           "LFO 1 destination, coarse, fine");
     check(position(112) < position(110) && position(110) < position(116),
           "LFO 2 destination, coarse, fine");
+    check(position(114) < position(3) && position(112) < position(3)
+                  && position(3) < position(9),
+          "the LFOs' destinations, the wheel's destination, its amount");
     // the switches read as the panel's positions
     for (const Message &m : messages) {
         switch (m.cc) {
@@ -168,6 +173,7 @@ void test_dump_shape() {
         case 111:
         case 114:
         case 112:
+        case 3:
             check(m.value % 32 == 0,
                   "a four-way switch sits at 0, 32, 64 or 96: CC "
                           + std::to_string(m.cc));
@@ -256,6 +262,76 @@ void test_lfo() {
           "knob's middle");
 }
 
+// The wheel's switch and its amount knob: four destinations at the panel's
+// four positions, and one knob whose top and unit are those of what the
+// wheel moves.
+void test_wheel() {
+    preset_t preset;
+    preset_init(&preset);
+    cc_map::Knobs knobs = cc_map::knobs_of(preset);
+    const struct {
+        int value;
+        wheel_dest_t destination;
+        const char *name;
+    } positions[] = {
+            {0, WHEEL_DEST_LFO1_DEPTH, "0 is LFO 1's depth"},
+            {32, WHEEL_DEST_LFO2_DEPTH, "32 is LFO 2's depth"},
+            {64, WHEEL_DEST_CUTOFF, "64 is the cutoff"},
+            {96, WHEEL_DEST_PITCH_2, "96 is oscillator 2's pitch"},
+            {127, WHEEL_DEST_PITCH_2, "and so is the knob's top"},
+    };
+    for (const auto &position : positions) {
+        check(cc_map::apply(preset, knobs, 3,
+                            static_cast<uint8_t>(position.value)),
+              "CC 3 is a preset CC");
+        check(preset.wheel.destination == position.destination, position.name);
+    }
+
+    // the amount: a square law to the destination's top
+    cc_map::apply(preset, knobs, 9, 0);
+    check(preset.wheel.amount == 0.0f, "CC 9 at 0 is no amount");
+    cc_map::apply(preset, knobs, 9, 127);
+    check(preset.wheel.amount == 12.0f,
+          "on oscillator 2's pitch the knob's top is an octave");
+    cc_map::apply(preset, knobs, 9, 64);
+    check(std::fabs(preset.wheel.amount - 3.0475f) < 0.001f,
+          "the square law: a quarter of the top at the knob's middle");
+
+    // a change of what the wheel moves works the amount out again from the
+    // knob, in the new destination's unit
+    cc_map::apply(preset, knobs, 9, 127);
+    cc_map::apply(preset, knobs, 3, 64);
+    check(preset.wheel.amount == 60.0f,
+          "on the cutoff the knob's top is five octaves");
+    cc_map::apply(preset, knobs, 114, 64); // LFO 1 on the pitch
+    cc_map::apply(preset, knobs, 3, 0);
+    check(std::fabs(preset.wheel.amount - 4095.0f / 256.0f) < 1e-4f,
+          "on an LFO's depth the knob's top is where that LFO's own depth "
+          "knobs end: just under 16 semitones on the pitch");
+    cc_map::apply(preset, knobs, 114, 127); // LFO 1 on the amplitude
+    check(preset.wheel.amount == 100.0f,
+          "and it follows that LFO to a new destination: the whole level on "
+          "the amplitude");
+    cc_map::apply(preset, knobs, 112, 96); // LFO 2, which the wheel is not on
+    check(preset.wheel.amount == 100.0f,
+          "the other LFO's destination leaves the wheel's amount alone");
+
+    // an amount a file holds between the knob's positions stays until
+    // something the wheel is on changes
+    preset_init(&preset);
+    preset.wheel.destination = WHEEL_DEST_CUTOFF;
+    preset.wheel.amount      = 59.53125f;
+    knobs                    = cc_map::knobs_of(preset);
+    cc_map::apply(preset, knobs, 114, 96);
+    check(preset.wheel.amount == 59.53125f,
+          "an LFO's destination does not touch a wheel that is on the cutoff");
+    check(knobs.wheel_amount == 127,
+          "an amount reads back as the knob position nearest it");
+    preset.wheel.amount = -59.53125f;
+    check(cc_map::knobs_of(preset).wheel_amount == 127,
+          "and by its size: the knob has no sign");
+}
+
 void test_round_trip() {
     // The baseline is the init preset within the knobs' reach: preset_init()
     // holds a few values no knob lands on (a decay of 0.59 s where the knob's
@@ -317,6 +393,7 @@ int main(int argc, char **argv) {
     test_dump_shape();
     test_cutoff_grid();
     test_lfo();
+    test_wheel();
     test_round_trip();
     for (int i = 1; i < argc; ++i) {
         test_factory_preset(argv[i]);

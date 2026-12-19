@@ -179,8 +179,9 @@ takes the value of the
 **init preset** (`preset_init`): one saw, an open 24 dB/oct lowpass with
 no key tracking, an
 organ envelope (fastest attack, full sustain, 9 ms release), velocity
-off, no modulation. The init preset is also the sound when no stored
-preset loads.
+off, no modulation until the wheel is moved: the wheel brings in LFO 1
+as a vibrato of ±50 cents at 3 Hz. The init preset is also the sound
+when no stored preset loads.
 
 ### `[voice]`
 
@@ -351,6 +352,38 @@ phase.
 - **Reading order:** the loader reads `destination` before `depth`,
   whose range is the destination's.
 
+### `[wheel]`
+
+What the modulation wheel (CC 1) moves, and how far.
+
+| Key | Unit | Range |
+|---|---|---|
+| `destination` | name, see below | |
+| `amount` | the destination's unit | see below |
+
+| `destination` | What the wheel moves | `amount` unit | `amount` range |
+|---|---|---|---|
+| `"lfo1_depth"` | the `depth` of LFO 1, on whatever LFO 1 moves | that of LFO 1's `depth` | that of LFO 1's `depth` |
+| `"lfo2_depth"` | the `depth` of LFO 2, likewise | that of LFO 2's `depth` | that of LFO 2's `depth` |
+| `"cutoff"` | the filter's cutoff | semitones | −129 … +129 |
+| `"osc2_pitch"` | the pitch of oscillator 2 alone | semitones | −48 … +48 |
+
+`amount` is what the wheel adds at its top, in proportion below it, on
+top of what the preset has there: with the wheel at rest the preset is
+as written. An amount below zero takes away: it closes the filter,
+lowers the oscillator, or makes an LFO shallower where that LFO's depth
+has a sign.
+
+- **An LFO's depth:** the depth with the wheel's part stays within the
+  range of that LFO's `depth`. The wheel's part waits for the LFO's
+  `delay` as the preset's does: the delay is the LFO's, and the wheel
+  sets how deep the LFO is once it is in. With LFO 1 on `"pitch"` and
+  no depth of its own, the wheel is a vibrato.
+- **Oscillator 2's pitch:** the filter follows it at `key_track`, as it
+  follows the oscillator's `tune`.
+- **Reading order:** the loader reads the LFOs' destinations and the
+  wheel's `destination` before `amount`, whose range is theirs.
+
 ### `[part]`
 
 Preset-specific settings for the part that plays the preset.
@@ -405,22 +438,26 @@ sustain = 93.75
 decay = 3.018
 release = 25.15
 velocity = 100
-destination = "cutoff"
 depth = 24
+pitch = 0
 
 [[lfo]]
 shape = "triangle"
 rate = 1.0014
 destination = "pitch"
 depth = 0.09375
-delay = 0.8
+delay = 0
 
 [[lfo]]
 shape = "triangle"
-rate = 1.0014
+rate = 3
 destination = "pulse_width"
 depth = 0
 delay = 0
+
+[wheel]
+destination = "lfo1_depth"
+amount = 0.5
 
 [part]
 volume = 0

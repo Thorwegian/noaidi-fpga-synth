@@ -107,6 +107,23 @@ typedef struct {
     float delay; // seconds from a note-on until the full depth on that note
 } lfo_t;
 
+// ── [wheel] ─────────────────────────────────────────────────────────
+// What the modulation wheel moves: one of these, by the amount at the
+// wheel's top, on top of what the preset has there.
+typedef enum {
+    WHEEL_DEST_LFO1_DEPTH = 0, // LFO 1's depth, onto whatever LFO 1 moves
+    WHEEL_DEST_LFO2_DEPTH,     // LFO 2's depth, likewise
+    WHEEL_DEST_CUTOFF,         // the filter's cutoff
+    WHEEL_DEST_PITCH_2,        // the pitch of oscillator 2 alone
+} wheel_dest_t;
+
+typedef struct {
+    wheel_dest_t destination;
+    float amount; // what the wheel's top adds, in the destination's unit: an
+                  // LFO's depth in that LFO's destination's unit, semitones
+                  // of cutoff or of pitch
+} wheel_t;
+
 // ── [part] ──────────────────────────────────────────────────────────
 // What belongs to the part that plays the preset.
 typedef struct {
@@ -123,6 +140,7 @@ typedef struct preset_s {
     amp_env_t amp_env;
     mod_env_t mod_env;
     lfo_t lfo[PRESET_NUM_LFO];
+    wheel_t wheel;
     preset_part_t part;
 } preset_t;
 

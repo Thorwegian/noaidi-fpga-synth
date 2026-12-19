@@ -14,7 +14,10 @@
 // Two CCs make one field twice over: the cutoff's coarse and fine (CC 74 and
 // 106, the MIDI pairing) and each LFO's depth, Coarse and Fine (CC 77/115,
 // 110/116). The knobs' last positions are kept beside the preset (Knobs), so
-// moving one knob keeps the other's part; a loaded preset implies them.
+// moving one knob keeps the other's part; a loaded preset implies them. The
+// wheel's amount (CC 9) is one knob whose unit is its destination's, and its
+// position is kept the same way: a change of what the wheel moves works the
+// amount out again from where the knob stands.
 //
 // A knob has 128 positions and a field is a float, so a field a file or
 // another surface set reads back as the value whose law lands nearest it, the
@@ -23,6 +26,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 #include "preset.h"
 
@@ -40,19 +44,22 @@ struct Knobs {
     uint8_t cutoff_msb = 60; // CC 74: the note the filter sits on
     uint8_t cutoff_lsb = 0;  // CC 106: the 128ths of a semitone above it
     DepthKnobs lfo_depth[PRESET_NUM_LFO];
+    // CC 9: none until it is moved or the preset is read back.
+    std::optional<uint8_t> wheel_amount;
 };
 
 // A CC into the preset and the knobs. False when it is not a preset CC: the
-// wheel, the pedal, RPN and panic are the caller's.
+// wheel itself, the pedal, RPN and panic are the caller's.
 bool apply(preset_t &preset, Knobs &knobs, uint8_t cc, uint8_t value);
 
 // The knobs a preset implies: the cutoff pair from its cutoff, each LFO's
-// depth knobs from its depth and destination.
+// depth knobs from its depth and destination, the wheel's amount knob from
+// its amount and what it moves.
 Knobs knobs_of(const preset_t &preset);
 
 // Every preset CC once, with the value that reads the preset back. Coarse
-// before fine; a destination before the depth it scales; the bend range as
-// its RPN sequence (CC 101, 100, 6, then the null select).
+// before fine; a destination before the depth or the amount it scales; the
+// bend range as its RPN sequence (CC 101, 100, 6, then the null select).
 using Emit = void (*)(uint8_t cc, uint8_t value, void *user);
 void dump(const preset_t &preset, const Knobs &knobs, Emit emit, void *user);
 

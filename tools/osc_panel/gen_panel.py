@@ -200,6 +200,9 @@ OSC_WAVES = {"Saw": 0, "Pulse": 32, "Tri": 64, "Sine": 96, "Noise": 127}  # five
 # what an LFO moves, five-way as the waves: the pulse width, oscillator 2's
 # pitch, both oscillators' pitch, the cutoff, the amplitude
 LFO_DESTINATIONS = {"PWM": 0, "Osc2": 32, "Pitch": 64, "Cutoff": 96, "Amp": 127}
+# what the mod wheel moves, four-way: an LFO's depth, the cutoff, oscillator
+# 2's pitch
+WHEEL_DESTINATIONS = {"LFO1": 0, "LFO2": 32, "Cutoff": 64, "Osc2": 96}
 
 root_widgets = [
     {
@@ -268,7 +271,7 @@ root_widgets = [
         switch(113, "LFO1 Shape", WAVES, 64),
         switch(114, "LFO1 Dest", LFO_DESTINATIONS, 64),
         knob(78, "LFO1 Delay", 0),           # square law, 0 = none, 127 = 10 s
-        knob(109, "LFO2 Rate", 64),
+        knob(109, "LFO2 Rate", 85),          # 3 Hz
         knob(110, "LFO2 Coarse", 0),
         knob(116, "LFO2 Fine", 0),
         switch(111, "LFO2 Shape", WAVES, 64),
@@ -277,11 +280,14 @@ root_widgets = [
     ]),
     section("Global", [
         # knobs, because vertical sliders are nearly unusable here.
-        # No mod-wheel control: the physical keyboard has it, and
-        # wheel→cutoff is a temporary hardwiring anyway, due to become
-        # a routable per-channel destination.
+        # No mod-wheel control: the physical keyboard has it. What it
+        # moves and how far are the preset's, and those are here.
         knob(7, "Volume", 103),              # boot volume 0xCF ≈ cc 103 (206)
         knob(10, "Pan", 64, bipolar=True),
+        switch(3, "Wheel Dest", WHEEL_DESTINATIONS, 0),
+        knob(9, "Wheel Amount", 22),         # square law to the destination's
+                                             # top: 22 is half a semitone of
+                                             # an LFO's depth on the pitch
         knob(86, "Vel>Vol", 64),        # amp-env AMOUNT (OB-8 "Vol")
         knob(87, "Vel>Filt", 64),       # MOD-env AMOUNT (OB-8 "Filt")
                                         # 0 = velocity OFF, full preset amount

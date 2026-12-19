@@ -55,7 +55,9 @@ units are [storage_format.md](storage_format.md)'s).
 | 0 / 32 | Bank Select MSB / LSB | sets the channel's bank, MSB × 128 + LSB, for its next Program Change; no sound changes until then ([storage_format.md](storage_format.md) "Banks") |
 | Program Change | load a program | loads the channel's current bank's program from `banks.toml`; sounding notes switch at once. A missing bank, program or file is logged and changes nothing |
 | 64 | sustain (damper) pedal | ≥64 = down. A note-off while the pedal is down keeps the voice sounding (no release); pedal up releases every voice the pedal was holding. A key struck again while sustained gets a new voice. Omni for now |
-| 1 | mod wheel | fixed route to cutoff: 0 to +4.96 octaves on the channel's cutoff |
+| 1 | mod wheel | moves the one parameter the preset routes it to (CC 3), by the preset's amount at the wheel's top (CC 9), on top of what the preset has there; at rest the preset is as written. Performance, not preset state |
+| 3 | mod wheel destination | 4-way, `val >> 5` (0, 32, 64, 96 on the panel): LFO 1's depth / LFO 2's depth / the cutoff / the pitch of oscillator 2. On an LFO's depth the wheel adds to whatever that LFO moves (vibrato with LFO 1 on the pitch), and its part waits for that LFO's delay with the preset's (CC 78, CC 89): the wheel sets how deep the LFO is once it is in |
+| 9 | mod wheel amount | what the wheel's top adds, in the destination's unit. SQUARE LAW to the destination's top, top × (`val`/127)², so the knob's lower half holds the small amounts: on an LFO's depth the top is where that LFO's own depth knobs end (just under 16 semitones on either pitch, just under 4 octaves on the cutoff, just under 25 points of pulse width, the whole level on the amplitude), on the cutoff 5 octaves (60 semitones), on oscillator 2's pitch one octave. A change of the destination (CC 3), or of the destination of the LFO the wheel is on (CC 114, CC 112), works the amount out again from the knob's last position |
 | RPN 0/0 | pitch-bend range | CC 101/100 select, CC 6 sets 1–12 semitones (clamped), NRPN/null deselects; CC 38 (cents) ignored |
 | 86 | vel→amp-env AMOUNT | OB-8 "Vol": scales the amp ADSR's velocity word at note-on by `g(vel) = 1 − (amt/127)·(1 − vel/127)`. One-sided, no neutral point — full velocity = full amount, softer = proportionally **smaller excursion** from the same silent floor, so a soft note also has a shorter perceived attack. **0 = velocity OFF**, every note gets the full preset amount (isolation testing) |
 | 87 | vel→MOD-env AMOUNT | OB-8 "Filt": scales the MOD env's velocity word at note-on by the same `g(vel)`, so velocity sets how far the MOD envelope travels in octaves rather than offsetting where it starts. **0 = OFF**; a voice has no cutoff offset of its own |
@@ -81,7 +83,7 @@ units are [storage_format.md](storage_format.md)'s).
 **Filter**
 | CC | Target | Notes |
 |---|---|---|
-| 74 | cutoff — COARSE | the note the filter sits on: 128 units a semitone from note 0 (8.18 Hz), so one coarse step is a semitone and the pair's top is note 128, 13.27 kHz. Key tracking (CC 31) moves the cutoff from this base with the key; the mod wheel and the MOD envelope's cut amount reach past the top |
+| 74 | cutoff — COARSE | the note the filter sits on: 128 units a semitone from note 0 (8.18 Hz), so one coarse step is a semitone and the pair's top is note 128, 13.27 kHz. Key tracking (CC 31) moves the cutoff from this base with the key; a mod wheel routed to the cutoff and the MOD envelope's cut amount reach past the top |
 | 106 | cutoff — FINE | fine 7 bits (74+32, the MIDI coarse/fine pairing): the 128ths of a semitone above the coarse note, 0.78 cents each, of which the filter's word resolves 1.172; optional |
 | 71 | resonance | Q = 2^(5.5 × `val/127`) / √2: 0 = Butterworth, 127 = 5.5 octaves of Q above it (Q 32, sharp but stable), equal Q ratio per step; drives the channel's resonance register |
 | 29 | filter type | discrete: 3 types only — LP/BP/HP (RTL S6/S9 case; any 4th code falls into the LP default). CC maps `(val*3)>>7` → 0..2 |
@@ -127,8 +129,9 @@ CC values share the top rung, 21 of them for the amp envelope's D and R.
 | 118 | arp mode | NOT IMPLEMENTED (ignored); discrete: up/down/updown/random/pattern/chord |
 | — | rate | follows the clock (Auto/Internal); step rate is a division, not a free CC |
 
-Not mapped: source→destination routing beyond the wheel and the
-env/LFO destinations above; glide/portamento (standard CC 5 / 65).
+Not mapped: source→destination routing beyond the wheel's four
+destinations and the env/LFO destinations above; glide/portamento
+(standard CC 5 / 65).
 
 Amp-envelope CCs are committed as the channel's envelope rows (one page swap);
 nothing in the firmware times a tail from them (#264).
@@ -154,21 +157,23 @@ the way a hardware synth's panel does.
   below; #287: a surface that joins or comes back after a board reset asks).
   Nothing is sent on connect. A preset CC that
   arrived from one surface goes out to every other surface after it was
-  applied; the wheel, the pedal, notes and panic are performance, not
-  state, and are never sent on (no THRU, and a surface never hears
-  itself).
+  applied; the wheel's position (CC 1), the pedal, notes and panic are
+  performance, not state, and are never sent on (no THRU, and a surface
+  never hears itself). What the wheel moves and by how much (CC 3, CC 9)
+  is the preset's, and is sent.
 - **Where.** Every MIDI output the synth has: MIDI over BLE today, the
   wired MIDI OUT on a free UART's TX pin when the board has it.
 - **What a value reads back as.** Each CC's law inverted: the knob value
   whose law lands nearest the field, the exact one where it exists (a
   7-bit knob into a 4-way switch reads back as the switch's position,
   0/32/64/96; a three-way as 0/64/127). The coarse and fine pairs (cutoff
-  CC 74/106, each LFO's depth 77/115 and 110/116) read back as the knob
-  positions last moved, or the ones the preset implies. The bend range
-  goes as its RPN sequence (101 = 0, 100 = 0, 6 = range, then 101 = 127,
-  100 = 127). Coarse before fine, a destination before the depth it
-  scales. `app/test/cc_map_test.cpp` round-trips all 128 values of every
-  preset CC: apply, dump, apply, the same preset.
+  CC 74/106, each LFO's depth 77/115 and 110/116) and the wheel's amount
+  (CC 9) read back as the knob positions last moved, or the ones the
+  preset implies. The bend range goes as its RPN sequence (101 = 0,
+  100 = 0, 6 = range, then 101 = 127, 100 = 127). Coarse before fine, a
+  destination before the depth or the amount it scales, and the wheel
+  after the LFOs. `app/test/cc_map_test.cpp` round-trips all 128 values
+  of every preset CC: apply, dump, apply, the same preset.
 - **Not sent.** Bank Select, arp CCs (not implemented).
 
 ## SysEx

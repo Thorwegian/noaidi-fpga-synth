@@ -212,9 +212,9 @@ void pitch_bend_update(uint8_t channel, uint16_t bend14) {
 
 // ---- CCs --------------------------------------------------------------------------------------------
 
-// The preset's CCs are cc_map's; what is handled here is performance (the
-// wheel, the pedal), the RPN mechanism, panic and the test tone. The arp has
-// no CC yet.
+// The preset's CCs are cc_map's, the wheel's destination and amount among
+// them; what is handled here is performance (the wheel's position, the
+// pedal), the RPN mechanism, panic and the test tone. The arp has no CC yet.
 
 // RPN state: CC 101/100 select an RPN, CC 6 (data entry MSB) writes it. RPN
 // 0/0 = pitch-bend range, the standard mechanism. 127/127 is RPN null; an
@@ -230,10 +230,10 @@ bool handle_cc(uint8_t channel, uint8_t num, uint8_t val) {
     switch (num) {
     // ---- the wheel and the pedal ----
     case 1: {
-        const float wheel = static_cast<float>(val) / 127.0f;
-        if (wheel != part(channel).wheel) {
-            part(channel).wheel = wheel; // mod wheel → cutoff
-            s_edited            = true;
+        const float modulation = static_cast<float>(val) / 127.0f;
+        if (modulation != part(channel).modulation) {
+            part(channel).modulation = modulation;
+            s_edited                 = true;
         }
         return false;
     }

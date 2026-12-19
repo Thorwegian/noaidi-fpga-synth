@@ -15,6 +15,7 @@
 
 #include "csp/envelope.hpp"
 #include "csp/lfo.hpp"
+#include "preset_units.hpp"
 
 namespace {
 
@@ -474,6 +475,21 @@ int moved_by(lfo_dest_t destination) {
     }
 }
 
+// What the wheel adds to one of its destinations, in that destination's
+// unit: its position by the preset's amount where the preset routes it
+// there, and nothing anywhere else.
+float wheel_onto(const SoundEngine::Channel &channel,
+                 wheel_dest_t destination) {
+    return channel.wheel.destination == destination
+                   ? channel.modulation * channel.wheel.amount
+                   : 0.0f;
+}
+
+// The wheel's destination that is the depth of one of a channel's LFOs.
+constexpr wheel_dest_t wheel_onto_lfo(size_t which) {
+    return which == 0 ? WHEEL_DEST_LFO1_DEPTH : WHEEL_DEST_LFO2_DEPTH;
+}
+
 // ---- the voicing --------------------------------------------------------------------------------
 
 // Unison offsets (symmetric, in steps of the preset's unison detune).
@@ -784,15 +800,26 @@ void SoundEngine::commit_channel(int c, bool whole, Writes &writes) {
     const Channel &now = channel[static_cast<size_t>(c)];
     Channel &was       = committed_[static_cast<size_t>(c)];
 
+    // The wheel turned, or the preset routes it elsewhere or by another
+    // amount: a change to what it moves now and to what it moved.
+    const bool wheel_changed =
+            now.modulation != was.modulation || !same(now.wheel, was.wheel);
+    auto wheel_changes = [&](wheel_dest_t destination) {
+        return wheel_changed
+               && (now.wheel.destination == destination
+                   || was.wheel.destination == destination);
+    };
+
     const bool amp_env_changed = whole || !same(now.amp_env, was.amp_env);
     const bool mod_env_changed = whole || !same(now.mod_env, was.mod_env);
     const bool cutoff_changed  = whole || now.filter.cutoff != was.filter.cutoff
                                 || now.filter.key_track != was.filter.key_track
-                                || now.wheel != was.wheel;
+                                || wheel_changes(WHEEL_DEST_CUTOFF);
     const bool bend_changed = whole || now.bend != was.bend;
     std::array<bool, Wiring::channel_lfo_count> lfo_changed;
     for (size_t l = 0; l < lfo_changed.size(); ++l) {
-        lfo_changed[l] = whole || !same(now.lfo[l], was.lfo[l]);
+        lfo_changed[l] = whole || !same(now.lfo[l], was.lfo[l])
+                         || wheel_changes(wheel_onto_lfo(l));
     }
     const bool sound_changed = whole || !same(now.voice, was.voice)
                                || !same(now.osc, was.osc)
@@ -801,7 +828,8 @@ void SoundEngine::commit_channel(int c, bool whole, Writes &writes) {
                                || now.filter.resonance != was.filter.resonance
                                || now.filter.key_track != was.filter.key_track
                                || now.part.volume != was.part.volume
-                               || now.part.pan != was.part.pan;
+                               || now.part.pan != was.part.pan
+                               || wheel_changes(WHEEL_DEST_PITCH_2);
 
     was = now;
 
@@ -892,17 +920,17 @@ void SoundEngine::mod_envelope(int c, Writes &writes) const {
         octaves(env.pitch));
 }
 
-// The cutoff and the wheel, and the key tracking.
+// The cutoff, with what the wheel adds to it, and the key tracking.
 void SoundEngine::cutoff(int c, Writes &writes) const {
     const Channel &parameters    = committed_[static_cast<size_t>(c)];
     const Wiring::Channel &wires = wiring().channels[static_cast<size_t>(c)];
     // The preset's cutoff is the frequency for middle C, and the word is the
     // octaves from middle C's own pitch: the note follows in the voices, at
-    // the tracking's ratio. The wheel at the top adds 4.96 octaves.
-    constexpr float wheel_octaves = 127.0f * 40.0f / 1024.0f;
+    // the tracking's ratio.
     put(writes, address(wires.cutoff_base),
         word(std::log2(parameters.filter.cutoff / middle_c_hz)
-             + parameters.wheel * wheel_octaves));
+             + wheel_onto(parameters, WHEEL_DEST_CUTOFF)
+                       / semitones_an_octave));
     put(writes, address(wires.key_track),
         word(parameters.filter.key_track / 100.0f));
 }
@@ -915,10 +943,13 @@ void SoundEngine::pitch_bend(int c, Writes &writes) const {
 // A channel's LFO: the shape, rate, destination and depth. Its record is
 // the channel's own, so every word of it is the channel's. Its delay is the
 // channel's word, where a voice reaches it: what the voice's fade rises by a
-// pass.
+// pass. The wheel's part of the depth is in the depth's word with the
+// preset's, so a voice's fade lets both in alike: the delay is the LFO's,
+// and the wheel sets how deep the LFO is once it is there.
 void SoundEngine::lfo(int c, int which, Writes &writes) const {
-    const lfo_t &l          = committed_[static_cast<size_t>(c)].lfo[which];
-    const Wiring::Lfo &wave = wiring().lfo(c, which);
+    const Channel &parameters = committed_[static_cast<size_t>(c)];
+    const lfo_t &l            = parameters.lfo[which];
+    const Wiring::Lfo &wave   = wiring().lfo(c, which);
     // The wave the record's shape word names: the four run at the phase, and
     // the word chooses among them. Its output is ±1, which the channel
     // scales by the destination's depth.
@@ -948,12 +979,20 @@ void SoundEngine::lfo(int c, int which, Writes &writes) const {
             2 * square_to_rail,  // moves_duty
             200.0f,              // moves_gain
     };
+    // The depth with the wheel's part stays inside the range a preset's
+    // depth has: past it a dip would turn the level over.
+    const preset_units::Range range = preset_units::lfo_depth(l.destination);
+    const float depth               = std::clamp(
+            l.depth
+                    + wheel_onto(parameters,
+                                               wheel_onto_lfo(static_cast<size_t>(which))),
+            range.low, range.high);
     const auto &moves = wiring().paths.moves[static_cast<size_t>(which)];
     for (size_t moved = 0; moved < whole.size(); ++moved) {
         if (moves[moved]) {
             put(writes, address(wave.depth[moved]),
                 static_cast<size_t>(moved_by(l.destination)) == moved
-                        ? word(l.depth / whole[moved])
+                        ? word(depth / whole[moved])
                         : 0);
         }
     }
@@ -962,10 +1001,11 @@ void SoundEngine::lfo(int c, int which, Writes &writes) const {
 // The preset's sound in the channel's sinks and registers: each partial's
 // detune, cutoff offset and gain on each side (the preset's volume is in
 // these), which depend on the voice structure, the oscillators' modes and
-// pulse widths, the resonance.
+// pulse widths, the resonance. What the wheel adds to oscillator 2's pitch
+// is in the detune of that oscillator's partials.
 void SoundEngine::sound(int c, Writes &writes) const {
     using ChannelSink            = Wiring::ChannelSink;
-    const preset_t &preset       = committed_[static_cast<size_t>(c)];
+    const Channel &preset        = committed_[static_cast<size_t>(c)];
     const Wiring::Channel &wires = wiring().channels[static_cast<size_t>(c)];
     VoicePlan plan;
     const int sounding =
@@ -973,8 +1013,11 @@ void SoundEngine::sound(int c, Writes &writes) const {
     const int sinks = ChannelSink::base + ChannelSink::block * c;
     for (int slot = 0; slot < partials_per_voice; ++slot) {
         const Voicing &partial = plan[static_cast<size_t>(slot)];
+        const float wheel      = partial.oscillator == 1
+                                         ? wheel_onto(preset, WHEEL_DEST_PITCH_2)
+                                         : 0.0f;
         const float pitch = partial.active ? preset.osc[partial.oscillator].tune
-                                                     + partial.detune
+                                                     + wheel + partial.detune
                                            : 0.0f;
         put(writes, sinks + ChannelSink::detune + slot, octaves(pitch));
         // the cutoff follows the partial's own tune and spread at the

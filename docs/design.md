@@ -137,11 +137,12 @@ The power-on timbre is the factory preset `Pads/Supersaw.toml`
 [storage_format.md](storage_format.md)), a **7+1 supersaw with a sine
 sub**: osc1 is the 7-voice supersaw, osc2 a pure sine one octave below
 (fattens the saws without muddying the mid), through a **24 dB/oct**
-lowpass. The **filter sweep is widened and mod-wheel-driven**: CC 74/106
-addresses the cutoff as a note, a semitone a coarse step to note 128 at
-the top, and the mod wheel opens ~+5 octaves — the wheel is the primary
-sweep control. The startup preset's cutoff sits on middle C, so at 100 %
-key tracking the filter follows the note it plays.
+lowpass. CC 74/106 addresses the cutoff as a note, a semitone a coarse
+step to note 128 at the top. The mod wheel deepens the preset's slow
+vibrato by up to ±50 cents; what a wheel moves is its preset's to say
+([storage_format.md](storage_format.md), `[wheel]`). The startup
+preset's cutoff sits on middle C, so at 100 % key tracking the filter
+follows the note it plays.
 
 ## System topology
 

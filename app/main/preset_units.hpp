@@ -15,7 +15,8 @@
 // load → save → load gives the same preset.
 //
 // An LFO's depth has the range of its destination, so the table lists the
-// destination first.
+// destination first; the wheel's amount has the range of what the wheel
+// moves, an LFO's depth among them, so the wheel comes after the LFOs.
 //
 // No ESP-IDF dependencies: the host tests (app/test) compile it as it is.
 
@@ -63,6 +64,8 @@ inline constexpr const char *filter_types[]     = {"lowpass", "bandpass",
                                                    "highpass"};
 inline constexpr const char *lfo_destinations[] = {
         "pulse_width", "osc2_pitch", "pitch", "cutoff", "amplitude"};
+inline constexpr const char *wheel_destinations[] = {"lfo1_depth", "lfo2_depth",
+                                                     "cutoff", "osc2_pitch"};
 
 // ── The ranges ──────────────────────────────────────────────────────
 // What the engine can practically do, not what a MIDI controller reaches.
@@ -104,6 +107,22 @@ constexpr Range lfo_depth(lfo_dest_t destination) {
         break;
     }
     return {-50.0f, 50.0f}; // percentage points of pulse width
+}
+
+// The wheel's amount, in its destination's unit: on an LFO's depth, that
+// depth's own.
+constexpr Range wheel_amount(const preset_t &preset) {
+    switch (preset.wheel.destination) {
+    case WHEEL_DEST_LFO1_DEPTH:
+        return lfo_depth(preset.lfo[0].destination);
+    case WHEEL_DEST_LFO2_DEPTH:
+        return lfo_depth(preset.lfo[1].destination);
+    case WHEEL_DEST_CUTOFF:
+        return mod_depth; // semitones
+    case WHEEL_DEST_PITCH_2:
+        break;
+    }
+    return tune; // semitones
 }
 
 // ── The table ───────────────────────────────────────────────────────
@@ -163,6 +182,10 @@ void visit(Preset &preset, Visitor &&visitor) {
         visitor.number("depth", lfo.depth, lfo_depth(lfo.destination));
         visitor.number("delay", lfo.delay, lfo_delay);
     }
+
+    visitor.table("wheel");
+    visitor.name("destination", preset.wheel.destination, wheel_destinations);
+    visitor.number("amount", preset.wheel.amount, wheel_amount(preset));
 
     visitor.table("part");
     visitor.number("volume", preset.part.volume, volume);

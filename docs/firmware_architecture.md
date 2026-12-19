@@ -81,7 +81,10 @@ CSP's memory or holds a voice number.
   preset file's tables: `engine.channel[0].lfo[1].rate`. A channel's part of
   the tree is a `preset_t` with the performance's state beside it (the bend
   in semitones, the wheel from 0 to 1), so loading a preset is an
-  assignment. What is set on the tree takes effect on `commit()`: the engine
+  assignment. The wheel moves the one parameter its preset routes it to:
+  the engine adds the wheel's part where it converts that parameter, so
+  the wheel takes no word and no row of the control program. What is set
+  on the tree takes effect on `commit()`: the engine
   compares each channel with what it committed last, converts what changed
   to words and hands them to the link as one batch, which is one swap.
 - **Events.** `note_on(channel, note, velocity)`, `note_off(channel, note)`,

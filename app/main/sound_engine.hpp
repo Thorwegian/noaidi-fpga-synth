@@ -11,10 +11,14 @@
 //   parameters  A tree of floats in musical units that follows the preset
 //               file's tables (preset.h): engine.channel[0].lfo[1].rate.
 //               A channel's part of the tree is a preset with the
-//               performance's state beside it (the bend, the wheel), so
-//               loading a preset is an assignment. What is set on the tree
-//               takes effect on commit(), and what is committed together
-//               reaches the chip in one swap.
+//               performance's state beside it (the bend, the modulation
+//               wheel's position), so loading a preset is an assignment.
+//               The wheel moves what the preset routes it to (an LFO's
+//               depth, the cutoff, oscillator 2's pitch): the engine adds
+//               its part to that parameter where it makes the words, so the
+//               wheel is no word and no row of the program's. What is set
+//               on the tree takes effect on commit(), and what is committed
+//               together reaches the chip in one swap.
 //   events      What cannot be merged into a state, because a repeat must
 //               be heard: a note on, and the note off that ends one
 //               keystroke of perhaps several on the same key. An event acts
@@ -137,8 +141,9 @@ public:
     // and keys, and the performance's state. A new channel holds the init
     // preset.
     struct Channel : preset_t {
-        float bend  = 0.0f; // the pitch wheel, in semitones
-        float wheel = 0.0f; // the modulation wheel: 0 at rest, 1 at the top
+        float bend       = 0.0f; // the pitch wheel, in semitones
+        float modulation = 0.0f; // the modulation wheel: 0 at rest, 1 at the
+                                 // top; the preset says what it moves
 
         Channel() {
             preset_init(this);
