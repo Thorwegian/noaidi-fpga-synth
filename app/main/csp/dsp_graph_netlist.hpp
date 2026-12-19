@@ -52,9 +52,10 @@ struct DspGraph::Node {
     int32_t position = none; // its place in the circuit, the same in each copy
     int32_t storage  = none; // the node whose word the output lives in
     int32_t address  = none;
-    int32_t group    = none; // a read through a pointer: its pointer's group
-    int32_t sink     = none; // the sink word the operator writes directly
-    int readers      = 0;
+    int32_t group    = none;  // a read through a pointer: its pointer's group
+    int32_t sink     = none;  // the sink word the operator writes directly
+    int readers      = 0;     // the operators and delays that read it
+    int sinks        = 0;     // the sinks that take it
     bool delayed     = false; // a delay reads it
     bool fetched     = false; // a read through a pointer, into its own word
     bool in_place    = false; // the operator works on a's word

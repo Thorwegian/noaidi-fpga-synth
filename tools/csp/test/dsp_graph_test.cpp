@@ -393,6 +393,33 @@ void test_a_field_summed_onto() {
     compare_sinks(evaluator, processor, "the field summed onto");
 }
 
+// A value a sink takes, and an operator working on from it: the operator
+// has a word of its own, the sink's row coming after its row.
+void test_a_sunk_value_worked_on() {
+    Graph graph;
+    const Wire a = graph.source(), b = graph.source();
+    const Wire sunk = graph.sum({}, a, b);
+    graph.sink(csp::sink_base, sunk);
+    graph.sink(csp::sink_base + 1, graph.multiply_add(sunk, a, b));
+    csp::ProgramBuilder::Built built;
+    if (!build(graph, built, "the sunk value worked on")) {
+        return;
+    }
+    csp::Processor processor;
+    processor.write(graph.address(a), q(0.5));
+    processor.write(graph.address(b), q(0.25));
+    csp::GraphEvaluator evaluator(graph);
+    evaluator.set_word(a, q(0.5));
+    evaluator.set_word(b, q(0.25));
+    start(processor, built.image);
+    pass(processor, "the sunk value worked on");
+    evaluator.pass();
+    check_equal(processor.sink(0), q(0.75),
+                "a sink's value, which an operator works on from");
+    check_equal(processor.sink(1), q(0.875), "and the operator's own");
+    compare_sinks(evaluator, processor, "the sunk value worked on");
+}
+
 // ---- copies and loops -------------------------------------------------------------
 //
 // A small circuit made `count` times over by an ordinary loop, as the top
@@ -2160,6 +2187,7 @@ int main() {
     test_the_lfo_write();
     test_refusals();
     test_a_field_summed_onto();
+    test_a_sunk_value_worked_on();
     constexpr int body_rows = 20; // of test_copies' circuit as a loop
     test_copies(16, true, body_rows);
     test_copies(32, true, body_rows);

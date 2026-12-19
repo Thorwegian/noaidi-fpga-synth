@@ -1068,9 +1068,13 @@ struct DspGraph::Lowering {
     void find_groups_and_fetches() {
         for (Node &each : nodes) {
             each.readers = 0;
+            each.sinks   = 0;
             each.delayed = false;
             each.fetched = false;
             each.group   = none;
+        }
+        for (const auto &[address, value] : graph.sinks_) {
+            ++node(value).sinks;
         }
         for (Node &each : nodes) {
             for (const Wire wire : {each.a, each.x, each.y, each.b}) {
@@ -1212,22 +1216,19 @@ struct DspGraph::Lowering {
 
     // Whether `taker`, an operator, can work in place on the word of its
     // operand a: a's output is read by nothing else, and neither is read by
-    // a delay, which needs its word untouched until its own row. A field of
-    // a record is read through pointers as well, and keeps its word.
+    // a delay, which needs its word untouched until its own row. A sink
+    // reads the word when the sinks' rows come, after the taker's. A field
+    // of a record is read through pointers as well, and keeps its word.
     bool takes_word_of(const Node &taker, int32_t a) {
         const Node &given   = nodes[static_cast<size_t>(a)];
         const bool has_word = given.is_operator()
                               || (given.kind == Kind::through && given.fetched);
-        return has_word && given.readers == 1 && !given.delayed
-               && !taker.delayed && given.width == taker.width
+        return has_word && given.readers == 1 && given.sinks == 0
+               && !given.delayed && !taker.delayed && given.width == taker.width
                && given.record == none;
     }
 
     void decide_storage() {
-        std::map<int32_t, int> sinks_of;
-        for (const auto &[address, value] : graph.sinks_) {
-            ++sinks_of[value.node];
-        }
         for (size_t at = 0; at < nodes.size(); ++at) {
             Node &each             = nodes[at];
             each.storage           = static_cast<int32_t>(at);
@@ -1292,7 +1293,7 @@ struct DspGraph::Lowering {
             // (not a select: its SEL would wait for the sinks' turn with the flags held)
             if (each.is_operator() && each.kind != Kind::select && from_zero
                 && !pointed && each.readers == 0 && !each.delayed
-                && sinks_of[value.node] == 1 && each.record == none
+                && each.sinks == 1 && each.record == none
                 && each.width == Width::word
                 && storage_root(value.node) == value.node) {
                 each.sink = address;
