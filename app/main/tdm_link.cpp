@@ -85,9 +85,8 @@ Status status;
 i2s_tdm_slot_config_t slot_config() {
     constexpr i2s_tdm_slot_mask_t all_slots = static_cast<i2s_tdm_slot_mask_t>(
             I2S_TDM_SLOT0 | I2S_TDM_SLOT1 | I2S_TDM_SLOT2 | I2S_TDM_SLOT3);
-    const i2s_tdm_slot_config_t slot =
-            I2S_TDM_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT,
-                                                I2S_SLOT_MODE_STEREO, all_slots);
+    const i2s_tdm_slot_config_t slot = I2S_TDM_PHILIPS_SLOT_DEFAULT_CONFIG(
+            I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO, all_slots);
     return slot;
 }
 
@@ -132,17 +131,15 @@ void tdm_task(void *) {
     Chunk back  = {};
 
     for (;;) {
-        size_t got0 = 0;
-        size_t got1 = 0;
-        const esp_err_t read0 = i2s_channel_read(rx0_handle, line0.data(),
-                                                 chunk_bytes, &got0,
-                                                 io_timeout_ms);
-        const esp_err_t read1 = read0 == ESP_OK && got0 == chunk_bytes
-                                        ? i2s_channel_read(rx1_handle,
-                                                           line1.data(),
-                                                           chunk_bytes, &got1,
-                                                           io_timeout_ms)
-                                        : ESP_FAIL;
+        size_t got0           = 0;
+        size_t got1           = 0;
+        const esp_err_t read0 = i2s_channel_read(
+                rx0_handle, line0.data(), chunk_bytes, &got0, io_timeout_ms);
+        const esp_err_t read1 =
+                read0 == ESP_OK && got0 == chunk_bytes
+                        ? i2s_channel_read(rx1_handle, line1.data(),
+                                           chunk_bytes, &got1, io_timeout_ms)
+                        : ESP_FAIL;
         if (read0 != ESP_OK || got0 != chunk_bytes || read1 != ESP_OK
             || got1 != chunk_bytes) {
             status.gaps.fetch_add(1, std::memory_order_relaxed);
@@ -152,10 +149,9 @@ void tdm_task(void *) {
         tdm::build_return(line0, line1, back,
                           status.source.load(std::memory_order_relaxed));
 
-        size_t written = 0;
-        const esp_err_t wrote =
-                i2s_channel_write(tx_handle, back.data(), chunk_bytes,
-                                  &written, io_timeout_ms);
+        size_t written        = 0;
+        const esp_err_t wrote = i2s_channel_write(
+                tx_handle, back.data(), chunk_bytes, &written, io_timeout_ms);
         if (wrote != ESP_OK || written != chunk_bytes) {
             status.gaps.fetch_add(1, std::memory_order_relaxed);
             restart_return();
