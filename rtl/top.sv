@@ -445,7 +445,12 @@ module top (
         .SLOTS          (TDM_SLOTS),
         .SLOT_BITS      (TDM_SLOT_BITS),
         .TRANSMIT_LINES (TDM_LINES_OUT),
-        .RECEIVE_LINES  (TDM_LINES_IN)
+        .RECEIVE_LINES  (TDM_LINES_IN),
+        // The return line's sample point: 5 system clocks into the bit (68
+        // of its 81 ns). The ESP32 sends as a slave and its data arrives
+        // late in the bit; read at the middle (3 clocks) the return words
+        // carried a 1261 Hz disturbance. 5 is the latest of the six clocks.
+        .RECEIVE_PHASE  (5)
     ) u_tdm (
         .clk             (sysclk),
         .rst_n           (rst_n),
