@@ -112,7 +112,6 @@ module svf_tpt #(
     input  wire signed [35:0]   ic2eq2,
     input  wire                 in_cascade,
     input  wire [1:0]           in_filter_mode,
-    input  wire signed [23:0]   in_phase,   // passthrough (osc phase)
     input  wire signed [GAIN_W-1:0] in_gain_l,
     input  wire signed [GAIN_W-1:0] in_gain_r,
     input  wire [LIMITER_W-1:0] in_limiter,    // passthrough (the resonance limiter's state)
@@ -126,7 +125,6 @@ module svf_tpt #(
     output reg  signed [35:0]   out_ic2eq1n,
     output reg  signed [35:0]   out_ic1eq2n,
     output reg  signed [35:0]   out_ic2eq2n,
-    output reg  signed [23:0]   out_phase,
     output reg  signed [GAIN_W-1:0] out_gain_l,
     output reg  signed [GAIN_W-1:0] out_gain_r,
     output reg  [LIMITER_W-1:0] out_limiter
@@ -403,7 +401,7 @@ module svf_tpt #(
     // SRAM (delay_line.sv), not in every stage's flip-flops. With the g
     // stage at t+1, section 1 at t+4 … t+10, section 2 at t+11 … t+16 and
     // the output registers at t+17:
-    //   A  the partial's index, cascade flag, phase, gains and limiter
+    //   A  the partial's index, cascade flag, gains and limiter
     //      state: the input to the output registers, 16 clocks;
     //   B  the partial's index again, for section 2's states: the input to
     //      their memories' pins, 8 clocks, so that the words are in the
@@ -415,13 +413,12 @@ module svf_tpt #(
     //      registers, section 2's 6 clocks.
     wire [IDXW-1:0]          mybp2_idx;
     wire                     mybp2_cascade;
-    wire signed [23:0]       mybp2_phase;
     wire signed [GAIN_W-1:0] mybp2_gain_l, mybp2_gain_r;
     wire [LIMITER_W-1:0]     mybp2_limiter;
-    delay_line #(.WIDTH (IDXW + 1 + 24 + 2 * GAIN_W + LIMITER_W), .DELAY (16)) u_delay_out (
+    delay_line #(.WIDTH (IDXW + 1 + 2 * GAIN_W + LIMITER_W), .DELAY (16)) u_delay_out (
         .clk (clk),
-        .d   ({in_idx, in_cascade, in_phase, in_gain_l, in_gain_r, in_limiter}),
-        .q   ({mybp2_idx, mybp2_cascade, mybp2_phase, mybp2_gain_l, mybp2_gain_r, mybp2_limiter}));
+        .d   ({in_idx, in_cascade, in_gain_l, in_gain_r, in_limiter}),
+        .q   ({mybp2_idx, mybp2_cascade, mybp2_gain_l, mybp2_gain_r, mybp2_limiter}));
 
     delay_line #(.WIDTH (IDXW), .DELAY (8)) u_delay_section2_idx (
         .clk (clk), .d (in_idx), .q (section2_idx));
@@ -587,7 +584,6 @@ module svf_tpt #(
         out_ic2eq1n<= sat_state(mybp2_s2an);
         out_ic1eq2n<= sat_state(mybp2_s1n);
         out_ic2eq2n<= sat_state(mybp2_s2b + (gybp2 <<< 1));
-        out_phase  <= mybp2_phase;
         out_gain_l <= mybp2_gain_l;
         out_gain_r <= mybp2_gain_r;
         out_limiter <= mybp2_limiter;
