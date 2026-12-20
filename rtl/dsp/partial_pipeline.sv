@@ -74,7 +74,10 @@
 // two partials apart for the phase and 5 to 9 for the filter: a read
 // and a write never meet on a row. The limiter's state RAM is
 // read at S3B and written at L4, 24 clocks later, on the other clock
-// parity: a read and a write never share a clock.
+// parity: a read and a write never share a clock. The memories are built
+// on that (no_rw_check at their declaration): nothing settles what a
+// read of the row being written would return, and every simulation
+// checks on every clock that there is none.
 //
 // The note-on stroke (#624): one system word, {toggle, voice}, written at
 // a note-on. It is a level the firmware holds in the SPI clock; two flops
@@ -200,18 +203,26 @@ module partial_pipeline #(
 
     //----------------------------------------------------------------
     // Per-partial internal state RAM — semi dual-port
+    //
+    // no_rw_check: a write never names the row the read address names
+    // in the same clock (the heading; checked below the last writeback),
+    // so the block is read and written as it stands. Without it yosys
+    // keeps the array's read of the old word for that clock: it holds
+    // every write back a clock and takes the read behind it around the
+    // block, two registers of the word's width a memory and a mux on
+    // its output.
     //----------------------------------------------------------------
-    reg signed [23:0] phase_ram  [0:NUM_PARTIALS-1];
-    reg signed [35:0] ic1eq1_ram [0:NUM_PARTIALS-1];
-    reg signed [35:0] ic2eq1_ram [0:NUM_PARTIALS-1];
-    reg signed [35:0] ic1eq2_ram [0:NUM_PARTIALS-1];
-    reg signed [35:0] ic2eq2_ram [0:NUM_PARTIALS-1];
+    (* no_rw_check *) reg signed [23:0] phase_ram  [0:NUM_PARTIALS-1];
+    (* no_rw_check *) reg signed [35:0] ic1eq1_ram [0:NUM_PARTIALS-1];
+    (* no_rw_check *) reg signed [35:0] ic2eq1_ram [0:NUM_PARTIALS-1];
+    (* no_rw_check *) reg signed [35:0] ic1eq2_ram [0:NUM_PARTIALS-1];
+    (* no_rw_check *) reg signed [35:0] ic2eq2_ram [0:NUM_PARTIALS-1];
     // The resonance limiter's gain state, UQ0.32 (section L): read at
     // S3B, written at L4, its own block (33 of its 36 bits).
     localparam int          LIMITER_W     = 33;
     localparam logic [32:0] LIMITER_UNITY = 33'h1_0000_0000;
     localparam int          LIMITER_GAIN_W = 17;        // the applied gain: the state's top bits, UQ0.16
-    reg [LIMITER_W-1:0] limiter_ram [0:NUM_PARTIALS-1];
+    (* no_rw_check *) reg [LIMITER_W-1:0] limiter_ram [0:NUM_PARTIALS-1];
 
     // State RAMs start at zero (power-on init; also keeps X out of sim);
     // the limiter's gains at unity.
@@ -1139,5 +1150,18 @@ module partial_pipeline #(
             limiter_ram[l4_idx] <= l4_limiter_gain;
         end
     end
+
+`ifndef SYNTHESIS
+    // The rule the state memories are built on: no clock in which a write names the row the
+    // memory's read address names.
+    always_ff @(posedge clk) begin
+        if (s3b_valid && s1_idx == s3b_idx)
+            $error("partial_pipeline: the phase of partial %0d is read in the clock it is written", s3b_idx);
+        if (s10_valid && (ic1eq1_idx == s10_idx || ic2eq1_idx == s10_idx || section2_idx == s10_idx))
+            $error("partial_pipeline: a filter state of partial %0d is read in the clock it is written", s10_idx);
+        if (l4_valid && s3b_idx == l4_idx)
+            $error("partial_pipeline: the limiter's state of partial %0d is read in the clock it is written", l4_idx);
+    end
+`endif
 
 endmodule
