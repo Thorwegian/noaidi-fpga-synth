@@ -61,7 +61,8 @@
 //   mybp    mantissa*yBP; the output in BP or HP mode (yBP or yHP, both
 //           known here) selected and saturated
 //   y       gyBP = the product shifted; yLP, s2'; the section's output:
-//           yLP saturated, or the word the mybp stage made
+//           yLP saturated, or the word the mybp stage made; the section's
+//           new states saturated, as their memories take them
 //
 // The saturations read the top bits of their operand (sat_q414, sat_state
 // below), never a compare: a compare of a sum is a second carry chain
@@ -79,9 +80,15 @@
 //   section 1's s2   index at the gR2 stage, the word into the ms stage
 //   section 2's two  index 8 clocks after the input (delay B), the words
 //                    into the registers ms2 reads
-// The owner of the memories writes the new states back after out_*, 10 clocks
-// or more after the last of these indices, so a row is never read in the
-// clock it is written (partial_pipeline.sv).
+// The new states go back the same way, from the stage that makes them and
+// not past the stages that do not: section 1's pair is in the y stage's
+// registers, with its index and a valid bit, and section 2's in the output
+// registers. The owner of the memories writes each pair as it stands
+// there, 8 clocks or more after that memory's read index, so a row is
+// never read in the clock it is written (partial_pipeline.sv). A partial
+// whose states are to be stored cleared (clear) has zero in all four: the
+// filter names the partial the clock before section 1's pair is
+// registered, takes the answer then and keeps it for section 2's.
 //
 // Reset (#309): only the *_valid registers have one. A datapath register
 // is meaningful only beside a valid bit, so it is a plain flip-flop with
@@ -110,6 +117,18 @@ module svf_tpt #(
     output wire [IDXW-1:0]      section2_idx, // section 2 s1 and s2
     input  wire signed [35:0]   ic1eq2,
     input  wire signed [35:0]   ic2eq2,
+    // The new states (Q8.28), in registers: section 1's pair beside its own
+    // valid bit and index, section 2's beside out_valid and out_idx
+    output wire                 section1_valid,
+    output wire [IDXW-1:0]      section1_idx,
+    output wire signed [35:0]   section1_ic1eq,
+    output wire signed [35:0]   section1_ic2eq,
+    output reg  signed [35:0]   out_ic1eq2n,
+    output reg  signed [35:0]   out_ic2eq2n,
+    // The partial whose new states are stored as zero: named the clock
+    // before section 1's pair is registered, the answer in the same clock
+    output wire [IDXW-1:0]      clear_idx,
+    input  wire                 clear,
     input  wire                 in_cascade,
     input  wire [1:0]           in_filter_mode,
     input  wire signed [GAIN_W-1:0] in_gain_l,
@@ -121,10 +140,6 @@ module svf_tpt #(
     output reg  signed [35:0]   out_level,    // section 2's output word before its saturation, Q8.28
                                               // (up to the state clamp): what the resonance
                                               // limiter's detector reads in cascade mode
-    output reg  signed [35:0]   out_ic1eq1n,
-    output reg  signed [35:0]   out_ic2eq1n,
-    output reg  signed [35:0]   out_ic1eq2n,
-    output reg  signed [35:0]   out_ic2eq2n,
     output reg  signed [GAIN_W-1:0] out_gain_l,
     output reg  signed [GAIN_W-1:0] out_gain_r,
     output reg  [LIMITER_W-1:0] out_limiter
@@ -361,6 +376,7 @@ module svf_tpt #(
     reg signed [17:0] mybp1_other;      // sat(yBP) in BP mode, sat(yHP) in HP mode (Q4.14)
     reg               mybp1_use_lp;     // LP mode: the output is sat(yLP), made in the y stage
     reg [3:0] mybp1_oct;
+    reg [IDXW-1:0] mybp1_idx;           // the partial: section2_idx names it at the ybp stage
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) mybp1_valid <= 1'b0;
@@ -372,13 +388,18 @@ module svf_tpt #(
         mybp1_other  <= ybp1_mode[1] ? sat_q414(ybp1_yhp) : sat_q414(ybp1);
         mybp1_use_lp <= (ybp1_mode[1] == ybp1_mode[0]);   // modes 0 and 3 are LP
         mybp1_s1n<=ybp1_s1n; mybp1_s2a<=ybp1_s2a;
+        mybp1_idx<=section2_idx;
     end
+    assign clear_idx = mybp1_idx;
 
     // --- y1: gyBP = g*yBP >>28 (the product shifted) ; yLP = gyBP + s2a ;
-    //     s2a' = yLP + gyBP = s2a + 2*gyBP ; y1 = sat(yLP) or the other mode's word ---
+    //     s2a' = yLP + gyBP = s2a + 2*gyBP ; y1 = sat(yLP) or the other mode's word ;
+    //     the section's new states, saturated or cleared: its memories' write pins ---
     reg y1_valid;
     reg signed [17:0] y1;                           // Q4.14
     reg signed [35:0] y1_s1n, y1_s2n;
+    reg [IDXW-1:0]    y1_idx;
+    reg               y1_clear;                     // the partial's states are stored as zero
 
     wire signed [35:0] gybp1 = octave_shift(mybp1, mybp1_oct);
     wire signed [35:0] ylp1  = gybp1 + mybp1_s2a;
@@ -388,9 +409,15 @@ module svf_tpt #(
     end
     always_ff @(posedge clk) begin
         y1     <= mybp1_use_lp ? sat_q414(ylp1) : mybp1_other;
-        y1_s1n <= mybp1_s1n;
-        y1_s2n <= mybp1_s2a + (gybp1 <<< 1);
+        y1_s1n <= clear ? '0 : sat_state(mybp1_s1n);
+        y1_s2n <= clear ? '0 : sat_state(mybp1_s2a + (gybp1 <<< 1));
+        y1_idx <= mybp1_idx;
+        y1_clear <= clear;
     end
+    assign section1_valid = y1_valid;
+    assign section1_idx   = y1_idx;
+    assign section1_ic1eq = y1_s1n;
+    assign section1_ic2eq = y1_s2n;
 
     // ========================== SECTION 2 ===============================
     // Section 2 needs the partial's mantissa, octave, g+R2 and h too. They
@@ -409,8 +436,8 @@ module svf_tpt #(
     //   C  the mantissa, the octave, g+R2, h and the mode: the h stage to
     //      section 2, section 1's 7 clocks (a register of its own, then 6
     //      in the shadow SRAM);
-    //   D  section 1's new states and its output: section 1 to the output
-    //      registers, section 2's 6 clocks.
+    //   D  section 1's output and the partial's clear: section 1 to the
+    //      output registers, section 2's 6 clocks.
     wire [IDXW-1:0]          mybp2_idx;
     wire                     mybp2_cascade;
     wire signed [GAIN_W-1:0] mybp2_gain_l, mybp2_gain_r;
@@ -454,10 +481,10 @@ module svf_tpt #(
         .d   ({coefficient_m, coefficient_oct, coefficient_gR2, coefficient_h, coefficient_mode}),
         .q   ({sec2_m, sec2_oct, sec2_gR2, sec2_h, sec2_mode}));
 
-    wire signed [35:0] mybp2_s1an, mybp2_s2an;
     wire signed [17:0] mybp2_y1;
-    delay_line #(.WIDTH (36 + 36 + 18), .DELAY (6)) u_delay_sec1_out (
-        .clk (clk), .d ({y1_s1n, y1_s2n, y1}), .q ({mybp2_s1an, mybp2_s2an, mybp2_y1}));
+    wire               mybp2_clear;
+    delay_line #(.WIDTH (18 + 1), .DELAY (6)) u_delay_sec1_out (
+        .clk (clk), .d ({y1, y1_clear}), .q ({mybp2_y1, mybp2_clear}));
     wire signed [35:0] sec2_u = {{8{y1[17]}}, y1, 14'd0}; // y1<<<14
 
     // --- ms2 = s1b*(g+R2) >>28 ---
@@ -568,7 +595,8 @@ module svf_tpt #(
     end
 
     // --- y2: gyBP = g*yBP >>28 ; yLP = gyBP + s2b ; s2b' = s2b + 2*gyBP ;
-    //     y2 = sat(yLP) or the other mode's word ; the outputs ---
+    //     y2 = sat(yLP) or the other mode's word ; the outputs, the section's
+    //     new states among them, saturated or cleared ---
     wire signed [35:0] gybp2 = octave_shift(mybp2, mybp2_oct);
     wire signed [35:0] ylp2  = gybp2 + mybp2_s2b;
     wire signed [17:0] y2    = mybp2_use_lp ? sat_q414(ylp2) : mybp2_other;
@@ -580,10 +608,8 @@ module svf_tpt #(
         out_idx    <= mybp2_idx;
         out_sample <= mybp2_cascade ? y2 : mybp2_y1;
         out_level  <= mybp2_use_lp ? ylp2 : mybp2_other_wide;
-        out_ic1eq1n<= sat_state(mybp2_s1an);
-        out_ic2eq1n<= sat_state(mybp2_s2an);
-        out_ic1eq2n<= sat_state(mybp2_s1n);
-        out_ic2eq2n<= sat_state(mybp2_s2b + (gybp2 <<< 1));
+        out_ic1eq2n<= mybp2_clear ? '0 : sat_state(mybp2_s1n);
+        out_ic2eq2n<= mybp2_clear ? '0 : sat_state(mybp2_s2b + (gybp2 <<< 1));
         out_gain_l <= mybp2_gain_l;
         out_gain_r <= mybp2_gain_r;
         out_limiter <= mybp2_limiter;

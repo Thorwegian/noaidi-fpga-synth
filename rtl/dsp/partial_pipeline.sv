@@ -31,13 +31,13 @@
 //       the gains scaled and clamped
 //   S4..S9  svf_tpt: 17 registered stages (1 input, 2 coefficient,
 //       7 per 2-pole section); it reads its four states from their
-//       memories at the stages that use them; its output is the partial
-//       output
+//       memories at the stages that use them, and each section's new
+//       pair is written back from its registers as the section ends, a
+//       struck voice's cleared there; its output is the partial output
 //   S10 gain multiply on registered operands                (DSP); its
-//       output is accumulated into the mix and the filter's state written
-//       back; a struck voice's filter state is cleared in its registers
+//       output is accumulated into the mix
 //   L1..L4  the resonance limiter's gain step from the filter's output,
-//       beside S10 and the writeback; its state written back at L4
+//       beside S10; its state written back at L4
 //
 // S3B/S3C/S3D exist because chaining adder trees or LUT+barrel-
 // shift decodes into a DSP multiply in one cycle violated setup on
@@ -69,9 +69,11 @@
 // from S3B, the stage that holds the advanced phase: 3 clocks after its
 // address. The filter addresses its four states itself (svf_tpt.sv),
 // section 1's at its first two stages and section 2's 8 clocks into it,
-// and their writeback at S10 comes 17, 16 and 10 clocks after. An index
-// stands for two clocks, so the row read and the row written are one or
-// two partials apart for the phase and 5 to 9 for the filter: a read
+// and holds each section's new pair in registers where the section ends:
+// section 1's is written 9 and 8 clocks after its two addresses, section
+// 2's at S9, 9 clocks after its own. An index stands for two clocks, so
+// the row read and the row written are one or two partials apart for
+// the phase and 4 or 5 for the filter: a read
 // and a write never meet on a row. The limiter's state RAM is
 // read at S3B and written at L4, 24 clocks later, on the other clock
 // parity: a read and a write never share a clock. The memories are built
@@ -85,9 +87,11 @@
 // note-on, so the word is an event and no handshake crosses the clocks.
 // The struck voice's bit stands for one sample, a pass of the writeback
 // schedule, so every slot of that voice writes its state back once inside
-// the window whatever its position in the sample; there the two state
-// registers that reach the RAMs (S10's and L4's) take the cleared state in
-// place of the computed one (#623). The stroke is positioned by voice, not
+// the window whatever its position in the sample; there the state
+// registers that reach the RAMs (the filter's and L4's) take the cleared
+// state in place of the computed one (#623). The filter asks once for a
+// partial, as section 1 ends, and clears all four states by that answer.
+// The stroke is positioned by voice, not
 // by slot, so a note-on that re-points a voice's partials reaches them
 // whatever the layout.
 //
@@ -801,12 +805,20 @@ module partial_pipeline #(
     wire               s9_valid;
     wire [VW-1:0]      s9_idx;
     wire signed [17:0] s9_sample;
-    wire signed [35:0] s9_ic1eq1n, s9_ic2eq1n, s9_ic1eq2n, s9_ic2eq2n;
+    wire signed [35:0] s9_ic1eq2n, s9_ic2eq2n;     // section 2's new states
     wire signed [17:0] s9_gain_l, s9_gain_r;
     wire signed [35:0] s9_level_sec2;
     wire [LIMITER_W-1:0] s9_limiter_gain;
     wire [LIMITER_CONTEXT_W-1:0] s9_limiter_context;
 
+    wire                section1_valid;            // section 1's new states, as the filter holds them
+    wire [VW-1:0]       section1_idx;
+    wire signed [35:0]  section1_ic1eq, section1_ic2eq;
+    // A slot of a struck voice takes the filter's states at zero in place
+    // of the computed ones, in the filter's registers, so that the state
+    // RAMs' data pins are registers (#623).
+    wire [VW-1:0]       filter_clear_idx;
+    wire                filter_clear = voice_struck(filter_clear_idx);
     wire [VW-1:0]       ic1eq1_idx, ic2eq1_idx, section2_idx;
     logic signed [35:0] ic1eq1_word, ic2eq1_word, ic1eq2_word, ic2eq2_word;   // the state memories' reads
     always_ff @(posedge clk) begin
@@ -823,12 +835,14 @@ module partial_pipeline #(
         .ic1eq1_idx(ic1eq1_idx), .ic1eq1(ic1eq1_word),
         .ic2eq1_idx(ic2eq1_idx), .ic2eq1(ic2eq1_word),
         .section2_idx(section2_idx), .ic1eq2(ic1eq2_word), .ic2eq2(ic2eq2_word),
+        .section1_valid(section1_valid), .section1_idx(section1_idx),
+        .section1_ic1eq(section1_ic1eq), .section1_ic2eq(section1_ic2eq),
+        .out_ic1eq2n(s9_ic1eq2n), .out_ic2eq2n(s9_ic2eq2n),
+        .clear_idx(filter_clear_idx), .clear(filter_clear),
         .in_cascade(s3d_cascade), .in_filter_mode(s3d_filter_mode),
         .in_gain_l(s3d_gain_left), .in_gain_r(s3d_gain_right),
         .in_limiter({s3d_limiter_gain, s3d_limiter_context}),
         .out_valid(s9_valid), .out_idx(s9_idx), .out_sample(s9_sample), .out_level(s9_level_sec2),
-        .out_ic1eq1n(s9_ic1eq1n), .out_ic2eq1n(s9_ic2eq1n),
-        .out_ic1eq2n(s9_ic1eq2n), .out_ic2eq2n(s9_ic2eq2n),
         .out_gain_l(s9_gain_l), .out_gain_r(s9_gain_r),
         .out_limiter({s9_limiter_gain, s9_limiter_context})
     );
@@ -839,7 +853,6 @@ module partial_pipeline #(
     logic        s10_valid;
     logic [VW-1:0] s10_idx;
     logic signed [21:0] s10_outl, s10_outr;   // Q4.14 × gain up to ±8: 22 bits, no clamp
-    logic signed [35:0] s10_ic1eq1n, s10_ic2eq1n, s10_ic1eq2n, s10_ic2eq2n;
 
     logic signed [35:0] prod_l, prod_r;
     always_comb begin
@@ -851,23 +864,14 @@ module partial_pipeline #(
         if (!rst_n) s10_valid <= 1'b0;
         else        s10_valid <= s9_valid;
     end
-    // A slot of a struck voice takes the filter's state at zero in place of
-    // the computed state, here, so that the state RAM's data pins are the
-    // registers they were: the writeback below writes s10 as it stands
-    // (#623).
-    wire s9_struck = voice_struck(s9_idx);
     always_ff @(posedge clk) begin
         s10_idx  <= s9_idx;
         s10_outl <= 22'(prod_l >>> 14);
         s10_outr <= 22'(prod_r >>> 14);
-        s10_ic1eq1n <= s9_struck ? '0 : s9_ic1eq1n;
-        s10_ic2eq1n <= s9_struck ? '0 : s9_ic2eq1n;
-        s10_ic1eq2n <= s9_struck ? '0 : s9_ic1eq2n;
-        s10_ic2eq2n <= s9_struck ? '0 : s9_ic2eq2n;
     end
 
     //----------------------------------------------------------------
-    // S11 — mix accumulate + state writeback
+    // S11 — mix accumulate
     //
     // Mixdown headroom: 256 partials × Q4.14 (±8.0) sums to ±2048 in a
     // 26-bit Q4.14 accumulator (12 integer bits, ±2048) — marginal by
@@ -900,18 +904,21 @@ module partial_pipeline #(
         end
     end
 
-    // The filter's state writeback — sync-only process (BSRAM write port).
-    // The row written is never a row read in the same clock: the reads'
-    // addresses are 10 to 17 clocks ahead of this one, 5 to 9 partials
-    // (the heading). A struck voice's slots carry
-    // the cleared state in place of the computed one (S10 above, L4 below),
-    // so what is written here is what the registers hold (#623).
+    // The filter's state writeback — sync-only processes (BSRAM write
+    // ports), each section's pair from the filter's registers where the
+    // section ends. The row written is never a row read in the same clock:
+    // the reads' addresses are 8 and 9 clocks ahead of the write, 4 or 5
+    // partials (the heading). A struck voice's slots carry the cleared
+    // state in place of the computed one (the filter's registers; L4
+    // below), so what is written here is what the registers hold (#623).
     always_ff @(posedge clk) begin
-        if (s10_valid) begin
-            ic1eq1_ram[s10_idx] <= s10_ic1eq1n;
-            ic2eq1_ram[s10_idx] <= s10_ic2eq1n;
-            ic1eq2_ram[s10_idx] <= s10_ic1eq2n;
-            ic2eq2_ram[s10_idx] <= s10_ic2eq2n;
+        if (section1_valid) begin
+            ic1eq1_ram[section1_idx] <= section1_ic1eq;
+            ic2eq1_ram[section1_idx] <= section1_ic2eq;
+        end
+        if (s9_valid) begin
+            ic1eq2_ram[s9_idx] <= s9_ic1eq2n;
+            ic2eq2_ram[s9_idx] <= s9_ic2eq2n;
         end
     end
 
@@ -975,7 +982,8 @@ module partial_pipeline #(
     // the attack and the release never balance against each other. A
     // release lifting the gain into the band overruns by its rate times
     // the filter's lag, which is why the release follows the filter too.
-    // The states read are the section's whose output the partial takes.
+    // The states read are the section's whose output the partial takes,
+    // as the filter's registers hold them: a struck voice's read as quiet.
     //
     // The attack follows the filter. The master's plant is a multiply,
     // instantaneous; here a gain change at the oscillator reaches the
@@ -1036,8 +1044,16 @@ module partial_pipeline #(
     function automatic logic state_quiet(input logic signed [35:0] state);
         state_quiet = (state[35 -: QUIET_TOP_BITS] == '0) || (state[35 -: QUIET_TOP_BITS] == '1);
     endfunction
+    // Section 1's states are in the filter's registers as section 1 ends, a
+    // section's latency before S9: their verdict waits that long in a bit.
+    localparam int SECTION_LATENCY = 7;                       // svf_tpt.sv: section 2's seven stages
+    logic [SECTION_LATENCY-1:0] section1_quiet;
+    always_ff @(posedge clk) begin
+        section1_quiet <= {section1_quiet[SECTION_LATENCY-2:0],
+                           state_quiet(section1_ic1eq) && state_quiet(section1_ic2eq)};
+    end
     wire s9_quiet = s9_cascade ? (state_quiet(s9_ic1eq2n) && state_quiet(s9_ic2eq2n))
-                               : (state_quiet(s9_ic1eq1n) && state_quiet(s9_ic2eq1n));
+                               : section1_quiet[SECTION_LATENCY-1];
 
     // L1
     logic                       l1_valid;
@@ -1157,8 +1173,10 @@ module partial_pipeline #(
     always_ff @(posedge clk) begin
         if (s3b_valid && s1_idx == s3b_idx)
             $error("partial_pipeline: the phase of partial %0d is read in the clock it is written", s3b_idx);
-        if (s10_valid && (ic1eq1_idx == s10_idx || ic2eq1_idx == s10_idx || section2_idx == s10_idx))
-            $error("partial_pipeline: a filter state of partial %0d is read in the clock it is written", s10_idx);
+        if (section1_valid && (ic1eq1_idx == section1_idx || ic2eq1_idx == section1_idx))
+            $error("partial_pipeline: a state of section 1 of partial %0d is read in the clock it is written", section1_idx);
+        if (s9_valid && section2_idx == s9_idx)
+            $error("partial_pipeline: a state of section 2 of partial %0d is read in the clock it is written", s9_idx);
         if (l4_valid && s3b_idx == l4_idx)
             $error("partial_pipeline: the limiter's state of partial %0d is read in the clock it is written", l4_idx);
     end
