@@ -278,6 +278,10 @@ root_widgets = [
         switch(112, "LFO2 Dest", LFO_DESTINATIONS, 0),
         knob(89, "LFO2 Delay", 0),
     ]),
+    section("Effects Sends", [
+        knob(91, "Send 1", 0),   # 0 = off (-inf); 0 dB at 127
+        knob(93, "Send 2", 0),   # the same law
+    ]),
     section("Global", [
         # knobs, because vertical sliders are nearly unusable here.
         # No mod-wheel control: the physical keyboard has it. What it
