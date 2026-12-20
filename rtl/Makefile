@@ -343,6 +343,16 @@ obj_dir/tb_i2s_tx/sim: $(PKG) dsp/timebase.sv i2s/i2s_tx.sv tb/tb_i2s_tx.sv Make
 sim-i2s: obj_dir/tb_i2s_tx/sim
 	$(call run_sim,$<,tb/sim-i2s.out)
 
+# The I2S receiver on the transmitter's bus: the specification's two blocks
+# joined by their three lines, every frame the pair of one sample tick and
+# of the tick after the frame before, both words still while data_valid is
+# high.
+obj_dir/tb_i2s_rx/sim: $(PKG) dsp/timebase.sv i2s/i2s_tx.sv i2s/i2s_rx.sv tb/tb_i2s_rx.sv Makefile
+	$(VERILATE) $(PKG) dsp/timebase.sv i2s/i2s_tx.sv i2s/i2s_rx.sv tb/tb_i2s_rx.sv
+
+sim-i2s-rx: obj_dir/tb_i2s_rx/sim
+	$(call run_sim,$<,tb/sim-i2s-rx.out)
+
 # The chip's wiring (#378): top itself through its pins, the SPI master of
 # tb_spi_bus on the bus and the receivers of tb_i2s_tx and tb_spdif_block on
 # the outputs: the memories and the pointers through the real blocks, every
@@ -423,7 +433,7 @@ sim-resonance-limiter: obj_dir/tb_resonance_limiter/sim
 # tb/sim-<name>.out through run_sim, and the gate's log list is derived
 # from the same names, so a bench cannot be run without being read (#381:
 # sim-partial was in `sim` for weeks with its log in nobody's grep).
-BENCHES = sim-bus sim-fifo sim-fifo-random sim-memories sim-csp-cosim sim-sink sim-partial sim-svf-stability sim-stream sim-spdif sim-spdif48 sim-i2s sim-top \
+BENCHES = sim-bus sim-fifo sim-fifo-random sim-memories sim-csp-cosim sim-sink sim-partial sim-svf-stability sim-stream sim-spdif sim-spdif48 sim-i2s sim-i2s-rx sim-top \
           sim-pulse-dc sim-noise sim-output-lpf sim-master-limiter sim-resonance-limiter sim-halfband
 
 # What the benches cover, checked rather than assumed (#376): every RTL
