@@ -1,0 +1,281 @@
+// tdm_link.cpp — the ESP32's side of the TDM bus to the FPGA
+//
+// Copyright © 2026 Thor H. Linløkken <thj@thj.no>
+// License: CERN-OHL-S v2
+//
+// The bus (docs/design.md, "Audio outputs"): the FPGA makes the bit clock
+// (12.288 MHz) and the word select (96 kHz), and this chip is the slave.
+// Two lines come in — line 0 the output and send 1, line 1 send 2 — and
+// one line goes out, the effects return. The pins are the base board's
+// (docs/pins.md in the KiCad repository): BCLK GPIO38, WS GPIO39, line 0
+// GPIO40, line 1 GPIO41, the return GPIO42.
+//
+// Each I2S controller takes one data line, so the bus is two controllers:
+// I2S0 full duplex (line 0 in, the return out) and I2S1 receive only
+// (line 1 in), both slave to the same BCLK and WS pins. A frame is four
+// 32-bit slots in Philips timing (I2S_TDM_PHILIPS_SLOT_DEFAULT_CONFIG),
+// which is tdm_transceiver.sv's: the MSB one bit clock after the word
+// select changes, a slot a word, a frame a sample.
+//
+// One task reads a chunk of frames from each line, builds the return
+// chunk (tdm_slots.hpp) and writes it. For now the return is the echo the
+// first bring-up needs: the send the console names goes back in the
+// return's slots, in the sends' own format.
+
+#include "tdm_link.h"
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+#include "driver/i2s_tdm.h"
+#include "esp_err.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "console.h"
+#include "tdm_slots.hpp"
+
+namespace {
+
+// The bus's pins, on the base board (docs/pins.md, the KiCad repository).
+constexpr gpio_num_t bclk_pin   = GPIO_NUM_38; // TDM_BCK
+constexpr gpio_num_t ws_pin     = GPIO_NUM_39; // TDM_WS
+constexpr gpio_num_t line0_pin  = GPIO_NUM_40; // TDM_APU_D0
+constexpr gpio_num_t line1_pin  = GPIO_NUM_41; // TDM_APU_D1
+constexpr gpio_num_t return_pin = GPIO_NUM_42; // TDM_ESP_D0
+
+// The bus's rate: the FPGA's word select, the design's sample rate.
+constexpr uint32_t sample_rate_hz = 96000;
+
+// The DMA's grain: a descriptor carries this many frames, and a read or a
+// write takes one descriptor's worth (512 bytes). Four of them hold 128
+// frames, 1.3 ms of bus.
+constexpr int dma_desc_num  = 4;
+constexpr int dma_frame_num = 32;
+
+constexpr size_t chunk_words =
+        static_cast<size_t>(tdm::slots_per_frame * dma_frame_num);
+constexpr size_t chunk_bytes = chunk_words * sizeof(uint32_t);
+using Chunk                  = std::array<uint32_t, chunk_words>;
+
+// A read or a write waits this long for the bus to move a chunk. The
+// bus's own clocks make a chunk take 333 us; a timeout means the FPGA is
+// not clocking (its gateware is being loaded, or this is the wrong build).
+constexpr uint32_t io_timeout_ms = 1000;
+
+i2s_chan_handle_t tx_handle  = nullptr;
+i2s_chan_handle_t rx0_handle = nullptr;
+i2s_chan_handle_t rx1_handle = nullptr;
+
+// What the console reads and writes; the task is the only writer of the
+// counters and the words.
+struct Status {
+    std::atomic<uint32_t> frames{0};
+    std::atomic<uint32_t> gaps{0};
+    std::atomic<tdm::ReturnSource> source{tdm::ReturnSource::send1};
+    std::array<std::atomic<uint32_t>, tdm::slots_per_frame * 2> words{};
+};
+
+Status status;
+
+// The slots the bus carries: four 32-bit slots a frame, Philips timing.
+i2s_tdm_slot_config_t slot_config() {
+    constexpr i2s_tdm_slot_mask_t all_slots = static_cast<i2s_tdm_slot_mask_t>(
+            I2S_TDM_SLOT0 | I2S_TDM_SLOT1 | I2S_TDM_SLOT2 | I2S_TDM_SLOT3);
+    const i2s_tdm_slot_config_t slot =
+            I2S_TDM_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT,
+                                                I2S_SLOT_MODE_STEREO, all_slots);
+    return slot;
+}
+
+// The clock of a slave: the driver still derives its internal clock,
+// bclk_div times the bit clock (12.288 MHz), and needs a source more than
+// twice that. At the minimum bclk_div of 8 the internal clock is 98.3 MHz
+// and the 160 MHz default source is too slow; PLL_240M is the one that
+// fits, and 9 is the largest division under its 1.99 limit. A larger
+// division shortens the lag of the return line (i2s.rst, TDM note).
+i2s_tdm_clk_config_t clock_config() {
+    i2s_tdm_clk_config_t clk = I2S_TDM_CLK_DEFAULT_CONFIG(sample_rate_hz);
+    clk.clk_src              = I2S_CLK_SRC_PLL_240M;
+    clk.bclk_div             = 9;
+    return clk;
+}
+
+// One controller's TDM configuration: the bus's slot and clock, the pins
+// in and out (I2S_GPIO_UNUSED for the absent direction).
+i2s_tdm_config_t bus_config(gpio_num_t dout, gpio_num_t din) {
+    i2s_tdm_config_t tdm = {};
+    tdm.clk_cfg          = clock_config();
+    tdm.slot_cfg         = slot_config();
+    tdm.gpio_cfg.mclk    = I2S_GPIO_UNUSED;
+    tdm.gpio_cfg.bclk    = bclk_pin;
+    tdm.gpio_cfg.ws      = ws_pin;
+    tdm.gpio_cfg.dout    = dout;
+    tdm.gpio_cfg.din     = din;
+    return tdm;
+}
+
+// A partial write leaves the channel's write position mid-frame, so the
+// return would come out shifted from there on: restart it from its first
+// descriptor.
+void restart_return() {
+    i2s_channel_disable(tx_handle);
+    i2s_channel_enable(tx_handle);
+}
+
+void tdm_task(void *) {
+    Chunk line0 = {};
+    Chunk line1 = {};
+    Chunk back  = {};
+
+    for (;;) {
+        size_t got0 = 0;
+        size_t got1 = 0;
+        const esp_err_t read0 = i2s_channel_read(rx0_handle, line0.data(),
+                                                 chunk_bytes, &got0,
+                                                 io_timeout_ms);
+        const esp_err_t read1 = read0 == ESP_OK && got0 == chunk_bytes
+                                        ? i2s_channel_read(rx1_handle,
+                                                           line1.data(),
+                                                           chunk_bytes, &got1,
+                                                           io_timeout_ms)
+                                        : ESP_FAIL;
+        if (read0 != ESP_OK || got0 != chunk_bytes || read1 != ESP_OK
+            || got1 != chunk_bytes) {
+            status.gaps.fetch_add(1, std::memory_order_relaxed);
+            continue;
+        }
+
+        tdm::build_return(line0, line1, back,
+                          status.source.load(std::memory_order_relaxed));
+
+        size_t written = 0;
+        const esp_err_t wrote =
+                i2s_channel_write(tx_handle, back.data(), chunk_bytes,
+                                  &written, io_timeout_ms);
+        if (wrote != ESP_OK || written != chunk_bytes) {
+            status.gaps.fetch_add(1, std::memory_order_relaxed);
+            restart_return();
+            continue;
+        }
+
+        // The last frame of the chunk is the one the console shows.
+        constexpr size_t last = chunk_words - tdm::slots_per_frame;
+        for (int slot = 0; slot < tdm::slots_per_frame; ++slot) {
+            status.words[slot].store(line0[last + slot],
+                                     std::memory_order_relaxed);
+            status.words[tdm::slots_per_frame + slot].store(
+                    line1[last + slot], std::memory_order_relaxed);
+        }
+        status.frames.fetch_add(dma_frame_num, std::memory_order_relaxed);
+    }
+}
+
+const char *source_name(tdm::ReturnSource source) {
+    switch (source) {
+    case tdm::ReturnSource::send1:
+        return "send 1";
+    case tdm::ReturnSource::send2:
+        return "send 2";
+    case tdm::ReturnSource::off:
+        return "nothing";
+    }
+    return "?";
+}
+
+int cmd_tdm(int argc, char **argv) {
+    if (argc == 3 && std::strcmp(argv[1], "echo") == 0) {
+        if (std::strcmp(argv[2], "send1") == 0) {
+            status.source.store(tdm::ReturnSource::send1);
+        } else if (std::strcmp(argv[2], "send2") == 0) {
+            status.source.store(tdm::ReturnSource::send2);
+        } else if (std::strcmp(argv[2], "off") == 0) {
+            status.source.store(tdm::ReturnSource::off);
+        } else {
+            std::printf("usage: tdm [echo send1|send2|off]\n");
+            return 1;
+        }
+    } else if (argc != 1) {
+        std::printf("usage: tdm [echo send1|send2|off]\n");
+        return 1;
+    }
+
+    const unsigned long frames = status.frames.load(std::memory_order_relaxed);
+    const unsigned long gaps   = status.gaps.load(std::memory_order_relaxed);
+    std::printf("tdm: %lu frames, %lu gaps; the return echoes %s\n", frames,
+                gaps,
+                source_name(status.source.load(std::memory_order_relaxed)));
+    const auto word = [](int index) {
+        return static_cast<unsigned long>(
+                status.words[index].load(std::memory_order_relaxed));
+    };
+    std::printf("  line 0  out L %08lx  send 1 L %08lx  out R %08lx  send 1 "
+                "R %08lx\n",
+                word(0), word(1), word(2), word(3));
+    std::printf("  line 1  send 2 L %08lx  -  send 2 R %08lx  -\n", word(4),
+                word(6));
+    return 0;
+}
+
+void complete_tdm(int argi, const char *prefix, void (*add)(const char *)) {
+    static const char *const sources[] = {"send1", "send2", "off"};
+    if (argi == 1) {
+        if (std::strncmp("echo", prefix, std::strlen(prefix)) == 0) {
+            add("echo");
+        }
+    } else if (argi == 2) {
+        for (const char *source : sources) {
+            if (std::strncmp(source, prefix, std::strlen(prefix)) == 0) {
+                add(source);
+            }
+        }
+    }
+}
+
+const console_cmd_t tdm_command = {
+        "tdm", "[echo send1|send2|off]",
+        "the TDM bus to the FPGA: frames read and the last frame's words; "
+        "echo names what the return carries",
+        cmd_tdm, complete_tdm};
+
+} // namespace
+
+void tdm_link_init(void) {
+    // I2S0: line 0 in and the return out, one controller's two channels
+    // that share BCLK and WS in full duplex.
+    i2s_chan_config_t chan0 =
+            I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_SLAVE);
+    chan0.dma_desc_num  = dma_desc_num;
+    chan0.dma_frame_num = dma_frame_num;
+    ESP_ERROR_CHECK(i2s_new_channel(&chan0, &tx_handle, &rx0_handle));
+    const i2s_tdm_config_t line0 = bus_config(return_pin, line0_pin);
+    ESP_ERROR_CHECK(i2s_channel_init_tdm_mode(tx_handle, &line0));
+    ESP_ERROR_CHECK(i2s_channel_init_tdm_mode(rx0_handle, &line0));
+
+    // I2S1: line 1 in on the same BCLK and WS.
+    i2s_chan_config_t chan1 =
+            I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_1, I2S_ROLE_SLAVE);
+    chan1.dma_desc_num  = dma_desc_num;
+    chan1.dma_frame_num = dma_frame_num;
+    ESP_ERROR_CHECK(i2s_new_channel(&chan1, nullptr, &rx1_handle));
+    const i2s_tdm_config_t line1 = bus_config(I2S_GPIO_UNUSED, line1_pin);
+    ESP_ERROR_CHECK(i2s_channel_init_tdm_mode(rx1_handle, &line1));
+
+    // The return starts as silence until the first chunk comes back.
+    Chunk silence = {};
+    size_t loaded = 0;
+    ESP_ERROR_CHECK(i2s_channel_preload_data(tx_handle, silence.data(),
+                                             chunk_bytes, &loaded));
+    ESP_ERROR_CHECK(i2s_channel_enable(tx_handle));
+    ESP_ERROR_CHECK(i2s_channel_enable(rx0_handle));
+    ESP_ERROR_CHECK(i2s_channel_enable(rx1_handle));
+
+    console_register(&tdm_command);
+    if (xTaskCreate(tdm_task, "tdm_link", 6144, nullptr, 5, nullptr)
+        != pdPASS) {
+        ESP_ERROR_CHECK(ESP_ERR_NO_MEM);
+    }
+}

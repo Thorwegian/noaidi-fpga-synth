@@ -1,0 +1,112 @@
+// tdm_slots_test.cpp — the TDM bus's slot arithmetic on the host
+//
+// Copyright © 2026 Thor H. Linløkken <thj@thj.no>
+// License: CERN-OHL-S v2
+//
+// Which words of a frame's lines the return's slots get: send 1 from line
+// 0 slots 1 and 3, send 2 from line 1 slots 0 and 2, nothing for off, the
+// other slots zero, frame after frame across a chunk.
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+
+#include "tdm_slots.hpp"
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool ok, const std::string &what) {
+    if (!ok) {
+        std::printf("FAIL %s\n", what.c_str());
+        ++g_failures;
+    }
+}
+
+constexpr int frames = 3;
+constexpr int slots  = tdm::slots_per_frame;
+using Chunk          = std::array<uint32_t, slots * frames>;
+
+// A distinct word for every slot of every frame of each line, so a slot
+// taken from the wrong place shows.
+uint32_t word_on(int line, int frame, int slot) {
+    return 0x10000000u * static_cast<uint32_t>(line + 1)
+           + 0x100u * static_cast<uint32_t>(frame)
+           + static_cast<uint32_t>(slot);
+}
+
+constexpr uint32_t sentinel = 0xDEADBEEF;
+
+} // namespace
+
+int main() {
+    Chunk line0 = {};
+    Chunk line1 = {};
+    for (int frame = 0; frame < frames; ++frame) {
+        for (int slot = 0; slot < slots; ++slot) {
+            line0[frame * slots + slot] = word_on(0, frame, slot);
+            line1[frame * slots + slot] = word_on(1, frame, slot);
+        }
+    }
+
+    Chunk back = {};
+    back.fill(sentinel);
+
+    // Send 1's left and right go to the return's left and right slots; the
+    // other slots are zero and no word is taken from line 1.
+    tdm::build_return(line0, line1, back, tdm::ReturnSource::send1);
+    for (int frame = 0; frame < frames; ++frame) {
+        const int at = frame * slots;
+        check(back[at + tdm::return_left] == line0[at + tdm::send1_left],
+              "send 1: the left word comes from line 0 slot 1");
+        check(back[at + tdm::return_right] == line0[at + tdm::send1_right],
+              "send 1: the right word comes from line 0 slot 3");
+        check(back[at + 1] == 0 && back[at + 3] == 0,
+              "send 1: the return's unused slots are zero");
+    }
+
+    // Send 2's left and right come from line 1's slots 0 and 2.
+    back.fill(sentinel);
+    tdm::build_return(line0, line1, back, tdm::ReturnSource::send2);
+    for (int frame = 0; frame < frames; ++frame) {
+        const int at = frame * slots;
+        check(back[at + tdm::return_left] == line1[at + tdm::send2_left],
+              "send 2: the left word comes from line 1 slot 0");
+        check(back[at + tdm::return_right] == line1[at + tdm::send2_right],
+              "send 2: the right word comes from line 1 slot 2");
+        check(back[at + 1] == 0 && back[at + 3] == 0,
+              "send 2: the return's unused slots are zero");
+    }
+
+    // Off: the return is silence, every slot written.
+    back.fill(sentinel);
+    tdm::build_return(line0, line1, back, tdm::ReturnSource::off);
+    bool silent = true;
+    for (uint32_t word : back) {
+        silent = silent && word == 0;
+    }
+    check(silent, "off: every return slot is zero");
+
+    // A one-frame chunk is a chunk too.
+    std::array<uint32_t, slots> one0 = {};
+    std::array<uint32_t, slots> one1 = {};
+    for (int slot = 0; slot < slots; ++slot) {
+        one0[slot] = word_on(0, 0, slot);
+        one1[slot] = word_on(1, 0, slot);
+    }
+    std::array<uint32_t, slots> one = {};
+    tdm::build_return(one0, one1, one, tdm::ReturnSource::send1);
+    check(one[tdm::return_left] == one0[tdm::send1_left]
+                  && one[tdm::return_right] == one0[tdm::send1_right],
+          "a one-frame chunk builds the same way");
+
+    if (g_failures == 0) {
+        std::printf("tdm slots: ALL PASS\n");
+        return 0;
+    }
+    std::printf("tdm slots: FAIL (%d failures)\n", g_failures);
+    return 1;
+}

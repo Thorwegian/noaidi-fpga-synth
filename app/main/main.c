@@ -25,6 +25,7 @@
 #include "storage.h"
 #include "usb_midi.h"
 #include "case_light.h"
+#include "tdm_link.h"
 
 void app_main(void) {
     // The serial console next: from here on stdout and ESP_LOG print
@@ -116,6 +117,11 @@ void app_main(void) {
     // parameters and notes.
     printf("=== voice concept: 32 voices x 8 partials, 16 parts ===\n");
     voice_alloc_init();
+
+    // The TDM bus to the FPGA: the audio side, this chip the slave of the
+    // FPGA's bit clock and word select (tdm_link.cpp). The console's `tdm`
+    // shows what arrives.
+    tdm_link_init();
 
     midi_in_start(); // subscribers are registered: start publishing
     // NVS holds the BLE bonds. A full or version-mismatched partition is

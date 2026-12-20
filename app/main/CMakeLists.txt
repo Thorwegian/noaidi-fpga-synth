@@ -7,7 +7,7 @@ set(main_srcs
     "main.c" "event_bus.c" "midi_in.c" "midi_log.c"
     "midi_parser.c" "spi_link.cpp" "engine_link.cpp" "engine_image.cpp" "engine_selftest.cpp" "sound_engine.cpp"
     "voice_alloc.cpp" "cc_map.cpp" "midi_out.cpp" "midi_sysex.cpp" "ble_midi.c" "console.c" "cli.cpp" "cli_banks.cpp" "cli_system.c" "cli_csp.cpp"
-    "usb_midi.cpp" "case_light.cpp" "light_modes.cpp" "storage.c" "preset_units.cpp" "preset.cpp" "preset_file.cpp" "safe_file.cpp" "banks.cpp"
+    "usb_midi.cpp" "case_light.cpp" "light_modes.cpp" "tdm_link.cpp" "storage.c" "preset_units.cpp" "preset.cpp" "preset_file.cpp" "safe_file.cpp" "banks.cpp"
     "csp/csp.cpp" "csp/program_builder.cpp" "csp/envelope.cpp" "csp/dsp_graph.cpp" "csp/selftest.cpp"
     "../lib/tomlc17/src/tomlc17.c")
 if(CONFIG_NOAIDI_STRESS_TEST)
@@ -16,7 +16,7 @@ endif()
 
 idf_component_register(SRCS ${main_srcs}
                        PRIV_REQUIRES spi_flash esp_app_format esp_driver_spi esp_driver_gpio esp_driver_uart esp_timer
-                                     esp_driver_rmt esp_adc
+                                     esp_driver_rmt esp_adc esp_driver_i2s
                                      nvs_flash bt esp_ringbuf esp_psram esp_tinyusb
                                      fatfs wear_levelling vfs
                        INCLUDE_DIRS ""

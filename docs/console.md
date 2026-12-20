@@ -52,6 +52,9 @@ working that hard.
   colour's white level stays on underneath. `steady` shows the colour and
   nothing else. The pixels run from the power socket alone, so the light
   is on only while a charger is in it.
+- **The TDM bus:** `tdm` prints the frames read from the FPGA, the failed
+  reads and the last frame's words on both lines; `tdm echo send1|send2|off`
+  names which send the return line carries back.
 - **Paths:** absolute from the storage root (`/Presets/User`) or
   relative to the working folder in the prompt, with `.` and `..`,
   taken literally (extensions included). Quote names with spaces, or let

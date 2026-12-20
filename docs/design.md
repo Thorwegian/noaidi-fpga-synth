@@ -442,7 +442,11 @@ subtract = linear scaling) and just gains a sensitivity amount.
   sum as it stands, Q18.14 in 32 bits, and the return has the same
   format. The return joins no sum: `CTRL[8:7]` = 3 puts it on the outputs
   (`memory_map.md`). The line in is pulled down, so it reads zeros while
-  nothing drives it.
+  nothing drives it. On the ESP32 (`tdm_link.cpp`) the bus is two I2S
+  controllers as slaves of these clocks: I2S0 full duplex (line 0 in, the
+  return out) and I2S1 receiving line 1, four 32-bit slots in Philips TDM.
+  For now the return carries the send the console names
+  (`tdm echo send1|send2|off`).
 - **Output low-pass** (`output_lpf.sv`): a one-pole 6 dB/oct lowpass on the mix,
   `out += (in − out) >>> 3` at 96 kHz → corner ≈ 2 kHz — the
   warm/vintage stop. The shift is ear-tuned: `>>> 4` (~950 Hz) is too

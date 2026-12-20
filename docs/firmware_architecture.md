@@ -307,6 +307,28 @@ again four times a second, when the rail is read, so a pixel that lost its
 supply for a moment gets its colour back and a light at rest keeps its data
 line quiet.
 
+## The TDM bus
+
+`tdm_link` (`tdm_link.cpp`) is the ESP32's end of the bus to the FPGA that
+carries the output and the two effects sends ([design.md](design.md), "Audio
+outputs"). The FPGA is the clock master and this chip is its slave. Each I2S
+controller carries one data line, so the bus is two of them: I2S0 full
+duplex (line 0 in on GPIO40, the return out on GPIO42) and I2S1 receive only
+(line 1 on GPIO41), both slave to the same BCLK (GPIO38) and WS (GPIO39). A
+frame is four 32-bit slots in Philips timing, which is `tdm_transceiver.sv`'s:
+the MSB one bit clock after the word select, a slot a word, a frame a
+sample. The slave's internal clock is `bclk_div` times the bit clock (12.288
+MHz), PLL_240M divided by 9; the default 160 MHz source is too slow for the
+driver's check and the division shortens the lag of the return line.
+
+One task reads a chunk of 128 frames (a DMA descriptor of 32) from each line,
+builds the return chunk and writes it back. Which words go into the return's
+slots is plain arithmetic (`tdm_slots.hpp`), so `make fw-test` runs it on the
+host. For now the return is the echo the first bring-up needs: the send the
+console names (`tdm echo send1|send2|off`) goes back in the return's slots,
+in the sends' own format. The console's `tdm` prints the frames read, the
+failed reads and the last frame's words from both lines.
+
 ## Sequencers / arpeggiators
 
 A sequencer or arpeggiator is just another source of notes for the sound
