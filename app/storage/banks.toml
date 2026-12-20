@@ -78,6 +78,7 @@ programs = [
     "Presets/Factory/Leads/Commodore.toml",      # 4
     "Presets/Factory/Bells/Future.toml",         # 5
     "Presets/Factory/Drums/Snare.toml",          # 6
+    "Presets/Factory/Keys/Polysynth.toml",       # 7
 ]
 
 [bank.2]
