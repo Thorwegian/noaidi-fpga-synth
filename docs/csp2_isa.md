@@ -120,7 +120,7 @@ The control word:
 
 | bits | field | values |
 |---|---|---|
-| 17:15 | unit | none, multiply-add, logic, shift, loop, index |
+| 17:15 | unit | none, multiply-add, logic, loop, index |
 | 14:12 | writes | nothing, a word (a register, or a sink word by its address), a dword (a register pair), index `i`, index `j` |
 | 11:10 | A source | zero, `r` (update in place) |
 | 9 | reads X | X is read: from DMEM, or the immediate |
@@ -149,12 +149,11 @@ the operation is the same):
 | min, max, abs | `MIN`, `MAX`, `ABS` | as named |
 | logic | `ANDXOR` | R = (X & Y) ^ A |
 | logic, the flags set | `TST`, with no result | Z and N of X & Y |
-| shift | `SHIFT` | R = A × 2^Y |
 | front end | `LOOP`, `LOOP.v`, `IDX`, `NOP`, `END` | section 5, section 6; `END` closes every image: the assembler's last row, where the pass's instructions stop (#271) |
 
 The width suffix **`.d`** (dword, as the PDP-11's `MOVB` is to `MOV` in
-reverse) is taken by `MAC`, `MACW`, `ADD3` and `SHIFT`: R is a dword, so is
-Y (except `SHIFT`'s count), X a word, and the operation works in place (A
+reverse) is taken by `MAC`, `MACW` and `ADD3`: R is a dword, so is
+Y, X a word, and the operation works in place (A
 is R), so `MAC.d R, X, Y` has three operands. `MACW`'s W is *wrapping*, an
 operation of its own; `MACW.d` is the wrapping multiply-add on a dword.
 

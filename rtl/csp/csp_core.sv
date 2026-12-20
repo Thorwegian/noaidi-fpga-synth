@@ -25,14 +25,13 @@
 //              and ANDXOR need no arithmetic and are done in the stage after
 //   E1b +4     the arithmetic: ADD3's sum saturated, the
 //              multiply-add's operands formed into registers, the logic unit's
-//              result, the shifter's count; an IDX's index written — the sum
+//              result; an IDX's index written — the sum
 //              registered one stage (index_sum_q), into the index registers and
 //              the element copies, so a flop drives the LUT-RAM pins (#238)
 //   E2  +5     the multiply-add's own input registers sample those operand registers
 //              (nothing between them: the logic before a block's pin is untimed)
-//   E3  +6     the multiply-add computes (the block's own output register holds it);
-//              the shifter's coarse stage
-//   E4  +7     the product is out of the block, captured; the shifter's fine stage
+//   E3  +6     the multiply-add computes (the block's own output register holds it)
+//   E4  +7     the product is out of the block, captured
 //   E5  +8     the sum reduced to its destination, saturated or wrapped, and the
 //              flags written
 //   W   +9     the write pins of DMEM are driven from registers; the write lands
@@ -773,17 +772,6 @@ module csp_core (
         endcase
     end
 
-    // SHIFT: the count is Y; the shift is relative to the destination's format (the count less 32
-    // for a word, less 14 for a dword), the count clamped to +-63. Left past 36 bits any
-    // nonzero value saturates anyway, and right past 54 bits a value is its sign: both clamp.
-    wire signed [17:0] shift_count   = e1b_y[17:0];
-    wire signed [17:0] shift_clamped = shift_count > 18'sd63 ? 18'sd63 : (shift_count < -18'sd63 ? -18'sd63 : shift_count);
-    wire signed [8:0]  shift_total   = 9'(shift_clamped) - (e1b_r_wide ? 9'sd14 : 9'sd32);
-    wire               shift_left    = shift_total >= 0;
-    wire signed [8:0]  shift_right_amount = -shift_total;
-    wire [5:0] shift_magnitude = shift_left ? (shift_total > 9'sd36 ? 6'd36 : shift_total[5:0])
-                                            : (shift_right_amount > 9'sd54 ? 6'd54 : shift_right_amount[5:0]);
-
     // IDX: the sum of X and Y, twelve bits, registered one stage into E1b so the adder sits in a
     // timed flop->adder->flop span and the element-copy LUT-RAM (RAM16SDP4) data pins and the index
     // registers are driven by a flop, not the raw adder — the untimed route nextpnr cannot see, the
@@ -835,9 +823,6 @@ module csp_core (
     logic               e2_r_none;
     logic [11:0]        e2_write_address;
     logic [17:0]        e2_logic_result;
-    logic signed [53:0] e2_shift_value;
-    logic               e2_shift_left;
-    logic [5:0]         e2_shift_magnitude;
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) e2_live <= 1'b0;
@@ -850,9 +835,6 @@ module csp_core (
         e2_r_none          <= e1b_r_none;
         e2_write_address   <= e1b_write_address;
         e2_logic_result    <= e1b_logic_result;
-        e2_shift_value     <= e1b_a_value;
-        e2_shift_left      <= shift_left;
-        e2_shift_magnitude <= shift_magnitude;
     end
 
     // The multiply-add's operands are registers of the fabric's, with no logic between them and the
@@ -877,16 +859,13 @@ module csp_core (
         .product (product)
     );
 
-    // ---- E3: the block computes; the shifter's coarse stage ---------------------------------------------------------
+    // ---- E3: the block computes ------------------------------------------------------------------------------------
     logic               e3_live;
     logic [17:0]        e3_control;
     logic               e3_r_none;
     logic [11:0]        e3_write_address;
     logic [17:0]        e3_logic_result;
     logic [2:0]         e3_ma_flags;                 // {product nonzero, signs agree, c negative}
-    logic signed [53:0] e3_shift_value;
-    logic               e3_shift_left;
-    logic [5:0]         e3_shift_magnitude;
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) e3_live <= 1'b0;
@@ -905,24 +884,15 @@ module csp_core (
         e3_ma_flags        <= {multiply_a_q != '0 && multiply_b_q != '0,
                                (multiply_a_q[17] ^ multiply_b_q[35]) == multiply_c_q[53],
                                multiply_c_q[53]};
-        e3_shift_value     <= e2_shift_value;
-        e3_shift_left      <= e2_shift_left;
-        e3_shift_magnitude <= e2_shift_magnitude;
     end
 
-    wire signed [89:0] e3_shift_extended = {{36{e3_shift_value[53]}}, e3_shift_value};
-    wire        [5:0]  e3_coarse = {e3_shift_magnitude[5:3], 3'b000};
-
-    // ---- E4: the product is out of the block, captured; the shifter's fine stage ----------------------------------
+    // ---- E4: the product is out of the block, captured ------------------------------------------------------------
     logic               e4_live;
     logic [17:0]        e4_control;
     logic               e4_r_none;
     logic [11:0]        e4_write_address;
     logic [17:0]        e4_logic_result;
     logic [2:0]         e4_ma_flags;
-    logic signed [89:0] e4_shift_value;
-    logic               e4_shift_left;
-    logic [2:0]         e4_shift_fine;
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) e4_live <= 1'b0;
@@ -936,9 +906,6 @@ module csp_core (
         e4_write_address <= e3_write_address;
         e4_logic_result  <= e3_logic_result;
         e4_ma_flags      <= e3_ma_flags;
-        e4_shift_value   <= e3_shift_left ? (e3_shift_extended <<< e3_coarse) : (e3_shift_extended >>> e3_coarse);
-        e4_shift_left    <= e3_shift_left;
-        e4_shift_fine    <= e3_shift_magnitude[2:0];
     end
 
     // ---- E5: reduced to the destination, saturated or wrapped, the flags --------------------------------
@@ -949,7 +916,6 @@ module csp_core (
     logic [17:0]        e5_logic_result;
     logic [2:0]         e5_ma_flags;
     logic signed [53:0] e5_product;
-    logic signed [89:0] e5_shift_value;
 
     always_ff @(posedge clk or negedge reset_n) begin
         if (!reset_n) e5_live <= 1'b0;
@@ -964,7 +930,6 @@ module csp_core (
         e5_logic_result  <= e4_logic_result;
         e5_ma_flags      <= e4_ma_flags;
         e5_product       <= product;
-        e5_shift_value   <= e4_shift_left ? (e4_shift_value <<< e4_shift_fine) : (e4_shift_value >>> e4_shift_fine);
     end
 
     wire [2:0] e5_unit      = e5_control[17:15];
@@ -1012,24 +977,6 @@ module csp_core (
         end
     end
 
-    // SHIFT: the value is in the destination's raw units; saturate to its range, by the bits
-    // above it (the value is 90 bits wide: a comparator chain here was 41 carry cells)
-    logic [35:0] shift_result;
-    logic        shift_saturated;
-    wire shift_fits_wide = e5_shift_value[89:35] == {55{e5_shift_value[35]}};
-    wire shift_fits_word = e5_shift_value[89:17] == {73{e5_shift_value[17]}};
-    always_comb begin
-        if (e5_r_wide) begin
-            shift_saturated = !shift_fits_wide;
-            shift_result    = shift_fits_wide ? e5_shift_value[35:0]
-                                              : (e5_shift_value[89] ? 36'h8_0000_0000 : 36'h7_ffff_ffff);
-        end else begin
-            shift_saturated = !shift_fits_word;
-            shift_result    = {18'd0, shift_fits_word ? e5_shift_value[17:0]
-                                                      : (e5_shift_value[89] ? 18'h20000 : 18'h1ffff)};
-        end
-    end
-
     // the result and its overflow flag, by unit
     logic [35:0] result;
     logic        result_overflow;
@@ -1041,18 +988,14 @@ module csp_core (
                 result          = {18'd0, e5_logic_result};
                 result_overflow = 1'b0;
             end
-            csp_pkg::UNIT_SHIFT: begin
-                result          = shift_result;
-                result_overflow = shift_saturated;
-            end
             default: ;
         endcase
     end
 
     // ---- E6: the flags, a cycle after the result ---------------------------------------------------------
-    // The result's zero detect and the copies' element decode were the longest fabric path of the
-    // core (#330: e5_shift_value through the saturation and the result mux into result_zero and
-    // copy_zero, 12 levels); the result is registered here and the flags are taken from the
+    // The result's zero detect and the copies' element decode, behind E5's saturation and result
+    // mux, were the longest fabric path of the core (#330, 12 levels into result_zero and
+    // copy_zero); the result is registered here and the flags are taken from the
     // register, which costs the flags one cycle (STATE_LATENCY 5 -> 6). The write to DMEM still
     // takes E5's result.
     logic        e6_sets_flags, e6_sets_copy, e6_r_wide, e6_result_overflow;

@@ -60,7 +60,6 @@ bool writes_register(Op op) {
     case Op::max:
     case Op::sel:
     case Op::andxor:
-    case Op::shift:
         return true;
     default:
         return false;
@@ -68,8 +67,7 @@ bool writes_register(Op op) {
 }
 
 bool uses_x(Op op) {
-    return op != Op::nop && op != Op::shift && op != Op::loop
-           && op != Op::vloop;
+    return op != Op::nop && op != Op::loop && op != Op::vloop;
 }
 
 bool uses_y(Op op) {
@@ -86,7 +84,6 @@ bool reads_result(Op op, ASource a) {
     case Op::macw:
     case Op::add3:
     case Op::andxor:
-    case Op::shift:
         return true;
     default:
         return false;
@@ -147,7 +144,7 @@ size_t ProgramBuilder::arithmetic(Op op, Operand r, ASource a, Source x,
     }
     check_operand(r, wide, true);
     check_operand(x.operand, false, false);
-    check_operand(y.operand, wide && op != Op::shift, false);
+    check_operand(y.operand, wide, false);
     Entry entry;
     entry.op        = op;
     entry.wide      = wide;
@@ -182,10 +179,6 @@ size_t ProgramBuilder::andxor(Operand r, ASource a, Source x, Source y) {
 size_t ProgramBuilder::test(Source x, Source y) {
     // the mask's flags and no result: Z and N of X & Y, nothing written
     return arithmetic(Op::test, Operand::none(), ASource::zero, x, y, false);
-}
-size_t ProgramBuilder::shift(Operand r, ASource a, Source y, bool wide) {
-    return arithmetic(Op::shift, r, a, Source::reg(Operand::direct(0)), y,
-                      wide);
 }
 size_t ProgramBuilder::sel(Operand r, Condition cond, Source x, Source y) {
     const size_t at        = arithmetic(Op::sel, r, ASource::zero, x, y, false);
@@ -498,8 +491,7 @@ void ProgramBuilder::build(Built &built) const {
             wait_for(access_of(entry.x, at_index), false);
         }
         if (uses_y(entry.op)) {
-            wait_for(access_of(entry.y, at_index),
-                     entry.wide && entry.op != Op::shift);
+            wait_for(access_of(entry.y, at_index), entry.wide);
         }
         if (reads_flags(entry.op)) {
             cycle = std::max(cycle, at_board.state);
@@ -751,7 +743,7 @@ void ProgramBuilder::build(Built &built) const {
                     }
                     if (uses_y(body_entry.op)) {
                         row_wait(access_of(body_entry.y, body_index),
-                                 body_entry.wide && body_entry.op != Op::shift);
+                                 body_entry.wide);
                     }
                     if (reads_flags(body_entry.op) && row_state != never) {
                         need_row = std::max(need_row,

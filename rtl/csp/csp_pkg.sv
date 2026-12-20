@@ -101,7 +101,6 @@ package csp_pkg;
     parameter logic [2:0] SUB_END           = 3'd1;   // unit none, sub-operation 1: the program's END row (NOP is 0), #271
     parameter logic [2:0] UNIT_MULTIPLY_ADD = 3'd1;
     parameter logic [2:0] UNIT_LOGIC        = 3'd2;
-    parameter logic [2:0] UNIT_SHIFT        = 3'd3;
     parameter logic [2:0] UNIT_LOOP         = 3'd4;
     // 3'd5 was UNIT_SKIP, dropped (#238): a signal graph has no control-flow skip
     parameter logic [2:0] UNIT_INDEX        = 3'd6;

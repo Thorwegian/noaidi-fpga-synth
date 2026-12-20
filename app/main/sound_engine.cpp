@@ -307,10 +307,10 @@ void wire_voice(Graph &graph, Wiring &wiring, int v) {
         }
         return value;
     };
-    // The mod envelope's two amounts: the pitch's takes no shift, a pitch
-    // depth staying inside a word's eight octaves; the cutoff's is a quarter
-    // of itself in its word, a depth reaching 32 octaves where a word holds
-    // 8.
+    // The mod envelope's two amounts: the pitch's is taken as it stands, a
+    // pitch depth staying inside a word's eight octaves; the cutoff's is a
+    // quarter of itself in its word, a depth reaching 32 octaves where a
+    // word holds 8, and its product is taken four times.
     const Wire pitch = graph.multiply_add(
             swung(graph.sum(voice.note,
                             graph.through(voice.channel, field_bend)),
@@ -320,7 +320,7 @@ void wire_voice(Graph &graph, Wiring &wiring, int v) {
     Wire cutoff =
             graph.multiply(envelope[Wiring::envelope_mod],
                            graph.through(voice.channel, field_mod_cut_amount));
-    cutoff = graph.shift(cutoff, 2);
+    cutoff = graph.multiply(cutoff, graph.constant(4 * csp::word_one));
     cutoff = graph.multiply_add(cutoff, voice.note,
                                 graph.through(voice.channel, field_key_track));
     cutoff = graph.sum(swung(cutoff, Wiring::moves_cutoff),
@@ -911,7 +911,7 @@ void SoundEngine::mod_envelope(int c, Writes &writes) const {
     // at the top and the pad an octave brighter than the benchmark's (issue
     // #222: the centroid 3960 Hz against 1561 on a C5, 729 with the word
     // zeroed). The pitch amount stays inside a word's eight octaves, so it
-    // is written whole and takes no shift.
+    // is written whole and its product is taken as it stands.
     put(writes,
         address(wiring().channels[static_cast<size_t>(c)].mod_cut_amount),
         octaves(env.depth / 4.0f));

@@ -27,5 +27,4 @@
             MAC.d    W_, A_, V_
             MACW.d   V_, B_, W_
             ADD3.d   V_, D_, W_
-            SHIFT.d  W_, =#2
             MAC      A_, 0, W_, =0.25

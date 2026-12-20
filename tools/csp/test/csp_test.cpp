@@ -194,7 +194,6 @@ void test_encoding() {
     };
     check_equal(reads(csp::Op::mac), 3, "MAC reads X and Y");
     check_equal(reads(csp::Op::abs), 1, "ABS reads X only");
-    check_equal(reads(csp::Op::shift), 2, "SHIFT reads Y only (X is not read)");
     check_equal(reads(csp::Op::idx), 3, "IDX reads X and Y");
     check_equal(reads(csp::Op::loop), 0,
                 "LOOP reads nothing: its numbers are in the word");
@@ -208,7 +207,7 @@ void test_encoding() {
     using csp::ConditionKind;
     using csp::Op;
     for (const Op op : {Op::mac, Op::macw, Op::add3, Op::sub, Op::abs, Op::min,
-                        Op::max, Op::andxor, Op::shift}) {
+                        Op::max, Op::andxor}) {
         check(csp::control_of(op, false, csp::ASource::zero).cond
                       == ConditionKind::none,
               std::string(csp::mnemonic(op)) + " leaves the flags");
@@ -306,7 +305,6 @@ void test_add3_sel_cmp_min_max() {
         MAX   A_, B_, C_
         MIN   A_, B_, C_
         SUB   W_, C_, B_            ; 2 − 1, the flags left
-        SHIFT A_, A_, =#1
         ANDXOR A_, 0, B_, C_
         MACW  A_, A_, C_, C_
         MAC   V_, 0, =7.0, =7.0     ; saturates
@@ -405,28 +403,19 @@ void test_test_and_select() {
     check_equal(bare.get("C_"), q(2.0), "SEL without a suffix is SEL.NEG");
 }
 
-void test_andxor_shift_abs_nop() {
+void test_andxor_abs_nop() {
     Machine m(std::string(registers) + R"(
         ANDXOR A_, 0, B_, =#4
-        SHIFT  C_, C_, =#2
-        SHIFT  D_, D_, =#-3
         ABS    W_, =-8.0
         CMP    ZERO, =1.0, ZERO
         NOP
 )");
-    m.set("B_", 8).set("C_", q(1.5)).set("D_", -q(1.0) - 1).start().run();
+    m.set("B_", 8).start().run();
     check_equal(m.get("A_"), 0, "ANDXOR maps stage 8 to 0 with mask 4");
-    check_equal(m.get("C_"), q(6.0), "SHIFT left by 2");
-    check_equal(m.get("D_"), -(q(1.0) / 8) - 1,
-                "SHIFT right by 3 truncates toward minus infinity");
     check_equal(m.get("W_"), csp::largest(18),
                 "ABS of −8 saturates to just under +8");
     check(!m.processor.flags().negative && !m.processor.flags().zero,
           "NOP leaves the flags of the CMP before it");
-
-    Machine big(std::string(registers) + "SHIFT A_, A_, =#4\n");
-    big.set("A_", q(1.0)).start().run();
-    check_equal(big.get("A_"), csp::largest(18), "SHIFT left saturates");
 }
 
 // ---- rules a program can see ----------------------------------------------------
@@ -1401,7 +1390,7 @@ int main() {
     test_macw_and_wide();
     test_add3_sel_cmp_min_max();
     test_test_and_select();
-    test_andxor_shift_abs_nop();
+    test_andxor_abs_nop();
     test_schedule();
     test_index();
     test_loops();

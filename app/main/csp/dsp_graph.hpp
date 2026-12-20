@@ -12,7 +12,7 @@
 //   source     a value the firmware sets: a word of DMEM
 //   constant   a number in the instruction that uses it
 //   operator   sum, multiply, multiply-add, difference, absolute value,
-//              maximum, minimum, shift, and select by a comparison
+//              maximum, minimum, and select by a comparison
 //   sink       a partial parameter: a word of the sink area
 //
 // A connection is a pointer, and there are three kinds of it:
@@ -118,8 +118,8 @@ public:
 
     // ---- operators ---------------------------------------------------------
     //
-    // Each returns its output. `a` is the operand a sum, a multiply-add or a
-    // shift works on in place where nothing else reads it, and may be left
+    // Each returns its output. `a` is the operand a sum or a multiply-add
+    // works on in place where nothing else reads it, and may be left
     // unconnected; a constant goes in x or y, one to an operator.
 
     // a + x + y; a wrapping sum is of a and x alone. With a dword `a` the
@@ -139,8 +139,6 @@ public:
     Wire absolute(Wire x);
     Wire maximum(Wire x, Wire y);
     Wire minimum(Wire x, Wire y);
-    // a × 2^places
-    Wire shift(Wire a, int places);
     // if_set when x − y has the condition, otherwise if_clear
     Wire select(Wire x, Wire y, Condition condition, Wire if_clear,
                 Wire if_set);

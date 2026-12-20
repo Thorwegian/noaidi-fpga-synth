@@ -7,7 +7,7 @@
 // model says (engine_selftest.cpp). Scalar code only (#235): instructions
 // that sit in dependent chains, worked a pass at a time into registers of
 // their own, and counters that follow the pass counter's low bit through
-// ANDXOR, SHIFT and IDX. The schedule the builder lays out is part of what is
+// ANDXOR, MAC and IDX. The schedule the builder lays out is part of what is
 // tested: the chip runs the rows as placed, with no interlock, so a wrong
 // latency shows as a wrong result.
 //
@@ -39,7 +39,7 @@ inline constexpr int res_min      = 0x118; // min(4.0, −4.0) = −4.0
 //
 // Over every pass the test runs: how many passes there were, how many had
 // the pass counter's low bit set, and in how many of those the half's choice
-// and the table read (which come from that bit through ANDXOR, SHIFT and
+// and the table read (which come from that bit through ANDXOR, MAC and
 // IDX) said "second". The firmware reads them twice, some milliseconds
 // apart, and compares the differences: the second two must equal the first.
 

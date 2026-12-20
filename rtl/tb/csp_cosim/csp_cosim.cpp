@@ -322,15 +322,12 @@ void run_directed(VerilatedContext &context) {
             MAX     T_, C_, D_
             ABS     C_, D_
             ANDXOR  D_, D_, A_, B_
-            SHIFT   S_, S_, C_
-            SHIFT   T_, 0, =#-3
 )",
              4},
             {"dword", std::string(registers) + R"(
             MAC.d    W_, A_, V_
             MACW.d   V_, B_, W_
             ADD3.d   V_, D_, W_
-            SHIFT.d  W_, =#2
             MAC      A_, 0, W_, =0.25
 )",
              4},
@@ -677,9 +674,6 @@ private:
         case 8:
             b.andxor(r, chance(2) ? csp::ASource::zero : a_source(), x, y);
             break;
-        case 9:
-            b.shift(r, a_source(), y);
-            break;
         case 10:
             b.abs(r, x);
             break;
@@ -687,18 +681,15 @@ private:
             if (!sink_group_) {
                 const csp::Operand wide  = wide_operand();
                 const csp::Source y_wide = csp::Source::reg(wide_operand());
-                switch (pick(0, 4)) {
+                switch (pick(0, 2)) {
                 case 0:
                     b.mac(wide, csp::ASource::result, x, y_wide, true);
                     break;
                 case 1:
                     b.macw(wide, csp::ASource::result, x, y_wide, true);
                     break;
-                case 3:
-                    b.add3(wide, csp::ASource::result, x, y_wide, true);
-                    break;
                 default:
-                    b.shift(wide, csp::ASource::result, y, true);
+                    b.add3(wide, csp::ASource::result, x, y_wide, true);
                     break;
                 }
                 break;

@@ -33,7 +33,6 @@ struct DspGraph::Node {
         absolute,
         maximum,
         minimum,
-        shift,  // value: the places
         select, // x − y compared; a if the condition is clear, b if set
         delay,  // value: its input
         through // a: the pointer, x: the offset, value: the field
@@ -65,7 +64,7 @@ struct DspGraph::Node {
         return kind == Kind::sum || kind == Kind::multiply_add
                || kind == Kind::difference || kind == Kind::absolute
                || kind == Kind::maximum || kind == Kind::minimum
-               || kind == Kind::shift || kind == Kind::select;
+               || kind == Kind::select;
     }
 };
 

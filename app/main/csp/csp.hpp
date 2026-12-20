@@ -146,7 +146,6 @@ enum class Op : uint8_t {
     sel,    // R = cond clear ? X : Y
     andxor, // R = (X & Y) ^ A
     test,   // Z and N of X & Y, and no result
-    shift,  // R = A × 2^Y
     loop,   // a scalar loop on i or j
     vloop,  // a vector loop on i or j
     idx,    // i or j = X + Y
@@ -221,7 +220,6 @@ enum class Unit : uint8_t {
     none         = 0,
     multiply_add = 1, // MAC, MACW, ADD3, CMP, ABS: through the DSP
     logic        = 2, // MIN, MAX, SEL, ANDXOR
-    shift        = 3,
     loop         = 4,
     // 5 was skip, dropped (#238)
     index = 6,

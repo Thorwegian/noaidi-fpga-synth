@@ -129,8 +129,6 @@ void test_operators() {
     const int absolute     = sink(graph.absolute(graph.difference(b, c)));
     const int maximum      = sink(graph.maximum(a, b));
     const int minimum      = sink(graph.minimum(a, b));
-    const int shifted      = sink(graph.shift(a, 2));
-    const int shifted_down = sink(graph.shift(c, -3));
     const int larger_of =
             sink(graph.select(a, b, csp::Condition::negative, a, b));
     const int saturated = sink(graph.sum(large, larger));
@@ -252,8 +250,6 @@ void test_operators() {
     check_equal(processor.sink(absolute), q(1.75), "an absolute value");
     check_equal(processor.sink(maximum), q(0.5), "a maximum");
     check_equal(processor.sink(minimum), q(0.25), "a minimum");
-    check_equal(processor.sink(shifted), q(2.0), "a shift up");
-    check_equal(processor.sink(shifted_down), q(0.25), "a shift down");
     check_equal(processor.sink(larger_of), q(0.5),
                 "a select: x − y is not negative, so the first");
     check_equal(processor.sink(saturated), csp::largest(csp::word_bits),
@@ -1136,7 +1132,7 @@ void test_a_constant_is_the_word_it_says() {
 // The corners the Noaidi's graph does not reach, on the model and on the
 // interpreter both: a dword sum and a dword multiply-add onto their own
 // delayed outputs (they take x as a word, 18 bits below the sum), a wrapping
-// dword accumulation, a shift and a sum that run out of range in both
+// dword accumulation, a sum that runs out of range in both
 // directions, the absolute value of the most negative word, a compare whose
 // difference saturates and the select that reads its overflow flag, and a
 // pointer and an offset moved while it runs.
@@ -1164,7 +1160,6 @@ void test_the_interpreter() {
     graph.connect(phase, phasing);
     const int phase_word = sink(graph.multiply(phasing, one));
 
-    const int shifted_out    = sink(graph.shift(big, 4));
     const int absolute_least = sink(graph.absolute(least));
     const int saturated_add  = sink(graph.sum(big, big));
     const int wrapped_add    = sink(graph.sum(big, big, {}, Overflow::wrap));
@@ -1260,8 +1255,6 @@ void test_the_interpreter() {
                 "the interpreter's dword sum, whole");
     check_equal(evaluator.probe(phasing), q_wide(-7.0),
                 "the interpreter's wrapping dword multiply-add, whole");
-    check_equal(processor.sink(shifted_out), csp::largest(csp::word_bits),
-                "a shift out of range saturates");
     check_equal(processor.sink(absolute_least), csp::largest(csp::word_bits),
                 "the least word's absolute value saturates");
     check_equal(processor.sink(saturated_add), csp::largest(csp::word_bits),

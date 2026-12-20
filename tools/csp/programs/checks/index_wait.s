@@ -47,7 +47,7 @@
             ADD3   [j+Y], 0, [j+X], RUN_COUNT   ; the first cycle j can be used
 
             ANDXOR T_, 0, RUN_COUNT, =#7
-            SHIFT  T_, T_, =#3                  ; a block's offset, another every pass: 0, 8 … 56
+            MAC    T_, T_, T_, =7.0             ; eight times it, a block's offset, another every pass: 0, 8 … 56
             IDX    i, =#0x280, T_
             ADD3   S_, 0, A_, B_                ; in its wait
             IDX    j, =#0x2C0, T_

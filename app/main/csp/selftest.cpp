@@ -23,6 +23,7 @@ constexpr int pass = io_base; // the pass counter, an input
 
 constexpr int32_t one        = word_one;
 constexpr int32_t eighth     = word_one / 8;
+constexpr int32_t seven      = 7 * word_one;
 constexpr int32_t minus_four = -4 * word_one;
 
 // Two words, eight apart, as a table an index reaches into.
@@ -57,10 +58,11 @@ void build(ProgramBuilder::Built &built) {
     ProgramBuilder program;
 
     // the pass counter's low bit, and what follows from it: the half's
-    // choice by SHIFT, and a table read through IDX
+    // choice, eight times the bit by MAC (the bit and seven times it: a
+    // word holds no 8.0), and a table read through IDX
     program.andxor(to(res_pass_bit), from_zero, from(pass), immediate(1));
     program.andxor(to(res_half), from_zero, from(pass), immediate(1));
-    program.shift(to(res_half), in_place, immediate(3));
+    program.mac(to(res_half), in_place, from(res_half), immediate(seven));
     // one immediate a row: the other operand is register 0
     program.add3(to(table_0), from_zero, immediate(one), zero);
     program.add3(to(table_1), from_zero, immediate(eighth), zero);
@@ -95,10 +97,10 @@ void build(ProgramBuilder::Built &built) {
     program.andxor(to(test_bit), from_zero, from(pass), immediate(1));
     program.add3(to(count_odd), in_place, from(test_bit), zero);
     program.add3(to(test_half), from_zero, from(res_half), zero);
-    program.shift(to(test_half), in_place, immediate(-3));
+    program.mac(to(test_half), from_zero, from(test_half), immediate(eighth));
     program.add3(to(count_half_odd), in_place, from(test_half), zero);
     program.andxor(to(test_chain), from_zero, from(res_chain), immediate(8));
-    program.shift(to(test_chain), in_place, immediate(-3));
+    program.mac(to(test_chain), from_zero, from(test_chain), immediate(eighth));
     program.add3(to(count_chain_odd), in_place, from(test_chain), zero);
 
     // the passes this run made

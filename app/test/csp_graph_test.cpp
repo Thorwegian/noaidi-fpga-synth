@@ -2483,7 +2483,7 @@ struct SegmentsOfMyChannel {
 // doing it, in three places. The key is a gate the envelopes read, where the
 // engine's firmware writes each stage from outside. The mod envelope's depth
 // onto the cutoff is the depth, where the engine holds a quarter of it and
-// shifts the product back. And no sum saturates on the way: the pitch and the
+// takes the product four times. And no sum saturates on the way: the pitch and the
 // cutoff take the edge where they arrive, at their sinks.
 struct Voice : Operation {
     // the voice's own
@@ -2794,7 +2794,7 @@ void test_the_voice() {
                          "cutoff := saturate (cutoff_modulation + "
                          "cutoff_tracking + channel_cutoff (channel));"),
           "the cutoff is the modulation's share, the tracking of the note and "
-          "its channel's cutoff, with no shift");
+          "its channel's cutoff, the depth whole");
     check(has(program, "key_track          : array (0 .. 15) of delta "
                        "2.0**(-14) range 0.0 .. 2.0;")
                   && has(program, "cutoff_modulation  : array (0 .. 31) of "

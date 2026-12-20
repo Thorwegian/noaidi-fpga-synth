@@ -35,5 +35,3 @@
             MAX     T_, C_, D_
             ABS     C_, D_
             ANDXOR  D_, D_, A_, B_
-            SHIFT   S_, S_, C_
-            SHIFT   T_, 0, =#-3

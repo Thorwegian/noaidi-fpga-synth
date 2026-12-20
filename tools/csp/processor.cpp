@@ -27,7 +27,6 @@ constexpr int word_to_accumulator =
         accumulator_fraction_bits - word_fraction_bits;
 constexpr int wide_to_accumulator =
         accumulator_fraction_bits - wide_fraction_bits;
-constexpr int max_shift = 63;
 
 struct Reduced {
     int64_t value;
@@ -60,11 +59,6 @@ Wide from_wide(int64_t wide) {
 Wide product(int64_t x_word, int64_t y, bool y_is_wide) {
     const Wide raw = Wide{x_word} * Wide{y};
     return y_is_wide ? raw : raw << (word_to_accumulator - word_fraction_bits);
-}
-
-Wide shift_by(Wide value, int64_t count) {
-    count = std::clamp<int64_t>(count, -max_shift, max_shift);
-    return count >= 0 ? value * (Wide{1} << count) : value >> -count;
 }
 
 bool is_input(int address) {
@@ -110,8 +104,6 @@ Op op_of(const Control &control) {
             return Op::andxor;
         }
         return Op::nop;
-    case Unit::shift:
-        return Op::shift;
     case Unit::loop:
         return (control.sub & 2) ? Op::vloop : Op::loop;
     case Unit::index:
@@ -537,9 +529,6 @@ void Processor::execute(const Decoded &decoded, PassState &state) {
         store_word((x & y) ^ a);
         break;
     }
-    case Op::shift:
-        store(shift_by(a_value(), y_word()), false);
-        break;
     case Op::abs: {
         const Wide x = from_word(x_word());
         store(x < 0 ? -x : x, false);

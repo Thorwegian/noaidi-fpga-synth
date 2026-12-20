@@ -69,10 +69,10 @@ flowchart LR
     A --> R1[R1: DMEM's three copies<br/>read pins are registers<br/>idle ports and banks parked]
     R1 --> R2[R2: the words in the blocks' output registers]
     R2 --> E1[E1: the words picked and formatted]
-    E1 --> E1b[E1b: the arithmetic<br/>the DSP's operands into registers<br/>logic unit, shifter prepared<br/>IDX written, the sum registered]
+    E1 --> E1b[E1b: the arithmetic<br/>the DSP's operands into registers<br/>the logic unit<br/>IDX written, the sum registered]
     E1b --> E2[E2: the DSP's own input registers sample<br/>the operand registers, nothing between]
-    E2 --> E3[E3: the DSP computes<br/>the shifter's coarse stage]
-    E3 --> E4[E4: the product captured<br/>the shifter's fine stage]
+    E2 --> E3[E3: the DSP computes]
+    E3 --> E4[E4: the product captured]
     E4 --> E5[E5: reduced, saturated or wrapped<br/>the result registered]
     E5 --> E6[E6: the flags from the registered half-zeros and signs<br/>the element's copies written]
     E5 --> W[W: write pins are registers<br/>the write lands at the next edge]
@@ -92,10 +92,10 @@ cycles below count from there.
 | R1 | 1 | DMEM's three copies sample their pins | the blocks' own |
 | R2 | 2 | the words are in the blocks' output registers; registers take them as they come | the words, captured |
 | E1 | 3 | the words picked (the pair of the address's file, its odd or even half, or the immediate) and formatted | the operands |
-| E1b | 4 | A and Y in the accumulator's format; the multiply-add's operands formed (ADD3's sum saturated here); MIN, MAX, SEL and ANDXOR; the shifter's count worked out; an `IDX` written (the sum registered one stage, so a flop drives the element-copy LUT-RAM, #238) | the multiply-add's operand registers; the logic result, the shifter's inputs; the index registers and copies |
+| E1b | 4 | A and Y in the accumulator's format; the multiply-add's operands formed (ADD3's sum saturated here); MIN, MAX, SEL and ANDXOR; an `IDX` written (the sum registered one stage, so a flop drives the element-copy LUT-RAM, #238) | the multiply-add's operand registers; the logic result; the index registers and copies |
 | E2 | 5 | the block's input registers sample the operand registers | the block's own input registers |
-| E3 | 6 | the multiply-add computes; the shifter's coarse stage | the block's own output register; the shifter |
-| E4 | 7 | the product is out of the block and captured; the shifter's fine stage | the product, captured |
+| E3 | 6 | the multiply-add computes | the block's own output register |
+| E4 | 7 | the product is out of the block and captured | the product, captured |
 | E5 | 8 | the sum reduced to its destination, saturated or wrapped; DMEM's write enables, row and words decoded; the result registered for the flags | the write registers; the result, captured |
 | E6 | 9 | negative and zero picked from four bits registered at the end of E5 (the zero of each 18-bit half of the result, the sign at each width); the flags written, and inside a vector loop the element's copies (#330: the zero detect and the copies' element decode on the end of E5's saturation and result mux were the core's longest fabric path, 12 levels; a cycle here, `STATE_LATENCY` 5 to 6, costs the control program 2 cycles a pass) | the flags; the copies |
 | W | 9 | the write registers drive DMEM's write pins (or a sink word's); the write lands at the edge after | the registers on the pins |
@@ -275,7 +275,7 @@ with whatever its registers hold. Then, before the first note:
 
 1. the **self-test**: a program of its own, built at boot as the control
    program is and run before it, whose checks use operands that change
-   every pass (`SHIFT`,
+   every pass (`MAC`,
    `IDX`); the counts are printed and compared with the model's. A stale
    operand on any path shows here as a fraction of passes wrong;
 2. **`csp verify`**: every register the firmware wrote, read back through
@@ -300,7 +300,7 @@ compared) and writes the recordings, the tables, the plots, the MP3s and a
 |---|---|---|
 | a boot image with ONE zero, the synth silent | `csp verify` | no row read while written (the probe's row); parked read ports |
 | the FIFO losing a batch's first words | the dumps against the playing consensus | the idle read port was on the row the next write took (rule 2); it idles one row behind, and the decoy write goes |
-| a stale operand on 15 % of passes, the arpeggio 11 % short, noise under the tone | the self-test's SHIFT/IDX counts; the valley floor | the front end's depth: a ROM, not a decoder; no hazard check; 16 not 64 |
+| a stale operand on 15 % of passes, the arpeggio 11 % short, noise under the tone | the self-test's changing-operand counts; the valley floor | the front end's depth: a ROM, not a decoder; no hazard check; 16 not 64 |
 | a store landing with address bits dropped | the five-word test | the write from a registered word |
 | the report's frequency sorting nothing | the seed table | the report is the fabric's; the silicon is 0.82 of it; the pin arcs come from the patched tool (#230) |
 | a mux rearranged, 10 → 17 levels | a build | only a register cuts a path |

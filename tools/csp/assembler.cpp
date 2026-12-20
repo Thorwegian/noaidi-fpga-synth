@@ -566,8 +566,7 @@ void Assembler::instruction(const std::string &full_name,
         }
     }
 
-    const bool takes_dword = arithmetic.contains(name) || name == "SHIFT";
-    if (is_dword && !takes_dword) {
+    if (is_dword && !arithmetic.contains(name)) {
         error(name + " has no dword form");
         return;
     }
@@ -639,23 +638,6 @@ void Assembler::instruction(const std::string &full_name,
     } else if (name == "NOP") {
         if (need(0)) {
             builder_.nop();
-        }
-    } else if (name == "SHIFT") {
-        if (is_dword) {
-            if (need(2)) {
-                const auto r = result(operands[0]);
-                const auto y = r ? source(operands[1]) : std::nullopt;
-                if (y) {
-                    builder_.shift(*r, ASource::result, *y, true);
-                }
-            }
-        } else if (need(3)) {
-            const auto r = result(operands[0]);
-            const auto a = r ? a_operand(operands[1], *r) : std::nullopt;
-            const auto y = a ? source(operands[2]) : std::nullopt;
-            if (y) {
-                builder_.shift(*r, *a, *y, false);
-            }
         }
     } else if (name == "ABS") {
         if (need(2)) {

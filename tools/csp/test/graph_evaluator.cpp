@@ -7,7 +7,7 @@
 // dword Q4.32; a sum is formed at full width and saturated, or wrapped, to
 // the destination; a product keeps 14 fraction bits more than a word, and
 // what falls below the destination's smallest step is truncated toward minus
-// infinity; a shift multiplies by a power of two before the same truncation.
+// infinity.
 // Flags belong to a compare, and are its difference's after the saturation,
 // which is the value the hardware would have stored.
 
@@ -20,8 +20,6 @@
 namespace csp {
 
 namespace {
-
-constexpr int max_shift = 63;
 
 struct Flags {
     bool negative = false;
@@ -48,18 +46,6 @@ int64_t product(int64_t x, int64_t y) {
 // accumulator puts it.
 int64_t raised_word(int64_t word) {
     return word << (wide_fraction_bits - word_fraction_bits);
-}
-
-// A × 2^places at the destination's width: a shift up saturates, a shift
-// down truncates toward minus infinity.
-int64_t shifted(int64_t value, int64_t places, int bits) {
-    places = std::clamp<int64_t>(places, -max_shift, max_shift);
-    if (places < 0) {
-        return value >> -places;
-    }
-    const auto raised = static_cast<__int128>(value) << places;
-    return static_cast<int64_t>(
-            std::clamp<__int128>(raised, smallest(bits), largest(bits)));
 }
 
 // A compare's flags. The difference is saturated to a word first, the value
@@ -249,10 +235,6 @@ void GraphEvaluator::pass() {
             break;
         case DspGraph::Node::Kind::minimum:
             values_[at] = std::min(word(node.x), word(node.y));
-            break;
-        case DspGraph::Node::Kind::shift:
-            values_[at] = shifted(wide_node ? wide(node.a) : word(node.a),
-                                  node.value, bits);
             break;
         case DspGraph::Node::Kind::select: {
             // x − y sets the flags; a is the result if the condition is

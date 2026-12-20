@@ -123,7 +123,7 @@ private:
     // The pass counter's low bit: over a stretch of passes, as many odd as
     // even (the program counts them itself, so that when the firmware looks
     // does not matter), and the half's choice and the table read, which come
-    // from that bit through ANDXOR, SHIFT and IDX, agree with it.
+    // from that bit through ANDXOR, MAC and IDX, agree with it.
     void check_halves(const Counts &first, const Counts &second) {
         const long total     = (second.total - first.total) & word_mask;
         const long odd       = (second.odd - first.odd) & word_mask;
@@ -137,7 +137,7 @@ private:
              "the pass counter's low bit is set in half of the passes (ANDXOR)");
         result_.lines.emplace_back(line);
         note(half_odd >= odd - 2 && half_odd <= odd + 2,
-             "the half's choice follows it (SHIFT)", half_odd, odd);
+             "the half's choice follows it (MAC)", half_odd, odd);
         note(chain_odd >= odd - 2 && chain_odd <= odd + 2,
              "the table read follows it (IDX)", chain_odd, odd);
     }

@@ -86,7 +86,6 @@ public:
     size_t andxor(Operand r, ASource a, Source x, Source y);
     // Z and N of X & Y, and no result: a bitfield read and tested in one row.
     size_t test(Source x, Source y);
-    size_t shift(Operand r, ASource a, Source y, bool wide = false);
 
 
     size_t sel(Operand r, Condition cond, Source x, Source y);

@@ -30,18 +30,15 @@
         .reg RUN_ONE, 0x3FD
         .reg RUN_COUNT, 0x3FE
         .reg ODD, 0x06C
-        .reg U_, 0x06D
         ADD3   RUN_ONE, 0, =1.0, ZERO
         MACW   RUN_COUNT, RUN_COUNT, RUN_ONE, =#1
             ANDXOR ODD, 0, RUN_COUNT, =#1       ; 0 or 1, by the pass
-            MAC    U_, 0, A_, =0.5              ; (the rows between read these)
-            ABS    C_, B_
+            ABS    C_, B_                       ; (a row between reads this)
             CMP    ZERO, ODD, =#1               ; negative on an even pass, zero on an odd one
             MAC    D_, 0, A_, B_                ; between: the multiply-add,
             SUB    D_, B_, A_                   ;   the subtraction that leaves the flags,
             ADD3   D_, 0, A_, B_
-            MAX    D_, A_, B_                   ;   the logic unit,
-            SHIFT  U_, U_, =#1                  ;   the shifter
+            MAX    D_, A_, B_                   ;   the logic unit
             SEL    S_, A_, B_                   ; negative: B_, else A_
             CMP    ZERO, ZERO, ODD              ; the other way round: negative on an odd pass
             ANDXOR D_, 0, A_, B_

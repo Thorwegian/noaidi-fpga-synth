@@ -33,8 +33,6 @@ std::string_view mnemonic(Op op) {
         return "ANDXOR";
     case Op::test:
         return "TST";
-    case Op::shift:
-        return "SHIFT";
     case Op::loop:
         return "LOOP";
     case Op::vloop:
@@ -160,10 +158,6 @@ Control control_of(Op op, bool wide, ASource a_source) {
                 true,
                 false,
                 static_cast<uint8_t>(LogicOp::andxor)};
-    case Op::shift:
-        // the count is Y; X is not read
-        return {Unit::shift,         result, a_source, false, false,
-                ConditionKind::none, true,   false,    0};
     case Op::loop:
     case Op::vloop:
         // the index register is the sub-operation's low bit, set by the caller; the

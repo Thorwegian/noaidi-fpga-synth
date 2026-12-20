@@ -120,7 +120,7 @@ control signal once a pass. The instruction set is
 - **DSP graph** — the classic DSP flowchart as a flat netlist
   (`app/main/csp/dsp_graph.hpp`): sources the firmware sets, constants,
   operators (sum, multiply, multiply-add, difference, absolute value,
-  maximum, minimum, shift, select) and sinks, wired by ordinary loops. A
+  maximum, minimum, select) and sinks, wired by ordinary loops. A
   connection is **fixed** (an address in the instruction), **delayed**
   (z⁻¹: last pass's value) or **movable** (read through a pointer the
   firmware writes, to a field of a **record**). The graph lays out CSP

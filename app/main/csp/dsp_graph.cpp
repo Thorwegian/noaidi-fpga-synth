@@ -165,16 +165,6 @@ DspGraph::Wire DspGraph::minimum(Wire x, Wire y) {
     return add(node);
 }
 
-DspGraph::Wire DspGraph::shift(Wire a, int places) {
-    Node node;
-    node.kind  = Node::Kind::shift;
-    node.a     = a;
-    node.value = places;
-    node.width = a.node == none ? Width::word
-                                : nodes_[static_cast<size_t>(a.node)].width;
-    return add(node);
-}
-
 DspGraph::Wire DspGraph::select(Wire x, Wire y, Condition condition,
                                 Wire if_clear, Wire if_set) {
     Node node;
@@ -446,7 +436,6 @@ struct DspGraph::Copies {
         switch (node.kind) {
         case Kind::constant:
         case Kind::offset:
-        case Kind::shift:
         case Kind::through:
             hash = mixed(hash, static_cast<uint64_t>(node.value));
             break;
@@ -706,7 +695,6 @@ struct DspGraph::Copies {
             switch (one.kind) {
             case Kind::constant:
             case Kind::offset:
-            case Kind::shift:
             case Kind::through:
                 if (one.value != two.value) {
                     return false;
@@ -1163,7 +1151,6 @@ struct DspGraph::Lowering {
                 continue;
             case Kind::sum:
             case Kind::multiply_add:
-            case Kind::shift:
                 fetch(reader.a); // the operand worked on in place
                 break;
             case Kind::select:
@@ -1230,14 +1217,13 @@ struct DspGraph::Lowering {
 
     void decide_storage() {
         for (size_t at = 0; at < nodes.size(); ++at) {
-            Node &each             = nodes[at];
-            each.storage           = static_cast<int32_t>(at);
-            each.in_place          = false;
-            each.copies_a          = false;
-            each.sink              = none;
-            const bool accumulates = each.kind == Kind::sum
-                                     || each.kind == Kind::multiply_add
-                                     || each.kind == Kind::shift;
+            Node &each    = nodes[at];
+            each.storage  = static_cast<int32_t>(at);
+            each.in_place = false;
+            each.copies_a = false;
+            each.sink     = none;
+            const bool accumulates =
+                    each.kind == Kind::sum || each.kind == Kind::multiply_add;
             if (accumulates && connected(each.a)) {
                 const Node &a = node(each.a);
                 if (a.kind == Kind::delay
@@ -1549,16 +1535,6 @@ struct DspGraph::Lowering {
         case Kind::minimum:
             arithmetic(Op::min, r, ASource::zero, each.x, each.y);
             break;
-        case Kind::shift: {
-            Instruction row;
-            row.op   = Op::shift;
-            row.r    = r;
-            row.a    = ASource::result;
-            row.wide = wide;
-            row.y    = {Reach::immediate, each.value};
-            emit(row);
-            break;
-        }
         case Kind::select: {
             const int32_t compare = arithmetic(Op::cmp, {Reach::zero, 0},
                                                ASource::zero, each.x, each.y);
@@ -1611,8 +1587,7 @@ struct DspGraph::Lowering {
     static bool writes_a_word(Op op) {
         return op == Op::mac || op == Op::macw || op == Op::add3
                || op == Op::cmp || op == Op::sub || op == Op::abs
-               || op == Op::min || op == Op::max || op == Op::sel
-               || op == Op::shift;
+               || op == Op::min || op == Op::max || op == Op::sel;
     }
 
     static void put_behind(Instruction &row, int32_t other, int cycles) {
@@ -1639,11 +1614,9 @@ struct DspGraph::Lowering {
             Instruction &row         = block.code[static_cast<size_t>(at)];
             std::vector<int> &reads  = accesses[static_cast<size_t>(at)].reads;
             std::vector<int> &writes = accesses[static_cast<size_t>(at)].writes;
-            if (row.op != Op::shift) {
-                words(row, row.x, false, reads);
-            }
+            words(row, row.x, false, reads);
             if (row.op != Op::abs) {
-                words(row, row.y, row.wide && row.op != Op::shift, reads);
+                words(row, row.y, row.wide, reads);
             }
             if (writes_a_word(row.op)) {
                 if (row.a == ASource::result) {
@@ -2520,9 +2493,6 @@ struct DspGraph::Lowering {
             break;
         case Op::sel:
             program.sel(r, row.cond, x, y);
-            break;
-        case Op::shift:
-            program.shift(r, row.a, y, row.wide);
             break;
         case Op::idx: {
             const std::vector<int> *may_hold =
