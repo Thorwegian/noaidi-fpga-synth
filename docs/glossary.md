@@ -14,9 +14,9 @@ changes in the same PR (#418).
 PDP-11 nomenclature, decided on #235: every size on the chip is named, and
 a bit count follows only where a reader needs it.
 
-- **nonet** — 9 bits. The link's unit: a command is a nonet, an address two
-  nonets, and IMEM holds a row as eight nonet slices. Never "nonad" (a
-  chemistry term that Google hallucinated into an early draft).
+- **nonet** — 9 bits. The link's unit: a command is a nonet and an address
+  two nonets. Never "nonad" (a chemistry term that Google hallucinated into
+  an early draft).
 - **word** — a size: 18 bits, Q4.14 in the CSP. One register holds one, one
   sink holds one, and it is one block RAM row at its widest native width.
   Never a place (that is a **register** or a **sink**) and never what a
@@ -25,7 +25,7 @@ a bit count follows only where a reader needs it.
   the CSP's register pair (an aligned pair, upper word at the even address;
   Q4.32 for a phase or an envelope level). The ISA's width suffix is `.d`
   (`MAC.d`). "Wide" was the pair's earlier name and is retired (#413).
-- **qword** — 72 bits. One instruction row of the CSP: eight nonet slices in
+- **qword** — 72 bits. One instruction row of the CSP: four word slices in
   IMEM, two dwords on the wire.
 - **the wire is in nines** — the SPI link carries nothing but nonets and
   dwords; nothing straddles a boundary
@@ -143,8 +143,8 @@ control signal once a pass. The instruction set is
   the datapath does for an `op`; every variant of an operation is a row
   of its own, and the ROM's image is the assembler's, loaded with the
   program as one **image**.
-- **IMEM** — the instruction memory, 2048 rows of one qword, eight blocks
-  of 2048 × 9. **DMEM** — the data memory, the **register file**: 3072
+- **IMEM** — the instruction memory, 1024 rows of one qword, four blocks
+  of 1024 × 18. **DMEM** — the data memory, the **register file**: 3072
   registers in two **files**, the low one (`0x000–0x7FF`) below the sink
   area and the high one (`0xC00–0xFFF`) above it, kept as three copies (one
   per read port R, X, Y), each an even and an odd **bank** for the pairs, a

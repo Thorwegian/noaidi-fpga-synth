@@ -25,13 +25,13 @@ package csp_pkg;
     parameter int BANK_INDEX_W   = REGISTER_W - 1;           // a row of a block: a register's address bits 10:1 in either file
     parameter logic [BANK_INDEX_W-1:0] PARK_INDEX = BANK_INDEX_W'(PARK_REGISTER >> 1);   // the row an idle read port sits on
 
-    parameter int PROGRAM_ROWS   = 2048;          // IMEM's rows, eight blocks of 2048 × 9 (#271); a program ends
+    parameter int PROGRAM_ROWS   = 1024;          // IMEM's rows, four blocks of 1024 × 18 (#271); a program ends
                                                   // with an END row and may fill all but the last, the fetch's park
-    parameter int IMEM_ROWS      = 2048;          // a slice's depth
-    parameter int ROW_W          = 72;            // the instruction word: eight slices of nine
-    parameter int SLICE_W        = 9;
+    parameter int IMEM_ROWS      = 1024;          // a slice's depth
+    parameter int ROW_W          = 72;            // the instruction word: four slices of a word each
+    parameter int SLICE_W        = 18;
     parameter int SLICES         = ROW_W / SLICE_W;
-    parameter int PROGRAM_W      = 11;            // $clog2(IMEM_ROWS)
+    parameter int PROGRAM_W      = 10;            // $clog2(IMEM_ROWS)
     parameter logic [PROGRAM_W-1:0] PROGRAM_PARK_ROW = '1;   // IMEM's fetch parks here while held: the row the load writes first, the run never reads
 
     parameter int ROM_ROWS       = 1024;          // the decode ROM: one row an operation

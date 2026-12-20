@@ -136,7 +136,7 @@ row, the ROM's control word, DMEM's words and the write FIFO's head are each
 captured by a register before anything reads them, and the ROM's address
 register and DMEM's read registers are the pins. A block's pins have a
 register of their own: the program counter's next value is registered in
-each of IMEM's eight slices, DMEM's write in each block of each copy, the
+each of IMEM's four slices, DMEM's write in each block of each copy, the
 sink area's write in each of its blocks (`keep`, or yosys merges the copies).
 The tool times no path into a pin, and one register driving six blocks'
 pins across the chip dropped an address bit on some boots (#238: a voice's
@@ -162,7 +162,7 @@ the chip issues in the cycle the model counts.
 
 | memory | blocks | ports | rule |
 |---|---|---|---|
-| IMEM, the instruction memory | 8 × (2048 × 9): eight nonet slices of one qword row, the same address on all eight, not replicas | A: the SPI load on the SPI clock, with the CSP held; B: the fetch | a dual-clocked block: the load crosses no logic; a row is two 36-bit dwords on the wire (`memory_map.md`) |
+| IMEM, the instruction memory | 4 × (1024 × 18): four word slices of one qword row, the same address on all four, not replicas | A: the SPI load on the SPI clock, with the CSP held; B: the fetch | a dual-clocked block: the load crosses no logic; a row is two 36-bit dwords on the wire (`memory_map.md`) |
 | decode ROM | 1 × (1024 × 18) | A: this word's row; B: the next word's | loaded with the program, as one image |
 | DMEM, the data memory | 12 × (1024 × 18): a copy for each of the three read ports (R, X and Y), each an even and an odd bank for the aligned pairs, each bank a block for the low file (`0x000–0x7FF`) and a block for the high file (`0xC00–0xFFF`, the upper half of its rows: the lower half are the rows the sink area's addresses name, and nothing writes them); every copy takes every write | A: the write (every copy); B: a read | parked on a row nothing writes when no instruction reads; both blocks of a bank answer a read, a register takes each pair, and the pair of the address's file is picked after it; the write from a registered word; the probe reads on the pass's last cycle, after the window's last write has landed |
 | the write FIFO | 1 × (512 × 36), holding 511: one 36-bit wire dword an entry | A: the SPI write, on the SPI clock; B: the pop | the one queue in the system (the firmware keeps a *pending* bit per word, no queue of its own): it crosses the clocks, lands a group of writes in one pass, and holds the boot image while it lands 48 a pass; its depth is a size. The two ports never meet: the pointers cannot coincide on a row that holds data, and when the FIFO is empty the read port idles one row *behind* the head, not on the row the next write takes — the first revision idled on the head and hid the lost first word behind a decoy write. Landscaping to consider under the map's rule: a port of the firmware's own into DMEM would leave only the crossing |

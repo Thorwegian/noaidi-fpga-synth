@@ -116,7 +116,7 @@ constexpr dword_t fifo_dword(int address, uint32_t raw) {
 // be lost), as IMEM's last row, where the fetch parks, lies past the program's.
 constexpr uint32_t program_base = 0x08000;
 constexpr size_t program_rows =
-        2048; // IMEM's rows; a program sends only its own, END included (#271)
+        1024; // IMEM's rows; a program sends only its own, END included (#271)
 constexpr uint32_t rom_base = 0x09000;
 constexpr size_t rom_rows   = 256;
 

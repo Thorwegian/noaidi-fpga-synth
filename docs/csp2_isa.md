@@ -24,11 +24,12 @@ Taken on issue #231; the text below is written to them.
 
 | decided | what | where |
 |---|---|---|
-| 2026-10-18 | the row is a qword (72 bits), eight nonet slices | section 2 |
+| 2026-10-18 | the row is a qword (72 bits) | section 2 |
 | 2026-10-18 | no hardware interlock: the window's placement is the guarantee | section 8 |
 | 2026-10-18 | the sink area stays six replicas of two pages, twelve blocks | `csp2_architecture.md` section 2 |
 | 2026-11-13 | the sink area reads on both ports of its blocks: three pairs of pages, six blocks (#358) | `csp2_architecture.md` section 2 |
 | 2026-10-18 | the wire is in nines: a command nonet, an 18-bit address (two nonets), dwords of four nonets | `memory_map.md`, conventions |
+| 2026-12-20 | IMEM holds 1024 rows, a row as four word slices in four blocks | section 2 |
 
 ## 1. A program
 
@@ -36,7 +37,7 @@ Taken on issue #231; the text below is written to them.
   cycles; instructions issue in the first 3008, one per cycle at most,
   from the top of the program every pass to its `END` row — the
   assembler's last row, where the fetch parks until the next pass
-  (#271): IMEM's 2048 rows hold the program and whatever an earlier one
+  (#271): IMEM's 1024 rows hold the program and whatever an earlier one
   left past it, and only the program runs. There are no branches:
   conditional work is a select (`SEL`), and every loop has a fixed
   count. Every pass runs the same instructions in the same cycles.
@@ -59,10 +60,10 @@ Taken on issue #231; the text below is written to them.
 
 ## 2. The row
 
-One instruction is one **row**, a qword (72 bits), read from eight block RAMs of
-2048 × 9, a nonet from each (54 bits from six blocks would have dropped the
+One instruction is one **row**, a qword (72 bits), read from four block RAMs of
+1024 × 18, a word from each (54 bits from three blocks would have dropped the
 immediate to 6 bits and a mode from each operand; the budget has the
-eight). Each field goes straight into a register of the stage that uses
+four). Each field goes straight into a register of the stage that uses
 it; no field is decoded from another.
 
 | bits | field | contents |

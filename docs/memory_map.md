@@ -49,7 +49,7 @@ flowchart TD
     ESP -- "SPI (10–40 MHz)" --> BUS["spi_bus"]
     subgraph FG["Tang Nano 20K"]
         BUS --> Q["write FIFO<br/>511 dwords of 36 bits"]
-        BUS --> PGM["IMEM: 2048 qword rows<br/>eight nonet slices<br/>decode ROM 1024 × 18"]
+        BUS --> PGM["IMEM: 1024 qword rows<br/>four word slices<br/>decode ROM 1024 × 18"]
         BUS --> PTR["pointer RAM<br/>256 × 10 pointers"]
         Q --> CSP["CSP: the control program,<br/>once per 3072 cycles"]
         PGM --> CSP
@@ -109,7 +109,7 @@ Addresses are in 36-bit dwords.
 | `0x00000–0x00011` | System registers (read back) | 18 dwords |
 | `0x02000–0x05FFF` | Partial pointers (256 × 64) | 16K dwords |
 | `0x06000` | The CSP's write FIFO's door: a dword carries its own register or sink address | 1 dword |
-| `0x08000–0x08FFF` | IMEM: 2048 instruction rows, two dwords a row; a program loads only its own rows, which end with `END` (#271) | 4096 dwords |
+| `0x08000–0x087FF` | IMEM: 1024 instruction rows, two dwords a row; a program loads only its own rows, which end with `END` (#271) | 2048 dwords |
 | `0x09000–0x090FF` | The decode ROM: the 256 rows an op can name, one dword a row (the block has 1024; the last is where the decode parks) | 256 dwords |
 
 Everything else is reserved. The regions' bases are the first revision's,
@@ -161,12 +161,12 @@ the pass it is committed in. `CTRL` reads back its last value without the
 commit bit. Every `CTRL` write sets all three bits: pass the hold and the test
 tone along with a swap.
 
-## Program — IMEM `0x08000–0x08FFF`, the decode ROM `0x09000–0x090FF`
+## Program — IMEM `0x08000–0x087FF`, the decode ROM `0x09000–0x090FF`
 
 An instruction is a qword ([csp2_isa.md](csp2_isa.md) section 2), held as
-eight nonet slices of one row in eight blocks of 2048 × 9. A row is two
-dwords: the first carries bits `[71:36]`, one nonet to each of the
-upper four blocks, the second bits `[35:0]` to the lower four; row `pc` is
+four word slices of one row in four blocks of 1024 × 18. A row is two
+dwords: the first carries bits `[71:36]`, one word to each of the
+upper two blocks, the second bits `[35:0]` to the lower two; row `pc` is
 at `0x08000 + 2 pc`. The decode ROM's rows (a block of 1024 × 18 of which the row's eight-bit `op`
 reaches the first 256; the operations as `csp2_isa.md` section 4 lists them) are
 one dword each at `0x09000 + op`, the upper half of the dword unused. The last

@@ -435,7 +435,7 @@ module csp_core (
     end
 
     // The loop's end is decided from registered bits (#360: the decision, the program
-    // counter's mux and the trip to IMEM's eight address copies were one path of 11 LUT
+    // counter's mux and the trip to IMEM's address copies were one path of 11 LUT
     // levels): whether the row at A is the body's last row was compared a stage earlier,
     // against the last row the register will hold then (a LOOP row at A writes it the same
     // clock its body's first row moves up), and whether one repeat is left is a flag kept

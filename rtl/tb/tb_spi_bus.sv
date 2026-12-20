@@ -291,7 +291,7 @@ module tb_spi_bus;
         read_burst(MAP_IMEM_BASE + 18'd20, 4, 1);
         for (j = 0; j < 4; j = j + 1)
             check36($sformatf("IMEM dword %0d read back", 20 + j), read_dwords[j], 36'h8_0000_0000 | 36'(j * 'h11111));
-        // IMEM fills its region exactly (2048 rows, #271): the last row, the
+        // IMEM fills its region exactly (1024 rows, #271): the last row, the
         // fetch's park row, is reachable like any other
         write_dwords[0] = 36'h8_0000_0000; write_dwords[1] = 36'h0_1234_5678;
         write_burst(MAP_IMEM_BASE + 18'(2 * csp_pkg::PROGRAM_ROWS - 2), 2, 1);

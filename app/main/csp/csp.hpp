@@ -50,7 +50,7 @@ constexpr int register_index(int address) {
                                     : address - high_file_base + low_file_count;
 }
 constexpr int program_rows =
-        2048; // IMEM's rows: eight blocks of 2048 × 9 (#271)
+        1024; // IMEM's rows: four blocks of 1024 × 18 (#271)
 constexpr int program_limit =
         program_rows
         - 1; // a program's most rows, END included: the last row is the fetch's park
