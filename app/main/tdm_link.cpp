@@ -178,6 +178,8 @@ const char *source_name(tdm::ReturnSource source) {
         return "send 2";
     case tdm::ReturnSource::off:
         return "nothing";
+    case tdm::ReturnSource::probe:
+        return "the probe words (1.0 left, 0.5 right)";
     }
     return "?";
 }
@@ -190,12 +192,14 @@ int cmd_tdm(int argc, char **argv) {
             status.source.store(tdm::ReturnSource::send2);
         } else if (std::strcmp(argv[2], "off") == 0) {
             status.source.store(tdm::ReturnSource::off);
+        } else if (std::strcmp(argv[2], "probe") == 0) {
+            status.source.store(tdm::ReturnSource::probe);
         } else {
-            std::printf("usage: tdm [echo send1|send2|off]\n");
+            std::printf("usage: tdm [echo send1|send2|off|probe]\n");
             return 1;
         }
     } else if (argc != 1) {
-        std::printf("usage: tdm [echo send1|send2|off]\n");
+        std::printf("usage: tdm [echo send1|send2|off|probe]\n");
         return 1;
     }
 
@@ -217,7 +221,7 @@ int cmd_tdm(int argc, char **argv) {
 }
 
 void complete_tdm(int argi, const char *prefix, void (*add)(const char *)) {
-    static const char *const sources[] = {"send1", "send2", "off"};
+    static const char *const sources[] = {"send1", "send2", "off", "probe"};
     if (argi == 1) {
         if (std::strncmp("echo", prefix, std::strlen(prefix)) == 0) {
             add("echo");
@@ -232,7 +236,7 @@ void complete_tdm(int argi, const char *prefix, void (*add)(const char *)) {
 }
 
 const console_cmd_t tdm_command = {
-        "tdm", "[echo send1|send2|off]",
+        "tdm", "[echo send1|send2|off|probe]",
         "the TDM bus to the FPGA: frames read and the last frame's words; "
         "echo names what the return carries",
         cmd_tdm, complete_tdm};

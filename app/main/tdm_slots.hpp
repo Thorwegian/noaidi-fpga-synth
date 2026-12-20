@@ -34,8 +34,13 @@ constexpr int return_right = 2; // the return
 
 // What goes back on the return line. A send's words are its sum in the
 // output's format (Q18.14 in 32 bits), and the return's format is the
-// same, so a send echoes into the return bit for bit.
-enum class ReturnSource : uint8_t { off, send1, send2 };
+// same, so a send echoes into the return bit for bit. `probe` is two fixed
+// words for reading the path's alignment: 1.0 left and 0.5 right.
+enum class ReturnSource : uint8_t { off, send1, send2, probe };
+
+// The probe's words, Q18.14: 1.0 and 0.5.
+constexpr uint32_t probe_left  = 1u << 14;
+constexpr uint32_t probe_right = 1u << 13;
 
 // The return chunk for a chunk of line 0 and line 1: the named send's left
 // and right words in the return's slots, every other slot zero.
@@ -54,6 +59,9 @@ void build_return(const std::array<uint32_t, N> &line0,
         } else if (source == ReturnSource::send2) {
             left  = line1[frame + send2_left];
             right = line1[frame + send2_right];
+        } else if (source == ReturnSource::probe) {
+            left  = probe_left;
+            right = probe_right;
         }
         back[frame + return_left]  = left;
         back[frame + 1]            = 0;

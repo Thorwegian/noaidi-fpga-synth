@@ -90,6 +90,17 @@ int main() {
     }
     check(silent, "off: every return slot is zero");
 
+    // Probe: the fixed words, whatever the lines carry.
+    back.fill(sentinel);
+    tdm::build_return(line0, line1, back, tdm::ReturnSource::probe);
+    for (int frame = 0; frame < frames; ++frame) {
+        const int at = frame * slots;
+        check(back[at + tdm::return_left] == tdm::probe_left
+                      && back[at + tdm::return_right] == tdm::probe_right
+                      && back[at + 1] == 0 && back[at + 3] == 0,
+              "probe: the fixed words in the return's slots");
+    }
+
     // A one-frame chunk is a chunk too.
     std::array<uint32_t, slots> one0 = {};
     std::array<uint32_t, slots> one1 = {};
