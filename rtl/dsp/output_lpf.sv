@@ -34,18 +34,32 @@ module output_lpf #(
     // convex result always fits back into 24 — truncating is safe.
     // err is the non-negative remainder of the arithmetic shift
     // (two's-complement low bits ARE the mod-2^SHIFT remainder).
-    logic [SHIFT-1:0] err;
-    wire signed [25:0] sum  = (26'(in) - 26'(out))
+    //
+    // Two clocks a sample: the tick registers the difference and the
+    // error's remainder, and the clock after it adds the step to out.
+    // The two adders chain (in − out) + err and out + step in one clock
+    // was the worst path of the system clock (78.22 MHz, 20 December
+    // 2026); split, out is ready 768 clocks before its consumers take
+    // it, and the same sample comes out.
+    logic [SHIFT-1:0]   err;
+    logic signed [25:0] sum_q;
+    logic               pending;
+    wire signed [25:0]  sum = (26'(in) - 26'(out))
                             + 26'($signed({1'b0, err}));
-    wire signed [25:0] step = sum >>> SHIFT;
 
     always_ff @(posedge clk or negedge rst_n)
         if (!rst_n) begin
-            out <= '0;
-            err <= '0;
+            out     <= '0;
+            err     <= '0;
+            sum_q   <= '0;
+            pending <= 1'b0;
         end else if (tick) begin
-            out <= 24'(26'(out) + step);
-            err <= sum[SHIFT-1:0];
+            sum_q   <= sum;
+            pending <= 1'b1;
+        end else if (pending) begin
+            out     <= 24'(26'(out) + (sum_q >>> SHIFT));
+            err     <= sum_q[SHIFT-1:0];
+            pending <= 1'b0;
         end
 endmodule
 `default_nettype wire
