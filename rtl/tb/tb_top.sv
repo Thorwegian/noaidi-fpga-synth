@@ -317,7 +317,10 @@ module tb_top;
     endtask
 
     // the line in: a pair a frame in slots 0 and 2, in a send's format, with words past
-    // the sample's rails among them, and words top does not read in slots 1 and 3
+    // the sample's rails among them, and words top does not read in slots 1 and 3.
+    // Silent until section 12 drives it: the return joins the mix, so before that
+    // the line's zeros leave every earlier test's mix as it was.
+    logic return_driving = 0;
     integer return_position = 0;             // the bit of the frame on the line in, the first slot's MSB at 0
     integer return_frames = 0;
     logic [TDM_FRAME_BITS-1:0] return_frame = '0;
@@ -325,6 +328,14 @@ module tb_top;
     function automatic logic signed [TDM_SLOT_BITS-1:0] return_word(input integer frame, input logic right);
         if (frame % 16 == 5) return_word = right ? 32'sh8000_0000 : 32'sh7FFF_FFFF;
         else                 return_word = right ? -(32'sd2000 + 32'sd53 * frame) : 32'sd1000 + 32'sd37 * frame;
+    endfunction
+    // the limiter's input word for a mix and a return summed, clamped to its 26 bits
+    function automatic logic signed [25:0] limiter_input_expect(input logic signed [SUM_W-1:0] mix, input logic signed [SUM_W-1:0] ret);
+        logic signed [SUM_W:0] sum;
+        sum = (SUM_W + 1)'(mix) + (SUM_W + 1)'(ret);
+        if (sum > 33'sd33554431)       limiter_input_expect = 26'sh1FFFFFF;
+        else if (sum < -33'sd33554432) limiter_input_expect = 26'sh2000000;
+        else                           limiter_input_expect = sum[25:0];
     endfunction
     // the monitor's sample of a sum in a send's format: the sum's 8.0 the sample's full scale
     function automatic logic signed [23:0] monitor_sample(input logic signed [TDM_SLOT_BITS-1:0] sum);
@@ -368,8 +379,13 @@ module tb_top;
             integer next;
             next = (tdm_ws_q && !tdm_ws) ? TDM_FRAME_BITS - 1 : (return_position + 1) % TDM_FRAME_BITS;
             if (next == 0) begin
-                return_left_sent  = return_word(return_frames, 1'b0);
-                return_right_sent = return_word(return_frames, 1'b1);
+                if (return_driving) begin
+                    return_left_sent  = return_word(return_frames, 1'b0);
+                    return_right_sent = return_word(return_frames, 1'b1);
+                end else begin
+                    return_left_sent  = '0;
+                    return_right_sent = '0;
+                end
                 return_frame      = {return_left_sent, 32'hA5A5_5A5A, return_right_sent, 32'h5A5A_A5A5};
                 return_frames    <= return_frames + 1;
             end
@@ -479,6 +495,7 @@ module tb_top;
     integer send_faults;
     logic signed [SUM_W-1:0] send_whole, send_half;   // the mix's sum as a send's, and half of it
     integer return_faults, return_clipped;
+    integer mix_faults, mix_clamped;
 
     initial begin
         #1 rst = 1;                         // the falling edge of rst_n the async resets need
@@ -797,15 +814,25 @@ module tb_top;
         end else $display("pass: the note sounds in the output's and both sends' slots, both sides");
         checkn("the second line's two slots left over carry zeros", tdm_sounding[1][1] + tdm_sounding[1][3], 0);
         // the return: what the bench's sender put on the line in, held slot for slot at the
-        // tick, and out of the mix's way
+        // tick, summed with the mix at the master limiter's input
+        return_driving = 1;
+        repeat (2 * 768) @(posedge sysclk);
         return_faults = 0;
         send_faults = 0;
+        mix_faults = 0;
+        mix_clamped = 0;
         for (int k = 0; k < 48; k++) begin
             do @(posedge sysclk); while (dut.slot != 10'd2);
             if (dut.return_left !== return_left_sent || dut.return_right !== return_right_sent) return_faults++;
             if (dut.sample_left !== dut.limited_left || dut.sample_right !== dut.limited_right) send_faults++;
+            if (dut.master_left !== limiter_input_expect(dut.mix_left, return_left_sent) ||
+                dut.master_right !== limiter_input_expect(dut.mix_right, return_right_sent)) mix_faults++;
+            if (dut.master_left === 26'sh1FFFFFF || dut.master_left === 26'sh2000000) mix_clamped++;
+            if (dut.master_right === 26'sh1FFFFFF || dut.master_right === 26'sh2000000) mix_clamped++;
         end
         checkn("the return is the pair the line in carried, frame for frame", return_faults, 0);
+        checkn("the limiter's input is the mix plus the return, clamped to its rails", mix_faults, 0);
+        checkn("the rail-sized return words clamp the limiter's input, both sides", mix_clamped, 6);
         checkn("the outputs carry the limiter's sample while the return comes in", send_faults, 0);
         write_dwords[0] = 36'(MONITOR_RETURN) << CTRL_MONITOR_LOW;
         write_burst(MAP_CTRL, 1, 1);

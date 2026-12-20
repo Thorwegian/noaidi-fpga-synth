@@ -275,17 +275,28 @@ module top (
     );
 
     //----------------------------------------------------------------
-    // The post-mix chain (#416): the master limiter with the output
-    // clip first (master_limiter.sv), the output low-pass after it,
-    // each taking and publishing a stereo sample at the tick
+    // The post-mix chain (#416): the effects return joins the mix at
+    // the master limiter's input, then the limiter with the output clip
+    // (master_limiter.sv), then the output low-pass, each taking and
+    // publishing a stereo sample at the tick.
+    //
+    // The return has the sends' format (Q18.14); the mix is Q4.14 +
+    // guard, the same 14 fraction bits, so the two add as they stand
+    // and the limiter clamps the sum with the dry mix. The return line
+    // carries the ESP32's effects output only; the mix is never on it.
     //----------------------------------------------------------------
+    wire signed [synth_pkg::SUM_W:0] mixed_left  = (synth_pkg::SUM_W + 1)'(mix_left) + (synth_pkg::SUM_W + 1)'(return_left);
+    wire signed [synth_pkg::SUM_W:0] mixed_right = (synth_pkg::SUM_W + 1)'(mix_right) + (synth_pkg::SUM_W + 1)'(return_right);
+    wire signed [25:0] master_left  = synth_pkg::limiter_input(mixed_left);
+    wire signed [25:0] master_right = synth_pkg::limiter_input(mixed_right);
+
     logic signed [23:0] limited_left, limited_right;
     master_limiter u_master_limiter (
         .clk         (sysclk),
         .rst_n       (rst_n),
         .sample_tick (sample_tick),
-        .in_left     (mix_left),
-        .in_right    (mix_right),
+        .in_left     (master_left),
+        .in_right    (master_right),
         .out_left    (limited_left),
         .out_right   (limited_right),
         .gain_out    (master_gain)
@@ -299,7 +310,8 @@ module top (
     // rail, with every bit of the sum's fraction, and it is clipped
     // there. That is sixteen times the mix's full scale, so a send is
     // heard 24 dB under its part in the mix. The effects return, which
-    // has a send's format and joins no sum, is heard the same way.
+    // has a send's format and joins the mix at the limiter's input
+    // above, is heard the same way when the monitor names it.
     //----------------------------------------------------------------
     localparam int SEND_OUTPUT_SHIFT = 6;       // Q18.14's 8.0 to Q0.24's 1.0
     localparam int SEND_OUTPUT_W     = synth_pkg::SUM_W + SEND_OUTPUT_SHIFT;

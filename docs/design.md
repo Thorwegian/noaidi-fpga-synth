@@ -440,8 +440,12 @@ subtract = linear scaling) and just gains a sensitivity amount.
   I2S stream of its first pair. The output is the sample the S/PDIF and
   I2S outputs carry, its 24 bits at the top of the slot. A send is its
   sum as it stands, Q18.14 in 32 bits, and the return has the same
-  format. The return joins no sum: `CTRL[8:7]` = 3 puts it on the outputs
-  (`memory_map.md`). The line in is pulled down, so it reads zeros while
+  format. The return joins the mix at the master limiter's input: the
+  mix (Q4.14 + guard) and the return (Q18.14) share the 14 fraction
+  bits, so they add as they stand and the limiter takes the sum with
+  the dry mix. The return line carries the ESP32's effects output only;
+  the mix is never on it. `CTRL[8:7]` = 3 puts the return alone on the
+  outputs (`memory_map.md`). The line in is pulled down, so it reads zeros while
   nothing drives it. On the ESP32 (`tdm_link.cpp`) the bus is two I2S
   controllers as slaves of these clocks: I2S0 full duplex (line 0 in, the
   return out) and I2S1 receiving line 1, four 32-bit slots in Philips TDM.

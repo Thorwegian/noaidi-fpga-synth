@@ -186,4 +186,22 @@ package synth_pkg;
 
     parameter int AUDIO_SHIFT = 14;
 
+    //--- The master limiter's input (master_limiter.sv) --------------
+    // 26 bits, Q12.14: every sum on its way in — the mix alone, or the
+    // mix with the effects return — is clamped to ±2048 (0x1FFFFFF,
+    // 0x2000000), which is 72 dB over the level at which the limiter's
+    // own clip to Q0.24 ends everything anyway. The input is a 33-bit
+    // sum, so a return word of any value clamps rather than wraps.
+    parameter logic signed [25:0] LIMITER_INPUT_MAX = 26'sh1FFFFFF;
+    parameter logic signed [25:0] LIMITER_INPUT_MIN = 26'sh2000000;
+    function automatic logic signed [25:0] limiter_input(input logic signed [SUM_W:0] sum);
+        if (sum > (SUM_W + 1)'(LIMITER_INPUT_MAX)) begin
+            limiter_input = LIMITER_INPUT_MAX;
+        end else if (sum < (SUM_W + 1)'(LIMITER_INPUT_MIN)) begin
+            limiter_input = LIMITER_INPUT_MIN;
+        end else begin
+            limiter_input = sum[25:0];
+        end
+    endfunction
+
 endpackage

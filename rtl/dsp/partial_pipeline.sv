@@ -909,21 +909,8 @@ module partial_pipeline #(
     // an eighth of what the Q18.14 sum holds (synth_pkg::SUM_W), so the
     // sum cannot overflow. The master limiter takes 26 bits, Q12.14
     // (master_limiter.sv, #416): the sum is published at the tick
-    // clamped to them, ±2048, which is 72 dB over the level at which the
-    // limiter's own clip to Q0.24 ends everything anyway.
+    // clamped to them (synth_pkg::limiter_input).
     //----------------------------------------------------------------
-    localparam logic signed [25:0] LIMITER_INPUT_MAX = 26'sh1FFFFFF;
-    localparam logic signed [25:0] LIMITER_INPUT_MIN = 26'sh2000000;
-    function automatic logic signed [25:0] limiter_input(input logic signed [synth_pkg::SUM_W-1:0] sum);
-        if (sum > synth_pkg::SUM_W'(LIMITER_INPUT_MAX)) begin
-            limiter_input = LIMITER_INPUT_MAX;
-        end else if (sum < synth_pkg::SUM_W'(LIMITER_INPUT_MIN)) begin
-            limiter_input = LIMITER_INPUT_MIN;
-        end else begin
-            limiter_input = sum[25:0];
-        end
-    endfunction
-
     logic signed [synth_pkg::SUM_W-1:0] mix_acc_l, mix_acc_r;
 
     always_ff @(posedge clk or negedge rst_n) begin
@@ -936,8 +923,8 @@ module partial_pipeline #(
             if (sample_tick) begin
                 // sample boundary: publish the finished sum, start
                 // accumulating the next sample
-                mix_left  <= limiter_input(mix_acc_l);
-                mix_right <= limiter_input(mix_acc_r);
+                mix_left  <= synth_pkg::limiter_input(mix_acc_l);
+                mix_right <= synth_pkg::limiter_input(mix_acc_r);
                 mix_acc_l <= '0;
                 mix_acc_r <= '0;
             end else if (s10_valid) begin

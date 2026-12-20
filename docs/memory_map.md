@@ -168,8 +168,8 @@ limiter, which a send never meets: the sample's full scale is the sum's
 8.0, clipped there, then through the same low-pass, DAC and S/PDIF. The
 mix's full scale is 0.5, so a send is heard 24 dB under its part in the mix.
 The effects return, the pair the TDM bus brings in (`design.md`, Audio
-outputs), has a send's format and joins no sum: 3 puts it on the outputs
-the same way.
+outputs), joins the mix before the master limiter; 3 puts it alone on
+the outputs the same way as a send.
 
 ## Program — IMEM `0x08000–0x087FF`, the decode ROM `0x09000–0x090FF`
 
