@@ -326,7 +326,10 @@ builds the return chunk and writes it back. Which words go into the return's
 slots is plain arithmetic (`tdm_slots.hpp`), so `make fw-test` runs it on the
 host. For now the return is the echo the first bring-up needs: the send the
 console names (`tdm echo send1|send2|off`) goes back in the return's slots,
-in the sends' own format. The console's `tdm` prints the frames read, the
+in the sends' own format. The delay line (`DelayLine`) holds up to a second
+of stereo frames in the PSRAM and the console's `tdm delay <ms>` sets it (0
+passes the frame straight through); `tdm echo probe` returns two fixed words
+for reading the path's alignment. The console's `tdm` prints the frames read, the
 failed reads and the last frame's words from both lines.
 
 ## Sequencers / arpeggiators

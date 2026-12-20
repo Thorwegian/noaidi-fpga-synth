@@ -53,8 +53,10 @@ working that hard.
   nothing else. The pixels run from the power socket alone, so the light
   is on only while a charger is in it.
 - **The TDM bus:** `tdm` prints the frames read from the FPGA, the failed
-  reads and the last frame's words on both lines; `tdm echo send1|send2|off`
-  names which send the return line carries back.
+  reads, the last frame's words on both lines, what the return carries and
+  its delay; `tdm echo send1|send2|off|probe` names what the return line
+  carries back (`probe`: two fixed words to read the path's alignment) and
+  `tdm delay <ms>` (0 to 1000) how much later it goes.
 - **Paths:** absolute from the storage root (`/Presets/User`) or
   relative to the working folder in the prompt, with `.` and `..`,
   taken literally (extensions included). Quote names with spaces, or let

@@ -28,7 +28,9 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <memory>
 
 #include "driver/i2s_tdm.h"
 #include "esp_err.h"
@@ -36,6 +38,7 @@
 #include "freertos/task.h"
 
 #include "console.h"
+#include "external_heap.hpp"
 #include "tdm_slots.hpp"
 
 namespace {
@@ -66,9 +69,17 @@ using Chunk                  = std::array<uint32_t, chunk_words>;
 // not clocking (its gateware is being loaded, or this is the wrong build).
 constexpr uint32_t io_timeout_ms = 1000;
 
+// The return's delay line: up to a second of frames, in the PSRAM (the
+// internal RAM has no room for it). The console sets it in ms.
+constexpr uint32_t max_delay_ms      = 1000;
+constexpr std::size_t delay_capacity = sample_rate_hz / 1000 * max_delay_ms;
+constexpr uint32_t frames_per_ms     = sample_rate_hz / 1000;
+
 i2s_chan_handle_t tx_handle  = nullptr;
 i2s_chan_handle_t rx0_handle = nullptr;
 i2s_chan_handle_t rx1_handle = nullptr;
+
+std::unique_ptr<tdm::DelayLine> delay_line;
 
 // What the console reads and writes; the task is the only writer of the
 // counters and the words.
@@ -148,6 +159,7 @@ void tdm_task(void *) {
 
         tdm::build_return(line0, line1, back,
                           status.source.load(std::memory_order_relaxed));
+        tdm::delay_return(back, *delay_line);
 
         size_t written        = 0;
         const esp_err_t wrote = i2s_channel_write(
@@ -195,19 +207,32 @@ int cmd_tdm(int argc, char **argv) {
         } else if (std::strcmp(argv[2], "probe") == 0) {
             status.source.store(tdm::ReturnSource::probe);
         } else {
-            std::printf("usage: tdm [echo send1|send2|off|probe]\n");
+            std::printf(
+                    "usage: tdm [echo send1|send2|off|probe | delay <ms>]\n");
             return 1;
         }
+    } else if (argc == 3 && std::strcmp(argv[1], "delay") == 0) {
+        char *end     = nullptr;
+        const long ms = std::strtol(argv[2], &end, 10);
+        if (end == argv[2] || *end != '\0' || ms < 0 || ms > max_delay_ms) {
+            std::printf("usage: tdm delay <ms>   (0 to %lu)\n",
+                        static_cast<unsigned long>(max_delay_ms));
+            return 1;
+        }
+        delay_line->set_delay(static_cast<std::size_t>(ms) * frames_per_ms);
     } else if (argc != 1) {
-        std::printf("usage: tdm [echo send1|send2|off|probe]\n");
+        std::printf("usage: tdm [echo send1|send2|off|probe | delay <ms>]\n");
         return 1;
     }
 
     const unsigned long frames = status.frames.load(std::memory_order_relaxed);
     const unsigned long gaps   = status.gaps.load(std::memory_order_relaxed);
-    std::printf("tdm: %lu frames, %lu gaps; the return echoes %s\n", frames,
-                gaps,
-                source_name(status.source.load(std::memory_order_relaxed)));
+    std::printf(
+            "tdm: %lu frames, %lu gaps; the return echoes %s, "
+            "%lu ms delayed\n",
+            frames, gaps,
+            source_name(status.source.load(std::memory_order_relaxed)),
+            static_cast<unsigned long>(delay_line->delay() / frames_per_ms));
     const auto word = [](int index) {
         return static_cast<unsigned long>(
                 status.words[index].load(std::memory_order_relaxed));
@@ -226,6 +251,9 @@ void complete_tdm(int argi, const char *prefix, void (*add)(const char *)) {
         if (std::strncmp("echo", prefix, std::strlen(prefix)) == 0) {
             add("echo");
         }
+        if (std::strncmp("delay", prefix, std::strlen(prefix)) == 0) {
+            add("delay");
+        }
     } else if (argi == 2) {
         for (const char *source : sources) {
             if (std::strncmp(source, prefix, std::strlen(prefix)) == 0) {
@@ -236,14 +264,20 @@ void complete_tdm(int argi, const char *prefix, void (*add)(const char *)) {
 }
 
 const console_cmd_t tdm_command = {
-        "tdm", "[echo send1|send2|off|probe]",
+        "tdm", "[echo send1|send2|off|probe | delay <ms>]",
         "the TDM bus to the FPGA: frames read and the last frame's words; "
-        "echo names what the return carries",
+        "echo names what the return carries, delay how late it is",
         cmd_tdm, complete_tdm};
 
 } // namespace
 
 void tdm_link_init(void) {
+    // The delay line lives in the PSRAM, a second's worth of stereo frames.
+    {
+        ExternalHeap external;
+        delay_line = std::make_unique<tdm::DelayLine>(delay_capacity);
+    }
+
     // I2S0: line 0 in and the return out, one controller's two channels
     // that share BCLK and WS in full duplex.
     i2s_chan_config_t chan0 =

@@ -101,6 +101,56 @@ int main() {
               "probe: the fixed words in the return's slots");
     }
 
+    // The delay line: a frame comes back `delay` frames late, zero before
+    // the line fills; 0 passes through; the most is its capacity.
+    {
+        tdm::DelayLine line(4);
+        line.set_delay(2);
+        const uint32_t in_left[6]    = {10, 11, 12, 13, 14, 15};
+        const uint32_t in_right[6]   = {20, 21, 22, 23, 24, 25};
+        const uint32_t want_left[6]  = {0, 0, 10, 11, 12, 13};
+        const uint32_t want_right[6] = {0, 0, 20, 21, 22, 23};
+        bool ok                      = true;
+        for (int i = 0; i < 6; ++i) {
+            uint32_t out_left  = 0;
+            uint32_t out_right = 0;
+            line.step(in_left[i], in_right[i], out_left, out_right);
+            ok = ok && out_left == want_left[i] && out_right == want_right[i];
+        }
+        check(ok, "delay line: the frame two back, zeros before it fills");
+        line.set_delay(0);
+        uint32_t out_left  = 0;
+        uint32_t out_right = 0;
+        line.step(99, 98, out_left, out_right);
+        check(out_left == 99 && out_right == 98,
+              "delay line: 0 passes the frame through");
+        line.set_delay(99);
+        check(line.delay() == line.capacity(),
+              "delay line: a delay over its capacity is clamped");
+    }
+
+    // delay_return runs the return's pair through the line in place and
+    // leaves the other slots alone.
+    {
+        Chunk delayed = {};
+        for (int frame = 0; frame < frames; ++frame) {
+            delayed[frame * slots + tdm::return_left]  = 1000 + frame;
+            delayed[frame * slots + tdm::return_right] = 2000 + frame;
+            delayed[frame * slots + 1]                 = sentinel;
+            delayed[frame * slots + 3]                 = sentinel;
+        }
+        tdm::DelayLine line(8);
+        line.set_delay(1);
+        tdm::delay_return(delayed, line);
+        check(delayed[0 * slots + tdm::return_left] == 0
+                      && delayed[1 * slots + tdm::return_left] == 1000
+                      && delayed[2 * slots + tdm::return_left] == 1001
+                      && delayed[1 * slots + tdm::return_right] == 2000,
+              "delay_return: the return's pair one frame late");
+        check(delayed[1] == sentinel && delayed[3] == sentinel,
+              "delay_return: the other slots untouched");
+    }
+
     // A one-frame chunk is a chunk too.
     std::array<uint32_t, slots> one0 = {};
     std::array<uint32_t, slots> one1 = {};
