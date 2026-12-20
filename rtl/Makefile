@@ -353,6 +353,16 @@ obj_dir/tb_i2s_rx/sim: $(PKG) dsp/timebase.sv i2s/i2s_tx.sv i2s/i2s_rx.sv tb/tb_
 sim-i2s-rx: obj_dir/tb_i2s_rx/sim
 	$(call run_sim,$<,tb/sim-i2s-rx.out)
 
+# The TDM bus as three receivers see it: the bit clock and the edges, every
+# slot of both lines out by a decoder of the bench's own, the line in over a
+# loop that answers late, and the I2S receiver on a line as a witness that
+# the line is still I2S.
+obj_dir/tb_tdm_transceiver/sim: $(PKG) dsp/timebase.sv tdm/tdm_transceiver.sv i2s/i2s_rx.sv tb/tb_tdm_transceiver.sv Makefile
+	$(VERILATE) $(PKG) dsp/timebase.sv tdm/tdm_transceiver.sv i2s/i2s_rx.sv tb/tb_tdm_transceiver.sv
+
+sim-tdm: obj_dir/tb_tdm_transceiver/sim
+	$(call run_sim,$<,tb/sim-tdm.out)
+
 # The chip's wiring (#378): top itself through its pins, the SPI master of
 # tb_spi_bus on the bus and the receivers of tb_i2s_tx and tb_spdif_block on
 # the outputs: the memories and the pointers through the real blocks, every
@@ -433,7 +443,7 @@ sim-resonance-limiter: obj_dir/tb_resonance_limiter/sim
 # tb/sim-<name>.out through run_sim, and the gate's log list is derived
 # from the same names, so a bench cannot be run without being read (#381:
 # sim-partial was in `sim` for weeks with its log in nobody's grep).
-BENCHES = sim-bus sim-fifo sim-fifo-random sim-memories sim-csp-cosim sim-sink sim-partial sim-svf-stability sim-stream sim-spdif sim-spdif48 sim-i2s sim-i2s-rx sim-top \
+BENCHES = sim-bus sim-fifo sim-fifo-random sim-memories sim-csp-cosim sim-sink sim-partial sim-svf-stability sim-stream sim-spdif sim-spdif48 sim-i2s sim-i2s-rx sim-tdm sim-top \
           sim-pulse-dc sim-noise sim-output-lpf sim-master-limiter sim-resonance-limiter sim-halfband
 
 # What the benches cover, checked rather than assumed (#376): every RTL
