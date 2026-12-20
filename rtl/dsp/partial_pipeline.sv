@@ -6,7 +6,7 @@
 //
 // The partial pipeline is a time-division-multiplexed pipeline: one
 // datapath, 256 partials, one every two sysclk cycles. A partial is
-// pointers only (docs/csp_isa.md section 6): its pointer entry names ten
+// pointers only (docs/csp_isa.md section 6): its pointer entry names eleven
 // words of the sink area, which the CSP publishes, and the pipeline reads
 // them over two cycles. Every cycle, every stage processes a different
 // partial: a partial enters at time slot 2p and the front end is complete
@@ -16,10 +16,10 @@
 // Stage map:
 //   F0  the pointer RAM's read address
 //   F1  the pointers; the first six sink words are addressed
-//   F2  the first six sink words; the last four are addressed
-//   F3  the last four sink words
+//   F2  the first six sink words; the last five are addressed
+//   F3  the last five sink words
 //   S1  the sink words in registers; the phase's read address
-//   S2  the pitch and cutoff sums (voice word + channel word)
+//   S2  the pitch sum (voice word + channel word)
 //   S3  effective parameters: biases, clamps, LUT reads; the phase out of
 //       its memory; phase_next
 //   S3B register phase_next / the cutoff word and octave / q1 / duty / wave /
@@ -36,6 +36,10 @@
 //       struck voice's cleared there; its output is the partial output
 //   S10 gain multiply on registered operands                (DSP); its
 //       output is accumulated into the mix
+//   S11 the partial's left and right in the multiplier's width, for the
+//       effects sends
+//   S12 the send multiplies on registered operands          (DSP); their
+//       outputs are accumulated into the sends' sums
 //   L1..L4  the resonance limiter's gain step from the filter's output,
 //       beside S10; its state written back at L4
 //
@@ -57,8 +61,9 @@
 //   pitch/fc   UQ4.10  (14-bit)
 //   sink words Q4.14   (18-bit): pitch and cutoff in octaves from
 //              middle C, resonance in octaves of Q, duty with 1.0 the
-//              rail, the voice's gain the fraction of a 60 dB span and
-//              the channel's gains linear (see the effective parameters)
+//              rail, the voice's gain the fraction of a 60 dB span, the
+//              channel's gains linear and its send amounts linear, 1.0
+//              at the most (see the effective parameters)
 //   limiter    UQ0.32  (33-bit) gain state, unity 2^32; the top 17 bits
 //              are the applied gain (UQ0.16)
 //
@@ -158,12 +163,16 @@ module partial_pipeline #(
     input  logic [9:0]     probe_address,
     output logic [17:0]    probe_word,
 
-    output logic signed [25:0] mix_left,    // Q4.14 with 8 guard bits: the
-                                             // raw stereo sum, published at
+    output logic signed [25:0] mix_left,    // Q12.14: the stereo sum as the
+                                             // master limiter takes it
+                                             // (master_limiter.sv), clamped
+                                             // to its 26 bits, published at
                                              // sample_tick and held for the
-                                             // sample; the master limiter
-                                             // (master_limiter.sv) takes it
-    output logic signed [25:0] mix_right
+                                             // sample
+    output logic signed [25:0] mix_right,
+    // The effects sends' sums whole, published with the mix: Q18.14.
+    output logic signed [synth_pkg::SENDS-1:0][synth_pkg::SUM_W-1:0] send_left,
+    output logic signed [synth_pkg::SENDS-1:0][synth_pkg::SUM_W-1:0] send_right
 );
 
     localparam int VW = $clog2(NUM_PARTIALS);   // partial index width
@@ -360,11 +369,15 @@ module partial_pipeline #(
 
     logic            f1_valid, f2_valid, f3_valid;
     logic [VW-1:0]   f1_idx, f2_idx, f3_idx;
-    // the second group's ports, read in F2; the rest are first-group ports, and the last of
-    // them reads the probe's word in its other clocks
-    localparam int SECOND_GROUP_PORTS = synth_pkg::POINTERS_PER_PARTIAL - synth_pkg::SINK_READ_PORTS;
+    // the second group's ports, read in F2: the last pointers' words and, after them, the send
+    // amounts beyond the first, which lie behind the sends' pointer. The rest are first-group
+    // ports, and the last of them reads the probe's word in its other clocks
+    localparam int SECOND_GROUP_POINTERS = synth_pkg::POINTERS_PER_PARTIAL - synth_pkg::SINK_READ_PORTS;
+    localparam int SECOND_GROUP_PORTS = synth_pkg::SINK_WORDS_PER_PARTIAL - synth_pkg::SINK_READ_PORTS;
     localparam int PROBE_PORT = synth_pkg::SINK_READ_PORTS - 1;
     if (PROBE_PORT < SECOND_GROUP_PORTS) $error("partial_pipeline: the probe's port must be a first-group port");
+    if (synth_pkg::POINTER_SENDS != synth_pkg::POINTERS_PER_PARTIAL - 1 || SECOND_GROUP_POINTERS < 1)
+        $error("partial_pipeline: the sends' pointer must be the entry's last, in the second group");
     logic [synth_pkg::POINTER_W-1:0] f2_pointer [SECOND_GROUP_PORTS];
 
     always_ff @(posedge clk or negedge rst_n) begin
@@ -385,8 +398,10 @@ module partial_pipeline #(
         f3_idx <= f2_idx;
     end
 
-    // F1: the first six words. F2: the last four, with the pointers kept
-    // from F1. A partial is in F1 on odd slots and in F2 on even ones, so
+    // F1: the first six words. F2: the last five, with the pointers kept
+    // from F1; a send amount beyond the first is the word after the one
+    // before it, its address added here so that a register drives the
+    // port. A partial is in F1 on odd slots and in F2 on even ones, so
     // the ports never serve two partials at once. A port no partial is
     // using is parked on the zero word, the row nothing writes: the sink
     // area's write takes a port's read for a clock (csp_sink_area), and
@@ -394,7 +409,12 @@ module partial_pipeline #(
     // the pass's window, when every port is parked.
     always_ff @(posedge clk) begin
         for (int second = 0; second < SECOND_GROUP_PORTS; second++) begin
-            f2_pointer[second] <= pointer_of(f1_entry, synth_pkg::SINK_READ_PORTS + second);
+            if (second < SECOND_GROUP_POINTERS) begin
+                f2_pointer[second] <= pointer_of(f1_entry, synth_pkg::SINK_READ_PORTS + second);
+            end else begin
+                f2_pointer[second] <= pointer_of(f1_entry, synth_pkg::POINTER_SENDS)
+                                    + synth_pkg::POINTER_W'(second - SECOND_GROUP_POINTERS + 1);
+            end
         end
     end
 
@@ -420,7 +440,7 @@ module partial_pipeline #(
 
     //----------------------------------------------------------------
     // F2/F3 — the sink words. The first six arrive in F2 and wait a
-    // cycle; the last four arrive in F3.
+    // cycle; the last five arrive in F3.
     //----------------------------------------------------------------
     logic signed [17:0] f3_word [synth_pkg::SINK_READ_PORTS];
     always_ff @(posedge clk) begin
@@ -432,26 +452,32 @@ module partial_pipeline #(
     //----------------------------------------------------------------
     // S1 — the partial's sink words, in registers.
     //----------------------------------------------------------------
+    localparam int SEND_AMOUNTS_W = synth_pkg::SENDS * 18;
+
     logic        s1_valid;
     logic [VW-1:0] s1_idx;
     logic signed [17:0] s1_pitch_voice, s1_pitch_channel;
-    logic signed [17:0] s1_cutoff_voice, s1_cutoff_channel;
+    logic signed [17:0] s1_cutoff;
     logic signed [17:0] s1_gain_voice, s1_gain_left, s1_gain_right;
     logic signed [17:0] s1_duty, s1_resonance, s1_mode;
+    logic [SEND_AMOUNTS_W-1:0] s1_send_amounts;   // the channel's amount for each send, the first at the bottom
 
     always_ff @(posedge clk) begin
         // the first group, held from F2
         s1_pitch_voice    <= f3_word[synth_pkg::POINTER_PITCH_VOICE];
         s1_pitch_channel  <= f3_word[synth_pkg::POINTER_PITCH_CHANNEL];
-        s1_cutoff_voice   <= f3_word[synth_pkg::POINTER_CUTOFF_VOICE];
-        s1_cutoff_channel <= f3_word[synth_pkg::POINTER_CUTOFF_CHANNEL];
+        s1_cutoff         <= f3_word[synth_pkg::POINTER_CUTOFF];
         s1_gain_voice     <= f3_word[synth_pkg::POINTER_GAIN_VOICE];
         s1_gain_left      <= f3_word[synth_pkg::POINTER_GAIN_LEFT];
+        s1_gain_right     <= f3_word[synth_pkg::POINTER_GAIN_RIGHT];
         // the second group, arriving now
-        s1_gain_right     <= sink_read_data[synth_pkg::POINTER_GAIN_RIGHT - synth_pkg::SINK_READ_PORTS];
         s1_duty           <= sink_read_data[synth_pkg::POINTER_DUTY - synth_pkg::SINK_READ_PORTS];
         s1_resonance      <= sink_read_data[synth_pkg::POINTER_RESONANCE - synth_pkg::SINK_READ_PORTS];
         s1_mode           <= sink_read_data[synth_pkg::POINTER_MODE - synth_pkg::SINK_READ_PORTS];
+        for (int send = 0; send < synth_pkg::SENDS; send++) begin
+            s1_send_amounts[send * 18 +: 18]
+                <= sink_read_data[synth_pkg::POINTER_SENDS - synth_pkg::SINK_READ_PORTS + send];
+        end
     end
 
     always_ff @(posedge clk or negedge rst_n) begin
@@ -463,13 +489,14 @@ module partial_pipeline #(
     end
 
     //----------------------------------------------------------------
-    // S2 — the sums of a voice word and a channel word (adds only), and
-    // the rest carried; the phase comes out of its memory, addressed by
-    // S1's index, for S3 to take
+    // S2 — the pitch's sum of a voice word and a channel word (an add
+    // only), and the rest carried; the phase comes out of its memory,
+    // addressed by S1's index, for S3 to take
     //----------------------------------------------------------------
     logic        s2_valid;
     logic [VW-1:0] s2_idx;
-    logic signed [18:0] s2_pitch_sum, s2_cutoff_sum;
+    logic signed [18:0] s2_pitch_sum;
+    logic signed [17:0] s2_cutoff;
     logic signed [17:0] s2_gain_voice, s2_gain_left, s2_gain_right;
     logic signed [17:0] s2_duty, s2_resonance;
     logic [2:0]  s2_wave;
@@ -489,8 +516,7 @@ module partial_pipeline #(
         s2_idx   <= s1_idx;
         s2_pitch_sum  <= {s1_pitch_voice[17], s1_pitch_voice}
                        + {s1_pitch_channel[17], s1_pitch_channel};
-        s2_cutoff_sum <= {s1_cutoff_voice[17], s1_cutoff_voice}
-                       + {s1_cutoff_channel[17], s1_cutoff_channel};
+        s2_cutoff     <= s1_cutoff;
         s2_gain_voice <= s1_gain_voice;
         s2_gain_left  <= s1_gain_left;
         s2_gain_right <= s1_gain_right;
@@ -521,7 +547,7 @@ module partial_pipeline #(
         pitch_octaves[18]            ? 14'd0    :
         (pitch_octaves > 19'sd16383) ? 14'h3FFF : pitch_octaves[13:0];
 
-    wire signed [18:0] cutoff_octaves = (s2_cutoff_sum >>> 4)
+    wire signed [18:0] cutoff_octaves = 19'(s2_cutoff >>> 4)
                                         + 19'($signed({5'b0, synth_pkg::PITCH_REFERENCE}));
     wire [13:0] eff_fc =
         cutoff_octaves[18] ? 14'd0 :
@@ -756,17 +782,23 @@ module partial_pipeline #(
     // It sits one stage after the waveform stage so that no cycle
     // chains the waveform mux into a DSP.
     //----------------------------------------------------------------
-    // A product of two Q4.14 gains is Q8.28; back to Q4.14, clamped.
-    function automatic logic signed [17:0] gain_of(input logic signed [35:0] product);
-        logic signed [21:0] scaled;
-        scaled = 22'(product >>> 14);
-        if (scaled > 22'sd131071) begin
-            gain_of = 18'sd131071;
-        end else if (scaled < -22'sd131072) begin
-            gain_of = -18'sd131072;
+    // A Q4.14 value with four more integer bits, back in Q4.14's 18 bits:
+    // clamped at ±8.0.
+    function automatic logic signed [17:0] saturated(input logic signed [21:0] value);
+        if (value > 22'sd131071) begin
+            saturated = 18'sd131071;
+        end else if (value < -22'sd131072) begin
+            saturated = -18'sd131072;
         end else begin
-            gain_of = scaled[17:0];
+            saturated = value[17:0];
         end
+    endfunction
+
+    // A product of two Q4.14 gains is Q8.28; back to Q4.14. The voice's
+    // gain is 1.0 at the most, so the product is never over the channel's
+    // word and fits where that word did.
+    function automatic logic signed [17:0] gain_of(input logic signed [35:0] product);
+        gain_of = 18'(product >>> 14);
     endfunction
 
     wire signed [35:0] osc_mul = s3c_osc * $signed({1'b0, s3c_limiter_gain[LIMITER_W-1 -: LIMITER_GAIN_W]});
@@ -775,7 +807,7 @@ module partial_pipeline #(
     logic [LIMITER_W-1:0] s3d_limiter_gain;   logic [LIMITER_CONTEXT_W-1:0] s3d_limiter_context;
     logic [15:0] s3d_fc_mantissa;  logic [3:0] s3d_fc_oct;  logic signed [17:0] s3d_q1;
     logic               s3d_cascade;  logic [1:0] s3d_filter_mode;
-    logic signed [17:0] s3d_gain_left, s3d_gain_right;   // Q4.14, clamped
+    logic signed [17:0] s3d_gain_left, s3d_gain_right;   // Q4.14
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) s3d_valid <= 1'b0;
         else        s3d_valid <= s3c_valid;
@@ -871,17 +903,28 @@ module partial_pipeline #(
     end
 
     //----------------------------------------------------------------
-    // S11 — mix accumulate
+    // The mix's sum, from S10's registers
     //
-    // Mixdown headroom: 256 partials × Q4.14 (±8.0) sums to ±2048 in a
-    // 26-bit Q4.14 accumulator (12 integer bits, ±2048) — marginal by
-    // design exactly as the Q2.16 era was (256 × ±2.0 vs ±512). The
-    // sum is published raw at the tick; the master limiter and the
-    // Q4.14 → Q0.24 clip are the next block (master_limiter.sv, #416).
-    // Overall loudness is set by the per-partial UQ4.4 gains: −2 bits
-    // of audio scale cancel the +2 bits of conversion shift there.
+    // Mixdown headroom: a term is at most ±64 and 256 of them ±16384,
+    // an eighth of what the Q18.14 sum holds (synth_pkg::SUM_W), so the
+    // sum cannot overflow. The master limiter takes 26 bits, Q12.14
+    // (master_limiter.sv, #416): the sum is published at the tick
+    // clamped to them, ±2048, which is 72 dB over the level at which the
+    // limiter's own clip to Q0.24 ends everything anyway.
     //----------------------------------------------------------------
-    logic signed [25:0] mix_acc_l, mix_acc_r;   // Q4.14 audio + 8 guard bits
+    localparam logic signed [25:0] LIMITER_INPUT_MAX = 26'sh1FFFFFF;
+    localparam logic signed [25:0] LIMITER_INPUT_MIN = 26'sh2000000;
+    function automatic logic signed [25:0] limiter_input(input logic signed [synth_pkg::SUM_W-1:0] sum);
+        if (sum > synth_pkg::SUM_W'(LIMITER_INPUT_MAX)) begin
+            limiter_input = LIMITER_INPUT_MAX;
+        end else if (sum < synth_pkg::SUM_W'(LIMITER_INPUT_MIN)) begin
+            limiter_input = LIMITER_INPUT_MIN;
+        end else begin
+            limiter_input = sum[25:0];
+        end
+    endfunction
+
+    logic signed [synth_pkg::SUM_W-1:0] mix_acc_l, mix_acc_r;
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -893,13 +936,13 @@ module partial_pipeline #(
             if (sample_tick) begin
                 // sample boundary: publish the finished sum, start
                 // accumulating the next sample
-                mix_left  <= mix_acc_l;
-                mix_right <= mix_acc_r;
+                mix_left  <= limiter_input(mix_acc_l);
+                mix_right <= limiter_input(mix_acc_r);
                 mix_acc_l <= '0;
                 mix_acc_r <= '0;
             end else if (s10_valid) begin
-                mix_acc_l <= mix_acc_l + {{4{s10_outl[21]}}, s10_outl};
-                mix_acc_r <= mix_acc_r + {{4{s10_outr[21]}}, s10_outr};
+                mix_acc_l <= mix_acc_l + synth_pkg::SUM_W'(s10_outl);
+                mix_acc_r <= mix_acc_r + synth_pkg::SUM_W'(s10_outr);
             end
         end
     end
@@ -919,6 +962,90 @@ module partial_pipeline #(
         if (s9_valid) begin
             ic1eq2_ram[s9_idx] <= s9_ic1eq2n;
             ic2eq2_ram[s9_idx] <= s9_ic2eq2n;
+        end
+    end
+
+    //----------------------------------------------------------------
+    // S11/S12 — the effects sends
+    //
+    // A send is the partial's left and right after its gains, times the
+    // channel's amount for that send, summed over the partials as the mix
+    // is, in the mix's format (synth_pkg::SUM_W), and published at the
+    // tick. The amount is the sink word as it stands: the firmware keeps
+    // it at 1.0 or under, and the term is then never over its operand.
+    //
+    // The one clamp on the way is the multiplier's: it takes 18 bits where
+    // S10's output has 22, so S11 takes that output as Q4.14, saturated
+    // at ±8.0. It bites only on a partial whose channel gain is over 1.0
+    // and whose filter rings over 1.0 at once; a gain format that ends at
+    // 1.0 would make it unnecessary.
+    //
+    // The amounts were read with the last sink words and wait in the
+    // shadow SRAM for the partial's output: from S1's registers to S11's
+    // is S2, S3, S3B, S3C and S3D, the filter, S10 and S11.
+    //----------------------------------------------------------------
+    localparam int SVF_LATENCY       = 17;
+    localparam int SEND_AMOUNT_DELAY = 5 + SVF_LATENCY + 2;
+    localparam int DELAY_LINE_MAX    = 16;      // delay_line's longest
+    if (SEND_AMOUNT_DELAY < DELAY_LINE_MAX + 2 || SEND_AMOUNT_DELAY > 2 * DELAY_LINE_MAX)
+        $error("partial_pipeline: the send amounts' wait must fit two delay lines");
+
+    logic [SEND_AMOUNTS_W-1:0] send_amounts_midway, s11_send_amounts;
+    delay_line #(.WIDTH (SEND_AMOUNTS_W), .DELAY (DELAY_LINE_MAX)) u_delay_send_amounts_first (
+        .clk (clk), .d (s1_send_amounts), .q (send_amounts_midway)
+    );
+    delay_line #(.WIDTH (SEND_AMOUNTS_W), .DELAY (SEND_AMOUNT_DELAY - DELAY_LINE_MAX)) u_delay_send_amounts_last (
+        .clk (clk), .d (send_amounts_midway), .q (s11_send_amounts)
+    );
+
+    logic               s11_valid, s12_valid;
+    logic signed [17:0] s11_out_l, s11_out_r;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            s11_valid <= 1'b0;
+            s12_valid <= 1'b0;
+        end else begin
+            s11_valid <= s10_valid;
+            s12_valid <= s11_valid;
+        end
+    end
+    always_ff @(posedge clk) begin
+        s11_out_l <= saturated(s10_outl);
+        s11_out_r <= saturated(s10_outr);
+    end
+
+    for (genvar send = 0; send < synth_pkg::SENDS; send++) begin : g_send
+        wire signed [17:0] s11_amount = s11_send_amounts[send * 18 +: 18];
+        logic signed [35:0] product_l, product_r;
+        always_comb begin
+            product_l = s11_out_l * s11_amount;
+            product_r = s11_out_r * s11_amount;
+        end
+
+        logic signed [21:0] s12_term_l, s12_term_r;   // Q8.14, as S10's output
+        always_ff @(posedge clk) begin
+            s12_term_l <= 22'(product_l >>> 14);
+            s12_term_r <= 22'(product_r >>> 14);
+        end
+
+        logic signed [synth_pkg::SUM_W-1:0] sum_l, sum_r;
+        always_ff @(posedge clk or negedge rst_n) begin
+            if (!rst_n) begin
+                sum_l            <= '0;
+                sum_r            <= '0;
+                send_left[send]  <= '0;
+                send_right[send] <= '0;
+            end else begin
+                if (sample_tick) begin
+                    send_left[send]  <= sum_l;
+                    send_right[send] <= sum_r;
+                    sum_l            <= '0;
+                    sum_r            <= '0;
+                end else if (s12_valid) begin
+                    sum_l <= sum_l + synth_pkg::SUM_W'(s12_term_l);
+                    sum_r <= sum_r + synth_pkg::SUM_W'(s12_term_r);
+                end
+            end
         end
     end
 

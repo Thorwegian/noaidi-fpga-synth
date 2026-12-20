@@ -379,8 +379,8 @@ has a sign.
   `delay` as the preset's does: the delay is the LFO's, and the wheel
   sets how deep the LFO is once it is in. With LFO 1 on `"pitch"` and
   no depth of its own, the wheel is a vibrato.
-- **Oscillator 2's pitch:** the filter follows it at `key_track`, as it
-  follows the oscillator's `tune`.
+- **Oscillator 2's pitch:** the filter stays where it is, as it does for
+  the oscillator's `tune`: a voice has one cutoff.
 - **Reading order:** the loader reads the LFOs' destinations and the
   wheel's `destination` before `amount`, whose range is theirs.
 
@@ -393,6 +393,8 @@ Preset-specific settings for the part that plays the preset.
 | `volume` | dB, 0 = unity; `-inf` = off | −77.5 … +18, or `-inf` |
 | `pan` | percent, −100 = left, +100 = right | −100 … +100 |
 | `bend_range` | semitones, whole | 0 … 48 |
+| `send_1` | the first effects send's level in dB under the part's own, after its volume and pan: 0 = all of it; `-inf` = off | −60.2 … 0, or `-inf` |
+| `send_2` | likewise, the second's | −60.2 … 0, or `-inf` |
 
 `pan` turns the far side down as `osc_mix` does an oscillator: by up to
 23.7 dB, and muted at −100 and +100.
@@ -463,6 +465,8 @@ amount = 0.5
 volume = 0
 pan = 0
 bend_range = 2
+send_1 = -inf
+send_2 = -inf
 ```
 
 ## `system.toml`

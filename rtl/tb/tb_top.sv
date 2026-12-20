@@ -40,8 +40,12 @@
 //      partial pointed at them over the bus, and the left channel sounds
 //      while the right, at the zero word, stays silent; the dead-core
 //      path (a52de6a, #351) end to end
+//  11. the effects sends: the partial's sends pointer at two amounts, the
+//      first send's sum the mix's and the second's half of it, their
+//      right sides silent; CTRL's monitor puts each on the outputs in the
+//      mix's place, round the limiter, and gives the mix back
 //
-// About 9 ms of chip time, a second and a half under Verilator.
+// About 13 ms of chip time, two seconds under Verilator.
 //------------------------------------------------------------------------
 `timescale 1ns / 1ps
 `default_nettype none
@@ -368,6 +372,8 @@ module tb_top;
     reg [35:0] value;
     logic [107:0] entry;
     integer j;
+    integer send_faults;
+    logic signed [SUM_W-1:0] send_whole, send_half;   // the mix's sum as a send's, and half of it
 
     initial begin
         #1 rst = 1;                         // the falling edge of rst_n the async resets need
@@ -528,10 +534,10 @@ module tb_top;
 
         $display("--- 10. a note: sink words through the door and the queue, a partial pointed at them, sound ---");
         // partial 0's pointers: pitch, cutoff, resonance, the voice gain and the left gain at
-        // sink words 0 .. 4; the right gain, duty and mode at the zero word, so the right side is silent
+        // sink words 0 .. 4; the right gain, duty, mode and the sends at the zero word, so the right side is silent
         entry = 108'({10{POINTER_ZERO}});
         entry[POINTER_PITCH_VOICE * 10 +: 10]  = 10'd0;
-        entry[POINTER_CUTOFF_VOICE * 10 +: 10] = 10'd1;
+        entry[POINTER_CUTOFF * 10 +: 10]       = 10'd1;
         entry[POINTER_RESONANCE * 10 +: 10]    = 10'd2;
         entry[POINTER_GAIN_VOICE * 10 +: 10]   = 10'd3;
         entry[POINTER_GAIN_LEFT * 10 +: 10]    = 10'd4;
@@ -577,6 +583,78 @@ module tb_top;
         #(40 * half);
         checkn("the probe's sink word, the voice gain", dut.probe_sink_word, 4096);
         checkn("no write took a read port a partial was using", dut.u_sink_area.read_taken_violations, 0);
+
+        $display("--- 11. the sends: the note whole on the first and half on the second, and each on the outputs in the mix's place ---");
+        // the partial's sends pointer at sink word 5: the first send's amount there, 1.0, and
+        // the second's in the word after it, 0.5. With one partial sounding, a send's sum is
+        // the mix's times its amount, in the mix's format, cut as the mix's term is
+        entry[POINTER_SENDS * 10 +: 10] = 10'd5;
+        write_dwords[0] = {6'd0, entry[29:0]};
+        write_dwords[1] = {6'd0, entry[59:30]};
+        write_dwords[2] = {6'd0, entry[89:60]};
+        write_dwords[3] = {26'd0, entry[99:90]};
+        write_burst(MAP_PARTIAL_BASE, 4, 1);
+        write_dwords[0] = door_dword(csp_pkg::SINK_BASE + 5, 16384);
+        write_dwords[1] = door_dword(csp_pkg::SINK_BASE + 6, 8192);
+        write_burst(MAP_FIFO_DOOR, 2, 0);
+        write_dwords[0] = 36'h0_0000_0001;                 // the swap
+        write_burst(MAP_CTRL, 1, 1);
+        repeat (3 * 3072) @(posedge sysclk);
+        j = 0;
+        send_faults = 0;
+        for (int k = 0; k < 64; k++) begin
+            do @(posedge sysclk); while (dut.slot != 10'd400);
+            if (dut.mix_left !== 26'sd0) j++;
+            send_whole = SUM_W'(dut.mix_left);
+            send_half  = send_whole >>> 1;
+            if (dut.send_left[0] !== send_whole || dut.send_left[1] !== send_half || dut.send_right !== '0) send_faults++;
+        end
+        checkn("the first send is the mix, the second half of it, and their right sides silent", send_faults, 0);
+        if (j < 60) begin
+            $display("FAIL: the note is not in the mix (%0d of 64 samples non-zero)", j);
+            errors = errors + 1;
+        end else $display("pass: over %0d sounding samples of 64", j);
+        // the second send on the outputs, round the limiter, on the left alone: the sum's
+        // 8.0 is the sample's full scale, six bits up
+        write_dwords[0] = 36'(MONITOR_SEND_1 + 1) << CTRL_MONITOR_LOW;
+        write_burst(MAP_CTRL, 1, 1);
+        repeat (2 * 768) @(posedge sysclk);
+        send_faults = 0;
+        for (int k = 0; k < 64; k++) begin
+            do @(posedge sysclk); while (dut.slot != 10'd400);
+            send_half = SUM_W'(dut.mix_left) >>> 1;
+            if (dut.sample_left !== 24'(send_half <<< 6) || dut.sample_right !== 24'sd0) send_faults++;
+        end
+        checkn("the second send on the outputs: half the mix at the monitor's scale, the right silent", send_faults, 0);
+        note_i2s = i2s_nl + 8;
+        wait (i2s_nl >= note_i2s + 64 && i2s_nr >= note_i2s + 65);
+        j = 0;
+        for (int k = 0; k < 64; k++) if (i2s_l[note_i2s + k] !== 24'sd0) j++;
+        if (j < 60) begin
+            $display("FAIL: the send is not on the left channel (%0d of 64 words non-zero)", j);
+            errors = errors + 1;
+        end else $display("pass: the send sounds on the left channel (%0d of 64 words non-zero)", j);
+        check_silence("I2S right with the send's note hard left", i2s_r, note_i2s + 1, 64);
+        // the first send, then the mix again: what the limiter makes of it
+        write_dwords[0] = 36'(MONITOR_SEND_1) << CTRL_MONITOR_LOW;
+        write_burst(MAP_CTRL, 1, 1);
+        repeat (2 * 768) @(posedge sysclk);
+        send_faults = 0;
+        for (int k = 0; k < 64; k++) begin
+            do @(posedge sysclk); while (dut.slot != 10'd400);
+            send_whole = SUM_W'(dut.mix_left);
+            if (dut.sample_left !== 24'(send_whole <<< 6)) send_faults++;
+        end
+        checkn("the first send on the outputs: the mix at the monitor's scale", send_faults, 0);
+        write_dwords[0] = 36'(MONITOR_MIX) << CTRL_MONITOR_LOW;
+        write_burst(MAP_CTRL, 1, 1);
+        repeat (2 * 768) @(posedge sysclk);
+        send_faults = 0;
+        for (int k = 0; k < 64; k++) begin
+            do @(posedge sysclk); while (dut.slot != 10'd400);
+            if (dut.sample_left !== dut.limited_left || dut.sample_right !== dut.limited_right) send_faults++;
+        end
+        checkn("the mix on the outputs again: the limiter's sample", send_faults, 0);
 
         $display("");
         $display("%0d I2S words, %0d S/PDIF 96 kHz frames, %0d S/PDIF 48 kHz frames decoded", i2s_nl, frames96, frames48);

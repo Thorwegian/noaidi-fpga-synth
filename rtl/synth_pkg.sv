@@ -48,13 +48,22 @@ package synth_pkg;
     parameter logic [SPI_ADDRESS_W-1:0] MAP_CTRL = 18'h00002;
     // CTRL's bits: [0] commit the write FIFO (an event), [1] hold the CSP,
     // [2] the test tone on the outputs, [3] the data stream on the 48 kHz
-    // S/PDIF output, [5:4] the stream's source.
+    // S/PDIF output, [6:4] the stream's source, [8:7] the sum the outputs
+    // carry.
     parameter int CTRL_SWAP        = 0;
     parameter int CTRL_HOLD        = 1;
     parameter int CTRL_TEST_TONE   = 2;
     parameter int CTRL_DATA_STREAM = 3;
     parameter int CTRL_SOURCE_LOW  = 4;
     parameter int CTRL_SOURCE_HIGH = 6;
+    parameter int CTRL_MONITOR_LOW  = 7;
+    parameter int CTRL_MONITOR_HIGH = 8;
+    // The sum the outputs carry, chosen by CTRL[8:7]: the mix, or one of
+    // the effects sends in its place, round the master limiter, which a
+    // send never meets.
+    parameter int MONITOR_W = CTRL_MONITOR_HIGH - CTRL_MONITOR_LOW + 1;
+    parameter logic [MONITOR_W-1:0] MONITOR_MIX    = 2'd0;
+    parameter logic [MONITOR_W-1:0] MONITOR_SEND_1 = 2'd1;   // send n is MONITOR_SEND_1 + n − 1
     // The note-on stroke: {toggle, voice}, which the firmware writes at a
     // note-on. The pipeline takes it as an event, a change against the
     // value it last consumed, so the toggle makes a second note-on on the
@@ -105,13 +114,16 @@ package synth_pkg;
     parameter logic [STREAM_SOURCE_W-1:0] STREAM_SOURCE_DUMP    = 3'd4;   // DMEM, one register a pass: its address and its word
 
     //--- Partial sinks (docs/csp2_architecture.md, the sink area) ------
-    // A partial reads ten sink words, named by ten pointers into the sink
-    // area, over two cycles. Words are Q4.14; pitch and cutoff are
-    // octaves from the reference below; the gains — the voice's and the
-    // channel's left and right — are all linear and multiply (#176): the
-    // voice's word is clamped at unity and silent at zero and below. A
-    // loudness law is the firmware's, computed once per note, not the
-    // pipeline's.
+    // A partial reads eleven sink words over two cycles, named by ten
+    // pointers into the sink area: nine name a word each, and the tenth
+    // names the first of the channel's send amounts, which lie side by
+    // side. Words are Q4.14; pitch and cutoff are octaves from the
+    // reference below; the gains — the voice's and the channel's left and
+    // right — are all linear and multiply (#176): the voice's word is
+    // clamped at unity and silent at zero and below. A send amount is
+    // linear too, the share of the partial's left and right that goes to
+    // that send, 1.0 at the most. A loudness law is the firmware's,
+    // computed once per note, not the pipeline's.
     parameter int POINTER_W            = 10;    // $clog2(sink words)
     parameter int POINTERS_PER_PARTIAL = 10;
     // The last word of the sink area, which nobody writes: always zero.
@@ -119,17 +131,25 @@ package synth_pkg;
     parameter int POINTER_ENTRY_W      = POINTER_W * POINTERS_PER_PARTIAL;
     parameter int CYCLES_PER_PARTIAL   = 2;
     parameter int SINK_READ_PORTS      = 6;     // a cycle's worth of the sink area
+    // The effects sends: each a stereo sum of its own beside the mix.
+    parameter int SENDS                = 2;
+    // The mix's sum and a send's, alike: Q18.14 in 32 bits. A partial's
+    // term is at most ±64 (a sample of ±8 by a gain of ±8), and 256 of
+    // them ±16384, an eighth of what the sum holds: it cannot overflow,
+    // so nothing on the way into it is clamped for its sake.
+    parameter int SUM_W                = 32;
     // The pointers of a partial, by position in its entry.
     parameter int POINTER_PITCH_VOICE   = 0;    // the voice's pitch
     parameter int POINTER_PITCH_CHANNEL = 1;    //   and the oscillator's detune
-    parameter int POINTER_CUTOFF_VOICE  = 2;
-    parameter int POINTER_CUTOFF_CHANNEL = 3;   // the tracking of tune and detune
-    parameter int POINTER_GAIN_VOICE    = 4;    // envelope × velocity
-    parameter int POINTER_GAIN_LEFT     = 5;    // the channel's side of it
-    parameter int POINTER_GAIN_RIGHT    = 6;
-    parameter int POINTER_DUTY          = 7;
-    parameter int POINTER_RESONANCE     = 8;
-    parameter int POINTER_MODE          = 9;    // waveform, cascade, filter type
+    parameter int POINTER_CUTOFF        = 2;    // the voice's
+    parameter int POINTER_GAIN_VOICE    = 3;    // envelope × velocity
+    parameter int POINTER_GAIN_LEFT     = 4;    // the channel's side of it
+    parameter int POINTER_GAIN_RIGHT    = 5;
+    parameter int POINTER_DUTY          = 6;
+    parameter int POINTER_RESONANCE     = 7;
+    parameter int POINTER_MODE          = 8;    // waveform, cascade, filter type
+    parameter int POINTER_SENDS         = 9;    // the first send's amount; the second's is the word after it
+    parameter int SINK_WORDS_PER_PARTIAL = POINTERS_PER_PARTIAL + SENDS - 1;
     // Octave zero of the pitch and cutoff sinks: middle C (MIDI note 60),
     // in the pipeline's UQ4.10 log2 pitch.
     parameter logic [13:0] PITCH_REFERENCE = 14'h1400;

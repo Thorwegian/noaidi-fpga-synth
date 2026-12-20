@@ -66,6 +66,8 @@ inline constexpr const char *lfo_destinations[] = {
         "pulse_width", "osc2_pitch", "pitch", "cutoff", "amplitude"};
 inline constexpr const char *wheel_destinations[] = {"lfo1_depth", "lfo2_depth",
                                                      "cutoff", "osc2_pitch"};
+// ── The keys of the part's effects sends, by send ───────────────────
+inline constexpr const char *send_keys[PRESET_NUM_SENDS] = {"send_1", "send_2"};
 
 // ── The ranges ──────────────────────────────────────────────────────
 // What the engine can practically do, not what a MIDI controller reaches.
@@ -92,6 +94,9 @@ inline constexpr Range lfo_rate{0.0029f, 187.0f};
 inline constexpr Range lfo_delay{0.0f, 10.0f};
 inline constexpr Range volume{-77.5f, 18.0f, 0.0f, -infinity};
 inline constexpr Range bend_range{0.0f, 48.0f, 1.0f};
+// An effects send takes the part's level at the most; the floor is ten
+// octaves of gain down, and under it the send is off.
+inline constexpr Range send{amp_sustain.low, 0.0f, 0.0f, -infinity};
 
 // An LFO's depth, in its destination's unit.
 constexpr Range lfo_depth(lfo_dest_t destination) {
@@ -191,6 +196,9 @@ void visit(Preset &preset, Visitor &&visitor) {
     visitor.number("volume", preset.part.volume, volume);
     visitor.number("pan", preset.part.pan, bipolar_percent);
     visitor.number("bend_range", preset.part.bend_range, bend_range);
+    for (int i = 0; i < PRESET_NUM_SENDS; ++i) {
+        visitor.number(send_keys[i], preset.part.send[i], send);
+    }
 }
 
 } // namespace preset_units

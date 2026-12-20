@@ -204,7 +204,7 @@ MIDI in ──► ESP32-S3 ──SPI master──► Tang Nano 20K (GW2AR-18C)
 | Pitch / cutoff | UQ4.10 log₂ | 4-bit octave + 10-bit fraction; linearized via BSRAM LUTs (24-bit phase-delta LUT, 16-bit compressed cutoff-coefficient LUT `svf_fc_lut`), recycled per octave via barrel shifts |
 | Resonance | UQ4.10 log₂ | octaves of Q above Butterworth ("break with convention"); q1 = √2·2⁻ʳ via 17-bit q1_lut + barrel shift; 0 = Butterworth, top of range = self-oscillation |
 | Phase accumulators | UQ0.24 | |
-| Gains | Q4.14 linear | a partial's gain on each side is its voice's word × its channel's, signed, clamped to ±8.0; the preset's volume, in dB, and what the voicing takes off it are turned into linear words in firmware (`sound_engine.cpp`) |
+| Gains | Q4.14 linear | a partial's gain on each side is its voice's word × its channel's, signed; the voice's word is 1.0 at the most, so the product stays in the channel's ±8.0; the preset's volume, in dB, and what the voicing takes off it are turned into linear words in firmware (`sound_engine.cpp`) |
 | Envelope rates | Q4.32 | the fraction of the distance left that a pass covers; the preset holds a segment's time in seconds, and `csp::envelope_rate` makes the program's dword rate of its time constant |
 
 ## The partial pipeline
@@ -248,8 +248,14 @@ the resonance limiter's gain →
 SVF 1 → SVF 2 (shared type/cutoff/resonance; 12 dB/oct single section or
 24 dB/oct cascade — a separate filter per partial costs nothing in cycles) →
 stereo log attenuation (independent L/R, the mono→stereo point) → mix
-accumulate (26-bit, 8 guard bits) + state write-back. The pipeline
-publishes the raw stereo sum at the sample tick. Noise is a waveform like
+accumulate (32-bit Q18.14, eight times what 256 partials at their largest
+can reach, so the sum cannot overflow) + state write-back. The pipeline
+publishes the stereo sum at the sample tick, clamped to the 26 bits the
+master limiter takes. Two stages on are the effects sends: the partial's
+left and right, after its gains, times its channel's two send amounts, each
+send a stereo sum of its own in the mix's format, published with it. A
+send has no effect behind it and no way out of the chip but in the mix's
+place, round the limiter (`CTRL[8:7]`, [memory_map.md](memory_map.md)). Noise is a waveform like
 the other four, with no stage or state of its own: one free-running
 generator (`rtl/dsp/noise_source.sv`, a 32-bit maximal LFSR stepped 16
 bits a clock) hands every slot a fresh word, and a noise partial plays it

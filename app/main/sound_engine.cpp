@@ -566,13 +566,13 @@ SoundEngine::Pointers pointers_of(const Wiring::Paths &paths, int voice,
                              : VoiceSink::pitch)),
             index(sinks + ChannelSink::detune + slot),
             index(voice_sinks + VoiceSink::cutoff),
-            index(sinks + ChannelSink::cutoff_offset + slot),
             index(voice_sinks + VoiceSink::gain),
             index(sinks + ChannelSink::gain_left + slot),
             index(sinks + ChannelSink::gain_right + slot),
             index(duty),
             index(sinks + ChannelSink::resonance),
             index(sinks + (second ? ChannelSink::mode_1 : ChannelSink::mode_0)),
+            index(sinks + ChannelSink::send),
     };
 }
 
@@ -826,9 +826,9 @@ void SoundEngine::commit_channel(int c, bool whole, Writes &writes) {
                                || now.filter.type != was.filter.type
                                || now.filter.slope != was.filter.slope
                                || now.filter.resonance != was.filter.resonance
-                               || now.filter.key_track != was.filter.key_track
                                || now.part.volume != was.part.volume
                                || now.part.pan != was.part.pan
+                               || !same(now.part.send, was.part.send)
                                || wheel_changes(WHEEL_DEST_PITCH_2);
 
     was = now;
@@ -999,10 +999,10 @@ void SoundEngine::lfo(int c, int which, Writes &writes) const {
 }
 
 // The preset's sound in the channel's sinks and registers: each partial's
-// detune, cutoff offset and gain on each side (the preset's volume is in
-// these), which depend on the voice structure, the oscillators' modes and
-// pulse widths, the resonance. What the wheel adds to oscillator 2's pitch
-// is in the detune of that oscillator's partials.
+// detune and gain on each side (the preset's volume is in these), which
+// depend on the voice structure, the oscillators' modes and pulse widths,
+// the resonance, the effects sends' amounts. What the wheel adds to
+// oscillator 2's pitch is in the detune of that oscillator's partials.
 void SoundEngine::sound(int c, Writes &writes) const {
     using ChannelSink            = Wiring::ChannelSink;
     const Channel &preset        = committed_[static_cast<size_t>(c)];
@@ -1020,14 +1020,16 @@ void SoundEngine::sound(int c, Writes &writes) const {
                                                      + wheel + partial.detune
                                            : 0.0f;
         put(writes, sinks + ChannelSink::detune + slot, octaves(pitch));
-        // the cutoff follows the partial's own tune and spread at the
-        // tracking's ratio; the note and the bend follow it in the voices
-        put(writes, sinks + ChannelSink::cutoff_offset + slot,
-            octaves(pitch * preset.filter.key_track / 100.0f));
         const Gains gain = partial.active ? gains(preset, partial, sounding)
                                           : Gains{0.0f, 0.0f};
         put(writes, sinks + ChannelSink::gain_left + slot, word(gain.left));
         put(writes, sinks + ChannelSink::gain_right + slot, word(gain.right));
+    }
+    // the effects sends: the pipeline multiplies by the word as it stands,
+    // so it is kept here at 1.0 or under
+    for (int send = 0; send < PRESET_NUM_SENDS; ++send) {
+        put(writes, sinks + ChannelSink::send + send,
+            word(amplitude(std::min(preset.part.send[send], 0.0f))));
     }
     // the oscillators: the mode word (waveform [2:0], cascade [3], filter
     // type [5:4]) and the pulse width from the square, 1.0 being the rail.

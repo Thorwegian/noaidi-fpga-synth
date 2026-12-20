@@ -17,8 +17,9 @@
 extern "C" {
 #endif
 
-#define PRESET_NUM_OSC 2
-#define PRESET_NUM_LFO 2
+#define PRESET_NUM_OSC   2
+#define PRESET_NUM_LFO   2
+#define PRESET_NUM_SENDS 2
 
 // ── [voice] ─────────────────────────────────────────────────────────
 // How the two oscillators sit on a voice's eight partials (control_map.md
@@ -65,7 +66,7 @@ typedef struct {
     float slope;     // dB/octave: 12 or 24
     float cutoff;    // Hz, for MIDI note 60 with no tune and no modulation
     float resonance; // Q; +infinity self-oscillates
-    float key_track; // percent: how far the cutoff follows the pitch
+    float key_track; // percent: how far the cutoff follows the note and bend
 } filter_t;
 
 // ── [amp_env] and [mod_env] ─────────────────────────────────────────
@@ -130,6 +131,9 @@ typedef struct {
     float volume;     // dB, 0 is unity; −infinity is off
     float pan;        // percent: −100 is left, +100 right
     float bend_range; // semitones the pitch wheel reaches, whole
+    // each effects send's level in dB under the part's own, after its volume
+    // and pan: 0 is all of it; −infinity is off
+    float send[PRESET_NUM_SENDS];
 } preset_part_t;
 
 // ── The preset ──────────────────────────────────────────────────────

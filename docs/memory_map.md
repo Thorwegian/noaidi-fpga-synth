@@ -33,7 +33,8 @@ a MIDI-to-CV converter). Consequences:
 - A partial is **pointers only**: ten pointers into the **sink area**, which
   the CSP publishes. A voice's partials point at the voice's sinks (pitch,
   oscillator 2's pitch, cutoff, gain, each oscillator's pulse width) and at
-  their channel's (detune, offset, the gain on each side, resonance, mode).
+  their channel's (detune, the gain on each side, resonance, mode, the
+  effects sends' amounts).
   Which sink a partial reads is wiring, set when the voice layout changes.
 - Note-on/off is a handful of writes to a voice's registers (its note, the
   amounts its velocity sets, its envelopes' stages: attack at note-on,
@@ -121,7 +122,7 @@ widened; the map's rule stands — firm, and landscaped where the chip asks.
 |---|---|---|
 | `0x000` | `ID` | reserved (the ID byte rides MISO byte 0 of every frame) |
 | `0x001` | `STROKE` | written: `{toggle, voice[4:0]}`, the note-on stroke. A change of the word is one note-on to the partial pipeline and a repeated value is nothing; the toggle alternates with every note-on, so a second note on the same voice is a new word. Reads back what was last written |
-| `0x002` | `CTRL` | `[0]` commit the write queue (an event: write 1 to commit), `[1]` hold the CSP in reset, `[2]` replace the output with the test tone, `[3]` the data stream on the 48 kHz output, `[6:4]` its source |
+| `0x002` | `CTRL` | `[0]` commit the write queue (an event: write 1 to commit), `[1]` hold the CSP in reset, `[2]` replace the output with the test tone, `[3]` the data stream on the 48 kHz output, `[6:4]` its source, `[8:7]` the sum the outputs carry (0 the mix, 1 and 2 the effects sends) |
 | `0x003–0x006` | scratch | read back what was written |
 | `0x007` | `TRAP` | written: `[10:0]` the CSP register, or with `[11]` set the sink word by index, that the write trap watches (0: none); read: what it caught — `[35:30]` the hits (mod 64), `[29]` the last was the pass's (the window's or the sink area's), `[28:18]` its cycle in the pass, `[17:0]` its word. The lab's instrument for a write nobody asked for (#238) |
 | `0x008` | `DIAG_PASS` | read-only. `[17:0]` passes the CSP has run since reset (two reads a few ms apart must differ, or the CSP has stopped) |
@@ -158,8 +159,14 @@ event.
 `CTRL[1]` is 1 at power-up: the CSP runs no program until the firmware has
 loaded one and written `CTRL = 0`. A held CSP applies every committed write in
 the pass it is committed in. `CTRL` reads back its last value without the
-commit bit. Every `CTRL` write sets all three bits: pass the hold and the test
-tone along with a swap.
+commit bit. Every `CTRL` write sets every level: pass the hold, the test
+tone, the stream and the monitor along with a swap.
+
+`CTRL[8:7]` puts an effects send on the outputs in place of the mix, for the
+lab: a send has no other way out of the chip. It goes round the master
+limiter, which a send never meets: the sample's full scale is the sum's
+8.0, clipped there, then through the same low-pass, DAC and S/PDIF. The
+mix's full scale is 0.5, so a send is heard 24 dB under its part in the mix.
 
 ## Program — IMEM `0x08000–0x087FF`, the decode ROM `0x09000–0x090FF`
 
@@ -251,27 +258,29 @@ the pointers, ten in all, become the partial's together.
 | Dword | Bits `[9:0]` | `[19:10]` | `[29:20]` |
 |---|---|---|---|
 | `+0` | pitch (voice) | pitch (channel: detune) | cutoff (voice) |
-| `+1` | cutoff (channel: offset) | gain (voice) | gain left (channel) |
-| `+2` | gain right (channel) | duty | resonance |
-| `+3` | mode | — | — |
+| `+1` | gain (voice) | gain left (channel) | gain right (channel) |
+| `+2` | duty | resonance | mode |
+| `+3` | sends (channel: the first send's amount) | — | — |
 
 A pointer is an index into the sink area (0–1023, the address minus
 `0x800`). Every pointer is at the sink area's last word (`0xBFF`, which nobody
 writes: zero) at power-up, so a partial nobody has pointed is silent.
 
-The ten words, as the partial pipeline reads them (all Q4.14):
+The sends' pointer names two words: the first send's amount and, in the word
+after it, the second's. So a partial reads eleven words (all Q4.14):
 
 | Sink | Word | Effective value |
 |---|---|---|
 | pitch | voice + channel | octaves from middle C, plus the pipeline's reference (`0x1400`, UQ4.10): note, bend and pitch LFOs, tune and unison detune. Oscillator 2's partials read a voice word of their own, which an LFO onto that oscillator's pitch moves alone |
-| cutoff | voice + channel | likewise, clamped to the flat `FC_MAX` |
+| cutoff | voice | octaves from middle C, plus the same reference, clamped to the flat `FC_MAX`: one cutoff a voice, whatever its oscillators' tune and unison detune |
 | resonance | one | octaves of Q above Butterworth, never below zero |
 | duty | one, the voice's for the partial's oscillator | pulse width, 1.0 being the rail (`2^23`) |
-| gain | voice × (left, right) | all linear (#176): the voice's word is the gain itself (the envelope's level × the velocity's amount, less an amplitude LFO's dip), clamped at unity, silent at zero and below; the channel's left and right are linear; the product signed, clamped to ±8.0. Loudness laws (velocity, sustain) are the firmware's, computed once |
+| gain | voice × (left, right) | all linear (#176): the voice's word is the gain itself (the envelope's level × the velocity's amount, less an amplitude LFO's dip), clamped at unity, silent at zero and below; the channel's left and right are linear; the product signed, and within the channel's word. Loudness laws (velocity, sustain) are the firmware's, computed once |
 | mode | one | `[2:0]` waveform (0 saw, 1 pulse, 2 triangle, 3 sine, 4 noise; 5 to 7 unassigned, read as the sine), `[3]` cascade (24 dB/oct), `[5:4]` filter type (0 LP, 1 BP, 2 HP) |
+| sends | two, side by side | each the share of the partial's left and right, after its gains, that goes to that effects send: linear, 1.0 at the most, which the firmware keeps (the pipeline multiplies by the word as it stands). The partial's output is clamped to ±8.0 on the way into the send's multiplier, the one clamp between a partial and a sum; a send's sum is a stereo pair in the mix's format, 32-bit Q18.14, which 256 partials cannot overflow |
 
 The partial pipeline takes two cycles a partial (512 of the sample's 768
-cycles) because it reads all ten words through the sink area's six read
+cycles) because it reads all eleven words through the sink area's six read
 ports.
 
 ## Firmware conventions

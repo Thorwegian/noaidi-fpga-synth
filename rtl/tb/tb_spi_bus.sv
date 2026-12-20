@@ -28,7 +28,8 @@ module tb_spi_bus;
     wire  miso;
 
     wire        swap, csp_held, test_tone_enable, data_stream_enable;
-    wire [1:0]  stream_source;
+    wire [STREAM_SOURCE_W-1:0] stream_source;
+    wire [MONITOR_W-1:0]       monitor;
     wire [csp_pkg::ADDRESS_W-1:0] probe_address;
     wire [csp_pkg::ADDRESS_W-1:0]  trap_address;                        // the trap's register, as written to dword 0x7
     wire [STROKE_W-1:0]            note_stroke;                         // the note-on stroke, as written to dword 0x1
@@ -53,7 +54,8 @@ module tb_spi_bus;
     spi_bus #(.ID_NONET(ID)) dut (
         .sclk(sclk), .cs(cs), .mosi(mosi), .miso(miso),
         .swap(swap), .csp_held(csp_held), .test_tone_enable(test_tone_enable),
-        .data_stream_enable(data_stream_enable), .stream_source(stream_source), .probe_address(probe_address),
+        .data_stream_enable(data_stream_enable), .stream_source(stream_source), .monitor(monitor),
+        .probe_address(probe_address),
         .trap_address(trap_address), .trap_capture(trap_capture),
         .note_stroke(note_stroke),
         .status(status),
@@ -274,6 +276,11 @@ module tb_spi_bus;
         checkn("CTRL=0x18: stream on", data_stream_enable, 1);
         checkn("CTRL=0x18: source 1", stream_source, 1);
         checkn("CTRL=0x18: no swap", swaps, 1);
+        checkn("the mix on the outputs since power-up", monitor, MONITOR_MIX);
+        write_dwords[0] = 36'h0_0000_0100;        // the second send on the outputs
+        write_burst(MAP_CTRL, 1, 1);
+        checkn("CTRL=0x100: the second send", monitor, MONITOR_SEND_1 + 1);
+        checkn("CTRL=0x100: the stream off", data_stream_enable, 0);
 
         $display("--- 8. the door: a batch of dwords, without auto-increment, each a strobe ---");
         write_dwords[0] = 36'h1_2300_4000; write_dwords[1] = 36'h4_5600_8000; write_dwords[2] = 36'h7_8900_C000;

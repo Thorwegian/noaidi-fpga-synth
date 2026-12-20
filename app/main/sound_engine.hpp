@@ -108,9 +108,10 @@ public:
         bool force = false;
     };
 
-    // A partial's sink pointers: the indices into the sink area of its ten
-    // words, in the order of synth_pkg.sv (pitch, its detune, cutoff, its
-    // offset, gain, left, right, duty, resonance, mode).
+    // A partial's sink pointers: indices into the sink area, in the order of
+    // synth_pkg.sv (pitch, its detune, cutoff, gain, left, right, duty,
+    // resonance, mode, and the first of the send amounts, which lie side by
+    // side).
     using Pointers = std::array<int, pointer_count>;
 
     // Where the engine's words go.
@@ -253,8 +254,8 @@ public:
         // A channel's block, the engine's: what only a parameter moves. The
         // pulse widths, which a partial reads here where no LFO moves them;
         // the resonance; a word for each of the eight oscillator and unison
-        // positions for the detune, the cutoff's offset and the gain on each
-        // side; and one for each oscillator's mode.
+        // positions for the detune and the gain on each side; one for each
+        // oscillator's mode; and one for each effects send's amount.
         struct ChannelSink {
             static constexpr int base =
                     VoiceSink::base + voice_count * VoiceSink::block;
@@ -265,8 +266,9 @@ public:
             static constexpr int resonance = 2;
             // the tune and the unison spread, in octaves
             static constexpr int detune = 4;
-            // the tracking of tune and spread
-            static constexpr int cutoff_offset = 12;
+            // each effects send's share of the channel's partials, linear:
+            // a word a send, side by side
+            static constexpr int send = 12;
             // the pan, the spread and the mix, linear
             static constexpr int gain_left = 20, gain_right = 28;
             // waveform [2:0], cascade [3], filter type [5:4]

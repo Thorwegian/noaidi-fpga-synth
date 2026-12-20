@@ -765,8 +765,7 @@ void test_wheel() {
                cutoff_at_rest - 1.0),
           "an amount below zero closes the filter");
 
-    // oscillator 2's pitch: its partials' detune, and their cutoff's
-    // tracking of it; oscillator 1's stay
+    // oscillator 2's pitch: its partials' detune; oscillator 1's stay
     channel.voice.structure     = VOICE_4_PLUS_4;
     channel.voice.unison_detune = 0.0f;
     channel.filter.key_track    = 100.0f;
@@ -781,16 +780,14 @@ void test_wheel() {
     };
     bool first_stays = true, second_moves = true;
     for (int slot = 0; slot < 4; ++slot) {
-        first_stays = first_stays && near(sink(ChannelSink::detune + slot), 0.0)
-                      && near(sink(ChannelSink::cutoff_offset + slot), 0.0);
-        second_moves =
-                second_moves && near(sink(ChannelSink::detune + 4 + slot), -0.5)
-                && near(sink(ChannelSink::cutoff_offset + 4 + slot), -0.5);
+        first_stays =
+                first_stays && near(sink(ChannelSink::detune + slot), 0.0);
+        second_moves = second_moves
+                       && near(sink(ChannelSink::detune + 4 + slot), -0.5);
     }
     check(second_moves,
           "on oscillator 2's pitch, half the wheel of 12 semitones lifts its "
-          "partials half an octave from their tune, and their cutoff with "
-          "them at the tracking's ratio");
+          "partials half an octave from their tune");
     check(first_stays, "and oscillator 1's partials stay");
     check(near(played.octaves(played.wires().cutoff_base), cutoff_at_rest),
           "the cutoff the wheel has left is the preset's again");
@@ -996,7 +993,6 @@ void test_sound() {
     preset.voice.unison_detune          = 0.06f;
     preset.voice.unison_stereo          = 100.0f;
     preset.osc[1].tune                  = 6.0f;
-    preset.filter.key_track             = 200.0f;
     preset.part.pan                     = 0.0f;
     engine.commit();
     const int sinks = ChannelSink::base;
@@ -1011,8 +1007,6 @@ void test_sound() {
           "the middle one is in tune");
     check(state.at(sinks + ChannelSink::detune + 7) == 8192,
           "the second oscillator is tuned: six semitones are half an octave");
-    check(state.at(sinks + ChannelSink::cutoff_offset + 7) == 16384,
-          "and its cutoff follows twice as far");
     // a stereo spread of 100 % mutes the far side of a leaning partial
     check(state.at(sinks + ChannelSink::gain_left + 0) > 0
                   && state.at(sinks + ChannelSink::gain_right + 0) == 0,
@@ -1093,6 +1087,22 @@ void test_sound() {
                   && state.at(sinks + ChannelSink::gain_left + 1) == plain_one,
           "the balance at +100 % is osc 2 alone, at its own level");
 
+    // the effects sends: off until asked for, then the level as a linear
+    // word beside the other's, and never over the whole
+    check(state.at(sinks + ChannelSink::send) == 0
+                  && state.at(sinks + ChannelSink::send + 1) == 0,
+          "a preset sends nothing until it is told to");
+    preset.part.send[0] = -6.0205999f;
+    preset.part.send[1] = 0.0f;
+    engine.commit();
+    check(state.at(sinks + ChannelSink::send) == 8192
+                  && state.at(sinks + ChannelSink::send + 1) == 16384,
+          "an octave of gain down to the first send and all to the second");
+    preset.part.send[0] = 12.0f;
+    engine.commit();
+    check(state.at(sinks + ChannelSink::send) == 16384,
+          "a send takes the whole at the most");
+
     // another channel's sound is in its own block
     engine.channel[3].osc[0].tune = 12.0f;
     engine.commit();
@@ -1122,11 +1132,17 @@ void test_pointers() {
     check(second[0] == voice_sinks + VoiceSink::pitch_2,
           "the second oscillator's own pitch, which an LFO moves alone");
     check(first[1] == channel_sinks + ChannelSink::detune + 2, "its detune");
-    check(first[7] == voice_sinks + VoiceSink::duty_0,
+    check(first[2] == voice_sinks + VoiceSink::cutoff
+                  && first[3] == voice_sinks + VoiceSink::gain,
+          "the voice's cutoff and gain");
+    check(first[6] == voice_sinks + VoiceSink::duty_0,
           "the first oscillator's duty, the voice's");
-    check(second[7] == voice_sinks + VoiceSink::duty_1, "the second's");
-    check(second[9] == channel_sinks + ChannelSink::mode_1, "and its mode");
-    check(first[8] == second[8], "the resonance is the channel's");
+    check(second[6] == voice_sinks + VoiceSink::duty_1, "the second's");
+    check(second[8] == channel_sinks + ChannelSink::mode_1, "and its mode");
+    check(first[7] == second[7], "the resonance is the channel's");
+    check(first[9] == channel_sinks + ChannelSink::send
+                  && second[9] == first[9],
+          "and the first of its send amounts");
 
     // the voice structure moves the slots between the oscillators
     int pointings                     = link.pointings;
@@ -1135,7 +1151,7 @@ void test_pointers() {
     check(link.pointings - pointings
                   == SoundEngine::voice_count * SoundEngine::partials_per_voice,
           "a new voice structure points every partial of the channel's voices");
-    check(link.pointers.at(3 * 8 + 6)[7] == voice_sinks + VoiceSink::duty_1,
+    check(link.pointers.at(3 * 8 + 6)[6] == voice_sinks + VoiceSink::duty_1,
           "four and four: the upper slots are the second oscillator's");
     pointings                             = link.pointings;
     engine.channel[0].voice.unison_detune = 0.1f;
@@ -1152,6 +1168,9 @@ void test_pointers() {
                   == channel_sinks + 5 * ChannelSink::block
                              + ChannelSink::detune,
           "its partials read the channel's block");
+    check(link.pointers.at(voice * 8)[9]
+                  == channel_sinks + 5 * ChannelSink::block + ChannelSink::send,
+          "and that channel's send amounts");
     check(link.pointers.at(voice * 8 + 1)[0]
                   == VoiceSink::base - csp::sink_base + voice * VoiceSink::block
                              + VoiceSink::pitch_2,

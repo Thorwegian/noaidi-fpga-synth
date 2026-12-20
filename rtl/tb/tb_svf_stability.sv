@@ -78,7 +78,8 @@ module tb_svf_stability;
         .sink_read_address(sink_read_address),
         .sink_read_data(sink_read_data),
         .probe_address(synth_pkg::POINTER_ZERO), .probe_word(),    // the data stream's view: not this bench's
-        .mix_left(ml), .mix_right(mr)
+        .mix_left(ml), .mix_right(mr),
+        .send_left(), .send_right()
     );
 
     task automatic write_word(input integer address, input integer value);
@@ -112,7 +113,7 @@ module tb_svf_stability;
             entry[k * synth_pkg::POINTER_W +: synth_pkg::POINTER_W] = synth_pkg::POINTER_ZERO;
         end
         entry[synth_pkg::POINTER_PITCH_VOICE * 10 +: 10]  = WORD_PITCH;
-        entry[synth_pkg::POINTER_CUTOFF_VOICE * 10 +: 10] = WORD_CUTOFF;
+        entry[synth_pkg::POINTER_CUTOFF * 10 +: 10]       = WORD_CUTOFF;
         entry[synth_pkg::POINTER_RESONANCE * 10 +: 10]    = WORD_RESONANCE;
         entry[synth_pkg::POINTER_GAIN_VOICE * 10 +: 10]   = WORD_VOICE_GAIN;
         entry[synth_pkg::POINTER_GAIN_LEFT * 10 +: 10]    = WORD_LEFT_GAIN;

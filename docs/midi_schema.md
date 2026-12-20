@@ -52,6 +52,8 @@ units are [storage_format.md](storage_format.md)'s).
 |---|---|---|
 | 7 | part volume | standard Channel Volume → the part's `volume`: 0.75 dB a step, unity (0 dB) at 103.5, +17.7 dB at 127; 0 is off |
 | 10 | pan | per-side log-gain attenuation baked into the partial L/R GAIN words; full deflection mutes the far side |
+| 91 | effects send 1 | standard "Effects 1 Depth", by default the reverb send level (MMA RP-023) → the part's `send_1`, in dB under the part's level after its volume and pan: 0 dB (all of it) at 127, 0.48 dB a step down to −60.2 dB at 1, and 0 is off (`send_of`) |
+| 93 | effects send 2 | standard "Effects 3 Depth", by default the chorus send level (MMA RP-023) → the part's `send_2`, the same law |
 | 0 / 32 | Bank Select MSB / LSB | sets the channel's bank, MSB × 128 + LSB, for its next Program Change; no sound changes until then ([storage_format.md](storage_format.md) "Banks") |
 | Program Change | load a program | loads the channel's current bank's program from `banks.toml`; sounding notes switch at once. A missing bank, program or file is logged and changes nothing |
 | 64 | sustain (damper) pedal | ≥64 = down. A note-off while the pedal is down keeps the voice sounding (no release); pedal up releases every voice the pedal was holding. A key struck again while sustained gets a new voice. Omni for now |
@@ -88,7 +90,7 @@ units are [storage_format.md](storage_format.md)'s).
 | 71 | resonance | Q = 2^(5.5 × `val/127`) / √2: 0 = Butterworth, 127 = 5.5 octaves of Q above it (Q 32, sharp but stable), equal Q ratio per step; drives the channel's resonance register |
 | 29 | filter type | discrete: 3 types only — LP/BP/HP (RTL S6/S9 case; any 4th code falls into the LP default). CC maps `(val*3)>>7` → 0..2 |
 | 30 | filter 12/24 dB | discrete: single section (12 dB/oct) / cascade (two 2-pole sections, 24 dB/oct) |
-| 31 | key tracking amount | 0..200% with CENTER 64 = 100% (the default); 0 = cutoff fixed at the C4 reference; above center overtracks (convention). Tracks the FINAL pitch: note, oscillator tune, unison detune, pitch bend and pitch LFOs, so at 100 % an octave of pitch is an octave of cutoff |
+| 31 | key tracking amount | 0..200% with CENTER 64 = 100% (the default); 0 = cutoff fixed at the C4 reference; above center overtracks (convention). Tracks the note and the pitch bend, so at 100 % an octave of either is an octave of cutoff. A voice has one cutoff: the oscillators' tune and the unison detune do not move it |
 
 **Envelopes** — the amp envelope (standard sound-controller CCs) and
 the MOD envelope (undefined block; standard CCs only ever covered one envelope).

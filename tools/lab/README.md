@@ -236,6 +236,7 @@ failure when nothing was analysed.
 | `baselines.py` | the lab's baselines: each one's program in the Tests bank, its preset file, its transposition and its benchmark |
 | `baseline_recording.py` | the fixed scales-and-triad MIDI sequence on a chosen preset, at a chosen transposition, recorded over S/PDIF |
 | `parts_take.py` | a melody whose notes jump MIDI channels, each channel on its own part's preset, recorded over S/PDIF; the per-note levels and the shapes they fall on say whether the routing holds |
+| `sends_take.py` | the effects sends' take: two parts panned apart, each on a send of its own, and the console's `csp monitor` putting the mix and each send on the outputs in turn, recorded over S/PDIF; a level a side says whether a send carries its own part and no other, follows CC 91's law and is silent when off, and whether the mix stays as it was |
 | `parts_stack_take.py` | the parts in octaves: one note on each channel, an octave apart and on very different presets, alone in turn and then all together, recorded over S/PDIF |
 | `baseline_check.py` | that recording against what it should hold, with Essentia |
 | `benchmark_compare.py` | a baseline recording against its baseline's benchmark take |

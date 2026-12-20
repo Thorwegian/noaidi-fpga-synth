@@ -57,6 +57,7 @@ module spi_bus #(
     output logic        test_tone_enable,     // CTRL[2]
     output logic        data_stream_enable,   // CTRL[3]: the 48 kHz S/PDIF carries the data stream
     output logic [synth_pkg::STREAM_SOURCE_W-1:0] stream_source,   // CTRL[6:4]
+    output logic [synth_pkg::MONITOR_W-1:0] monitor,               // CTRL[8:7]: the sum the outputs carry
     output logic [csp_pkg::ADDRESS_W-1:0] probe_address,    // system dword 0xC
     output logic [csp_pkg::ADDRESS_W-1:0]  trap_address,    // system dword 0x7: the register a write trap watches (#238)
     input  wire  [synth_pkg::SPI_DWORD_W-1:0] trap_capture,  //   and what it caught, read back at the same dword (the system clock's: read twice)
@@ -276,6 +277,7 @@ module spi_bus #(
         test_tone_enable   = 1'b0;
         data_stream_enable = 1'b0;
         stream_source      = '0;
+        monitor            = synth_pkg::MONITOR_MIX;
     end
     always_ff @(posedge sclk) begin
         if (to_ctrl) begin
@@ -283,6 +285,7 @@ module spi_bus #(
             test_tone_enable   <= dword_data[synth_pkg::CTRL_TEST_TONE];
             data_stream_enable <= dword_data[synth_pkg::CTRL_DATA_STREAM];
             stream_source      <= dword_data[synth_pkg::CTRL_SOURCE_HIGH:synth_pkg::CTRL_SOURCE_LOW];
+            monitor            <= dword_data[synth_pkg::CTRL_MONITOR_HIGH:synth_pkg::CTRL_MONITOR_LOW];
         end
     end
 

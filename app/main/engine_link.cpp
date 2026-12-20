@@ -93,6 +93,7 @@ TaskHandle_t task      = nullptr;
 bool test_tone         = false;
 bool data_stream       = false;
 int stream_source      = 0;
+int monitor            = static_cast<int>(fpga_map::monitor_mix);
 bool running           = false;
 bool paused = false; // the tick sends nothing (the self-test has the chip)
 // The CSP is held, from the link's start until a program is in and whenever
@@ -107,7 +108,9 @@ fpga_map::dword_t ctrl_word(fpga_map::dword_t bits) {
            | (data_stream ? fpga_map::ctrl_data_stream : 0)
            | (static_cast<fpga_map::dword_t>(stream_source
                                              & fpga_map::stream_source_mask)
-              << fpga_map::ctrl_source_shift);
+              << fpga_map::ctrl_source_shift)
+           | (static_cast<fpga_map::dword_t>(monitor & fpga_map::monitor_mask)
+              << fpga_map::ctrl_monitor_shift);
 }
 
 // Send what is pending, at most `limit` words, and commit it with a swap.
@@ -762,6 +765,16 @@ void engine_link_data_stream(bool on, int source) {
     xSemaphoreTake(lock, portMAX_DELAY);
     data_stream   = on;
     stream_source = source;
+    spi_link::write_one(fpga_map::ctrl, ctrl_word(0));
+    xSemaphoreGive(lock);
+}
+
+void engine_link_monitor(int sum) {
+    if (!running) {
+        return;
+    }
+    xSemaphoreTake(lock, portMAX_DELAY);
+    monitor = sum;
     spi_link::write_one(fpga_map::ctrl, ctrl_word(0));
     xSemaphoreGive(lock);
 }

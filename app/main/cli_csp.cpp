@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 #include "console.h"
 #include "freertos/FreeRTOS.h"
@@ -337,6 +338,21 @@ int op_stream(int argc, char **argv) {
     return 0;
 }
 
+// csp monitor mix | send1 | send2: the sum the outputs carry, the mix or an
+// effects send in its place.
+int op_monitor(int argc, char **argv) {
+    static constexpr const char *sums[] = {"mix", "send1", "send2"};
+    for (size_t sum = 0; argc == 2 && sum < std::size(sums); ++sum) {
+        if (std::strcmp(argv[1], sums[sum]) == 0) {
+            engine_link_monitor(static_cast<int>(fpga_map::monitor_mix + sum));
+            std::printf("  monitor %s\n", sums[sum]);
+            return 0;
+        }
+    }
+    std::printf("usage: csp monitor mix|send1|send2\n");
+    return 1;
+}
+
 // csp freeze stops the tick and holds the CSP with its program in place, so
 // that the chip check reads a register file nothing is writing; csp go
 // releases it again.
@@ -390,6 +406,7 @@ const Op ops[] = {
          "read CSP registers (even-aligned pairs)", op_peek},
         {"stream", "off|lfsr|counter|probe|engine|dump",
          "the data stream on the 48 kHz S/PDIF output", op_stream},
+        {"monitor", "mix|send1|send2", "the sum the outputs carry", op_monitor},
         {"freeze", "", "hold the CSP (its program stays) and pause the tick",
          op_freeze},
         {"hold", "", "pause the tick, hold the CSP, clear its program",

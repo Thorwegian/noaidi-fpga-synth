@@ -70,6 +70,7 @@ module top (
     //----------------------------------------------------------------
     logic       csp_held_sclk, test_tone_sclk, data_stream_sclk;
     logic [synth_pkg::STREAM_SOURCE_W-1:0] stream_source_sclk;
+    logic [synth_pkg::MONITOR_W-1:0]       monitor_sclk;
     logic [csp_pkg::ADDRESS_W-1:0]  probe_address_sclk;
     logic [csp_pkg::ADDRESS_W-1:0]  trap_address_sclk, trap_address_meta, trap_address_sync;   // the write trap (#238)
     logic [synth_pkg::SPI_DWORD_W-1:0] trap_capture;
@@ -77,6 +78,7 @@ module top (
     logic       test_tone_meta, test_tone_sync;
     logic       data_stream_meta, data_stream_sync;
     logic [synth_pkg::STREAM_SOURCE_W-1:0] stream_source_meta, stream_source_sync;
+    logic [synth_pkg::MONITOR_W-1:0]       monitor_meta, monitor_sync;
     logic [csp_pkg::ADDRESS_W-1:0]  probe_address_meta, probe_address_sync;
     always_ff @(posedge sysclk or negedge rst_n)
         if (!rst_n) begin
@@ -84,6 +86,7 @@ module top (
             {test_tone_meta, test_tone_sync}         <= 2'b00;
             {data_stream_meta, data_stream_sync}     <= 2'b00;
             {stream_source_meta, stream_source_sync} <= '0;
+            {monitor_meta, monitor_sync}             <= {2{synth_pkg::MONITOR_MIX}};
             {probe_address_meta, probe_address_sync} <= '0;
             {trap_address_meta, trap_address_sync}   <= '0;
         end else begin
@@ -91,6 +94,7 @@ module top (
             {test_tone_meta, test_tone_sync}         <= {test_tone_sclk, test_tone_meta};
             {data_stream_meta, data_stream_sync}     <= {data_stream_sclk, data_stream_meta};
             {stream_source_meta, stream_source_sync} <= {stream_source_sclk, stream_source_meta};
+            {monitor_meta, monitor_sync}             <= {monitor_sclk, monitor_meta};
             {probe_address_meta, probe_address_sync} <= {probe_address_sclk, probe_address_meta};
             {trap_address_meta, trap_address_sync}   <= {trap_address_sclk, trap_address_meta};
         end
@@ -221,7 +225,8 @@ module top (
     logic [synth_pkg::POINTER_ENTRY_W-1:0] pointer_write_data;
     logic [synth_pkg::STROKE_W-1:0]        note_stroke_sclk;
     logic signed [25:0] mix_left, mix_right;         // Q4.14 + guard: the raw sum
-    logic signed [23:0] sample_left, sample_right;   // Q0.24, limited and clipped
+    logic signed [synth_pkg::SENDS-1:0][synth_pkg::SUM_W-1:0] send_left, send_right;   // the effects sends' sums, Q18.14
+    logic signed [23:0] sample_left, sample_right;   // Q0.24: the limited mix, or the send the monitor names
     logic [18:0] master_gain;                        // the master limiter's applied gain, UQ0.18
 
     csp_sink_area u_sink_area (
@@ -256,7 +261,9 @@ module top (
         .probe_address        (probe_address_sync[csp_pkg::SINK_WORD_W-1:0]),
         .probe_word           (probe_sink_word),
         .mix_left             (mix_left),
-        .mix_right            (mix_right)
+        .mix_right            (mix_right),
+        .send_left            (send_left),
+        .send_right           (send_right)
     );
 
     //----------------------------------------------------------------
@@ -264,16 +271,53 @@ module top (
     // clip first (master_limiter.sv), the output low-pass after it,
     // each taking and publishing a stereo sample at the tick
     //----------------------------------------------------------------
+    logic signed [23:0] limited_left, limited_right;
     master_limiter u_master_limiter (
         .clk         (sysclk),
         .rst_n       (rst_n),
         .sample_tick (sample_tick),
         .in_left     (mix_left),
         .in_right    (mix_right),
-        .out_left    (sample_left),
-        .out_right   (sample_right),
+        .out_left    (limited_left),
+        .out_right   (limited_right),
         .gain_out    (master_gain)
     );
+
+    //----------------------------------------------------------------
+    // The sum the outputs carry: the limited mix, or the effects send
+    // CTRL names in its place, for the lab: a send has no other way out
+    // of the chip. A send never meets the master limiter, so it goes
+    // round it: the sample's full scale is the sum's 8.0, a partial's own
+    // rail, with every bit of the sum's fraction, and it is clipped
+    // there. That is sixteen times the mix's full scale, so a send is
+    // heard 24 dB under its part in the mix.
+    //----------------------------------------------------------------
+    localparam int SEND_OUTPUT_SHIFT = 6;       // Q18.14's 8.0 to Q0.24's 1.0
+    localparam int SEND_OUTPUT_W     = synth_pkg::SUM_W + SEND_OUTPUT_SHIFT;
+    localparam logic signed [23:0] SAMPLE_MAX = 24'sh7FFFFF;
+    localparam logic signed [23:0] SAMPLE_MIN = 24'sh800000;
+    function automatic logic signed [23:0] send_sample(input logic signed [synth_pkg::SUM_W-1:0] sum);
+        logic signed [SEND_OUTPUT_W-1:0] scaled;
+        scaled = SEND_OUTPUT_W'(sum) <<< SEND_OUTPUT_SHIFT;
+        if (scaled > SEND_OUTPUT_W'(SAMPLE_MAX)) begin
+            send_sample = SAMPLE_MAX;
+        end else if (scaled < SEND_OUTPUT_W'(SAMPLE_MIN)) begin
+            send_sample = SAMPLE_MIN;
+        end else begin
+            send_sample = scaled[23:0];
+        end
+    endfunction
+
+    always_comb begin
+        sample_left  = limited_left;
+        sample_right = limited_right;
+        for (int send = 0; send < synth_pkg::SENDS; send++) begin
+            if (monitor_sync == synth_pkg::MONITOR_SEND_1 + synth_pkg::MONITOR_W'(send)) begin
+                sample_left  = send_sample(send_left[send]);
+                sample_right = send_sample(send_right[send]);
+            end
+        end
+    end
 
     //----------------------------------------------------------------
     // Test tone (audio-chain purity check): 1500 Hz sine,
@@ -450,6 +494,7 @@ module top (
         .test_tone_enable   (test_tone_sclk),
         .data_stream_enable (data_stream_sclk),
         .stream_source      (stream_source_sclk),
+        .monitor            (monitor_sclk),
         .probe_address      (probe_address_sclk),
         .trap_address       (trap_address_sclk),
         .trap_capture       (trap_capture),

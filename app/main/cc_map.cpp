@@ -91,6 +91,15 @@ float volume_of(int value) {
     return (static_cast<float>(value) - 103.5f) * (decibels_an_octave / 8.0f);
 }
 
+// An effects send: the part's whole level at the top, ten octaves of gain
+// under it at 1, in equal steps of dB, and off at the bottom.
+float send_of(int value) {
+    if (value == 0) {
+        return -preset_units::infinity;
+    }
+    return preset_units::send.low * static_cast<float>(127 - value) / 126.0f;
+}
+
 // Coarse tune: ±12 semitones in whole steps, centre 64, about five knob
 // steps a semitone. Fine: the rest of the one offset, −0.5 semitone up to
 // just short of +0.5.
@@ -383,6 +392,12 @@ bool apply(preset_t &preset, Knobs &knobs, uint8_t cc, uint8_t value) {
     case 10:
         preset.part.pan = balance_of(value);
         return true;
+    case 91:
+        preset.part.send[0] = send_of(value);
+        return true;
+    case 93:
+        preset.part.send[1] = send_of(value);
+        return true;
     case 31:
         preset.filter.key_track = key_track_of(value);
         return true;
@@ -558,6 +573,8 @@ void dump(const preset_t &preset, const Knobs &knobs, Emit emit, void *user) {
     // global
     emit(7, nearest(volume_of, preset.part.volume), user);
     emit(10, nearest(balance_of, preset.part.pan), user);
+    emit(91, nearest(send_of, preset.part.send[0]), user);
+    emit(93, nearest(send_of, preset.part.send[1]), user);
     emit(101, 0, user);
     emit(100, 0, user);
     emit(6,

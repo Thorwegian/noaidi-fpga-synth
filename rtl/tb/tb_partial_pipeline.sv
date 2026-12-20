@@ -10,21 +10,25 @@
 //
 // Checks:
 //   1. timebase cadence: sample_tick every 768 cycles, high 1 cycle
-//   2. the front end: for every partial, the ten sink words its pointers
-//      name arrive in the S1 registers (the pointer RAM, the sink area's
-//      six ports over two cycles)
+//   2. the front end: for every partial, the eleven sink words its
+//      pointers name arrive in the S1 registers (the pointer RAM, the
+//      sink area's six ports over two cycles), the second send amount
+//      from the word after the first's
 //   3. paging: a word the CSP writes to the shadow page is seen from the
 //      first partial after the flip, and not before
 //   4. effective parameters: pitch, cutoff, resonance and duty from the
 //      sink words, biased and clamped (the extremes included)
-//   5. gains: the voice word's exponential × channel word, clamped
+//   5. gains: the voice's word × the channel's, which stays in the word
+//      (the model clamps where the pipeline does not: a product over the
+//      word would show)
 //   6. oscillator: per-partial phase advance == LUT delta each period
 //   7. SVF dynamics: both filter state pairs leave zero
 //   8. gain multiply: s10_out == (s9_sample * gain) >>> 14, exact
 //   9. mixer: mix_left/right == the sum of the s10 outputs exactly,
 //      over a full sample period, L and R independently, every period
-//      (the raw Q4.14 sum: the master limiter and the clip are the next
-//      block, master_limiter.sv, with their own bench)
+//      (the Q18.14 sum, clamped to the master limiter's 26 bits; the
+//      limiter and the clip are the next block, master_limiter.sv, with
+//      their own bench)
 //  10. signal energy: the mix is not silent
 //  11. the probe: the data stream's sink word, read in the last port's
 //      idle clocks between the partials, follows the probe's address and
@@ -34,6 +38,10 @@
 //      its limiter is at unity, and no other voice's are touched; a
 //      repeated value does nothing; the toggle makes a re-strike of the
 //      same voice a new event
+//  13. the send multiply: a send's term == (the partial's output, clamped
+//      to Q4.14, * its own channel's amount) >>> 14, exact, left and right
+//  14. the sends: send_left/right == the sum of that send's terms exactly,
+//      every period, and not silent
 //
 // Run from rtl/ via `make sim-partial` ($readmemh paths are relative to rtl/).
 //--------------------------------------------------------------------
@@ -56,6 +64,7 @@ module tb_partial_pipeline;
     logic        sample_tick, slot_issue;
     logic [9:0]  slot;
     logic signed [25:0] mix_left, mix_right;
+    logic signed [synth_pkg::SENDS-1:0][synth_pkg::SUM_W-1:0] send_left, send_right;
 
     timebase #(.CYCLES(768), .NUM_ISSUE_SLOTS(2 * PARTIALS)) u_timebase (
         .clk(clk), .rst_n(rst_n),
@@ -74,7 +83,7 @@ module tb_partial_pipeline;
     logic [5:0][9:0]               sink_read_address;
     logic [5:0][17:0]              sink_read_data;
     // paging: the word the CSP changes in the shadow page (a gain-left word), which the probe watches
-    localparam int CHANGED_WORD = 5 * 16 + 4;
+    localparam int CHANGED_WORD = synth_pkg::POINTER_GAIN_LEFT * 16 + 4;
     localparam int CHANGED_VALUE = 20'sh1000;
     logic [9:0]                    probe_address = CHANGED_WORD[9:0];   // the probe watches that word
     logic [17:0]                   probe_word;
@@ -103,19 +112,32 @@ module tb_partial_pipeline;
         .sink_read_address(sink_read_address),
         .sink_read_data(sink_read_data),
         .probe_address(probe_address), .probe_word(probe_word),
-        .mix_left(mix_left), .mix_right(mix_right)
+        .mix_left(mix_left), .mix_right(mix_right),
+        .send_left(send_left), .send_right(send_right)
     );
+
+    // the sends' terms, out of their generate blocks
+    localparam int SEND_TERM_W = 22;   // Q8.14, as S10's output
+    logic signed [synth_pkg::SENDS-1:0][SEND_TERM_W-1:0] s12_term_l, s12_term_r;
+    for (genvar send = 0; send < synth_pkg::SENDS; send++) begin : g_term
+        assign s12_term_l[send] = u_pipe.g_send[send].s12_term_l;
+        assign s12_term_r[send] = u_pipe.g_send[send].s12_term_r;
+    end
 
     //----------------------------------------------------------------
     // The stimulus: the sink area's words, by kind
     //
     // Sink word k·16 + j is the j-th word of kind k (pointer position k).
-    // Kinds 0 and 2 (the voices' pitch and cutoff) hold octaves around
-    // zero; the channel words (1, 3) small offsets; the gains small
-    // linear factors, so that the mix stays under the limiter's
-    // threshold; resonance, duty and mode what their names say. A few
-    // words of each are extreme, to reach the clamps.
+    // The voices' pitch and cutoff hold octaves around zero; the detune
+    // a small offset; the gains small linear factors, so that the mix
+    // stays under the limiter's threshold; resonance, duty and mode what
+    // their names say. A few words of each are extreme, to reach the
+    // clamps. The last kind is the send amounts: a partial's first is the
+    // word its pointer names and its second the word after it, so the
+    // kind has one word more than sixteen; most are 0 … 1.0, and two are
+    // the rails, which the pipeline multiplies by as it does any other.
     //----------------------------------------------------------------
+    localparam int SINK_WORDS = synth_pkg::POINTERS_PER_PARTIAL * 16 + synth_pkg::SENDS - 1;
     integer sink_model [0:1023];          // what the sink area holds (the active page)
 
     function automatic integer lcg(input integer seed);
@@ -134,10 +156,8 @@ module tb_partial_pipeline;
                 word_of_kind = (j == 14) ? 18'sh1FFFF : (j == 15) ? -131072 : (r % 32769) - 16384;
             synth_pkg::POINTER_PITCH_CHANNEL:  // detune: ±0.05 octave
                 word_of_kind = (r % 1639) - 819;
-            synth_pkg::POINTER_CUTOFF_VOICE:   // ±2 octaves; the extremes
+            synth_pkg::POINTER_CUTOFF:         // ±2 octaves; the extremes
                 word_of_kind = (j == 14) ? 18'sh1FFFF : (j == 15) ? -131072 : (r % 65537) - 32768;
-            synth_pkg::POINTER_CUTOFF_CHANNEL:
-                word_of_kind = (r % 4097) - 2048;
             synth_pkg::POINTER_GAIN_VOICE:     // the linear gain: 0 … 0.6, the silence's edge
                                                // (0, −1, 1), unity, the rails (clamped, silent)
                 word_of_kind = (j == 0) ? 0 : (j == 1) ? -1 : (j == 2) ? 1 : (j == 13) ? 16384
@@ -150,8 +170,11 @@ module tb_partial_pipeline;
                 word_of_kind = (j == 14) ? 18'sh1FFFF : (j == 15) ? -131072 : (r % 32769) - 16384;
             synth_pkg::POINTER_RESONANCE:      // 0 … 4 octaves of Q; below zero; the top
                 word_of_kind = (j == 15) ? -3000 : (j == 14) ? 18'sh1FFFF : r % 65537;
-            default:                            // mode: waveform [2:0], cascade [3], filter type [5:4]
+            synth_pkg::POINTER_MODE:           // waveform [2:0], cascade [3], filter type [5:4]
                 word_of_kind = r % 64;
+            default:                            // a send amount: nothing, all of it, the rails, 0 … 1.0
+                word_of_kind = (j == 0) ? 0 : (j == 1) ? 16384 : (j == 8) ? 18'sh1FFFF
+                             : (j == 9) ? -131072 : r % 16385;
         endcase
     endfunction
 
@@ -217,26 +240,35 @@ module tb_partial_pipeline;
     endfunction
 
     function automatic integer exp_pitch(input integer p);
-        exp_pitch = clamp(((sink_word(p, 0) + sink_word(p, 1)) >>> 4) + PITCH_REFERENCE, 0, 16383);
+        exp_pitch = clamp(((sink_word(p, synth_pkg::POINTER_PITCH_VOICE)
+                            + sink_word(p, synth_pkg::POINTER_PITCH_CHANNEL)) >>> 4) + PITCH_REFERENCE, 0, 16383);
     endfunction
     function automatic integer exp_fc(input integer p);
-        exp_fc = clamp(((sink_word(p, 2) + sink_word(p, 3)) >>> 4) + PITCH_REFERENCE, 0, FC_MAX);
+        exp_fc = clamp((sink_word(p, synth_pkg::POINTER_CUTOFF) >>> 4) + PITCH_REFERENCE, 0, FC_MAX);
     endfunction
     function automatic integer exp_reso(input integer p);
-        exp_reso = clamp(sink_word(p, 8) >>> 4, 0, 16383);
+        exp_reso = clamp(sink_word(p, synth_pkg::POINTER_RESONANCE) >>> 4, 0, 16383);
     endfunction
     function automatic integer exp_duty(input integer p);
-        exp_duty = clamp(sink_word(p, 7) <<< 9, -8388608, 8388607);
+        exp_duty = clamp(sink_word(p, synth_pkg::POINTER_DUTY) <<< 9, -8388608, 8388607);
+    endfunction
+    // the channel's amount for a send: the words from the sends' pointer on
+    function automatic integer send_amount(input integer p, input integer send);
+        send_amount = sign_extend18(sink_model[pointer_of_partial(p, synth_pkg::POINTER_SENDS) + send]);
     endfunction
     // the voice's gain word as the pipeline takes it (#176): the linear gain
     // itself, silent at zero and below, clamped at unity
     function automatic integer exp_voice_gain(input integer p);
         integer w;
-        w = sink_word(p, 4);
+        w = sink_word(p, synth_pkg::POINTER_GAIN_VOICE);
         exp_voice_gain = (w <= 0) ? 0 : (w >= 16384) ? 16384 : w;
     endfunction
     function automatic integer exp_gain(input integer p, input integer k);
         exp_gain = clamp((exp_voice_gain(p) * sink_word(p, k)) >>> 14, -131072, 131071);
+    endfunction
+    // the mix's sum as the master limiter takes it: clamped to 26 bits
+    function automatic logic signed [25:0] limiter_input(input longint sum);
+        limiter_input = (sum > 33554431) ? 26'sh1FFFFFF : (sum < -33554432) ? 26'sh2000000 : sum[25:0];
     endfunction
     function automatic integer exp_delta(input integer p);
         integer pitch;
@@ -249,6 +281,7 @@ module tb_partial_pipeline;
     //----------------------------------------------------------------
     integer errors = 0;
     integer n_front = 0, n_param = 0, n_gain = 0, n_mix = 0, n_phase = 0, n_paged = 0, n_probe = 0;
+    integer n_term = 0, n_term_clamped = 0, n_send = 0, n_send_sounding = 0;
     integer period = 0;                // running count of sample periods
     integer adds_this_period = 0;      // partials entering the mix
 
@@ -262,6 +295,16 @@ module tb_partial_pipeline;
 
     // the gain multiply's operands, one register back
     integer prev_s9_sample = 0, prev_s9_gain_l = 0, prev_s9_gain_r = 0;
+
+    // the send multiply's partial and its output, one and two registers back
+    integer s10_idx_back [2], s10_outl_back [2], s10_outr_back [2];
+    longint exp_send_acc_l [synth_pkg::SENDS], exp_send_acc_r [synth_pkg::SENDS];
+    longint exp_send_lat_l [synth_pkg::SENDS], exp_send_lat_r [synth_pkg::SENDS];
+    initial begin
+        for (int back = 0; back < 2; back++) begin
+            s10_idx_back[back] = 0;  s10_outl_back[back] = 0;  s10_outr_back[back] = 0;
+        end
+    end
 
     //----------------------------------------------------------------
     // 12. The note-on stroke's state: the voice it strikes, the reference
@@ -357,19 +400,25 @@ module tb_partial_pipeline;
             integer p;
             p = u_pipe.s1_idx;
             n_front = n_front + 1;
-            if (pointer_of_partial(p, 5) == CHANGED_WORD && period >= 5) n_paged = n_paged + 1;
-            if ($signed(u_pipe.s1_pitch_voice)    !== sink_word(p, 0) ||
-                $signed(u_pipe.s1_pitch_channel)  !== sink_word(p, 1) ||
-                $signed(u_pipe.s1_cutoff_voice)   !== sink_word(p, 2) ||
-                $signed(u_pipe.s1_cutoff_channel) !== sink_word(p, 3) ||
-                $signed(u_pipe.s1_gain_voice)     !== sink_word(p, 4) ||
-                $signed(u_pipe.s1_gain_left)      !== sink_word(p, 5) ||
-                $signed(u_pipe.s1_gain_right)     !== sink_word(p, 6) ||
-                $signed(u_pipe.s1_duty)           !== sink_word(p, 7) ||
-                $signed(u_pipe.s1_resonance)      !== sink_word(p, 8) ||
-                $signed(u_pipe.s1_mode)           !== sink_word(p, 9)) begin
+            if (pointer_of_partial(p, synth_pkg::POINTER_GAIN_LEFT) == CHANGED_WORD && period >= 5) n_paged = n_paged + 1;
+            if ($signed(u_pipe.s1_pitch_voice)    !== sink_word(p, synth_pkg::POINTER_PITCH_VOICE) ||
+                $signed(u_pipe.s1_pitch_channel)  !== sink_word(p, synth_pkg::POINTER_PITCH_CHANNEL) ||
+                $signed(u_pipe.s1_cutoff)         !== sink_word(p, synth_pkg::POINTER_CUTOFF) ||
+                $signed(u_pipe.s1_gain_voice)     !== sink_word(p, synth_pkg::POINTER_GAIN_VOICE) ||
+                $signed(u_pipe.s1_gain_left)      !== sink_word(p, synth_pkg::POINTER_GAIN_LEFT) ||
+                $signed(u_pipe.s1_gain_right)     !== sink_word(p, synth_pkg::POINTER_GAIN_RIGHT) ||
+                $signed(u_pipe.s1_duty)           !== sink_word(p, synth_pkg::POINTER_DUTY) ||
+                $signed(u_pipe.s1_resonance)      !== sink_word(p, synth_pkg::POINTER_RESONANCE) ||
+                $signed(u_pipe.s1_mode)           !== sink_word(p, synth_pkg::POINTER_MODE)) begin
                 $display("FAIL front end: partial %0d period %0d", p, period);
                 errors = errors + 1;
+            end
+            for (int send = 0; send < synth_pkg::SENDS; send++) begin
+                if ($signed(u_pipe.s1_send_amounts[send * 18 +: 18]) !== send_amount(p, send)) begin
+                    $display("FAIL front end: partial %0d period %0d send %0d amount %0d expect %0d", p, period,
+                             send + 1, $signed(u_pipe.s1_send_amounts[send * 18 +: 18]), send_amount(p, send));
+                    errors = errors + 1;
+                end
             end
         end
 
@@ -411,9 +460,9 @@ module tb_partial_pipeline;
                          $signed(u_pipe.s3_duty), exp_duty(p));
                 errors = errors + 1;
             end
-            if (u_pipe.s3_wave !== sink_word(p, 9)[2:0] ||
-                u_pipe.s3_cascade !== sink_word(p, 9)[3] ||
-                u_pipe.s3_filter_mode !== sink_word(p, 9)[5:4]) begin
+            if (u_pipe.s3_wave !== sink_word(p, synth_pkg::POINTER_MODE)[2:0] ||
+                u_pipe.s3_cascade !== sink_word(p, synth_pkg::POINTER_MODE)[3] ||
+                u_pipe.s3_filter_mode !== sink_word(p, synth_pkg::POINTER_MODE)[5:4]) begin
                 $display("FAIL mode: partial %0d", p);
                 errors = errors + 1;
             end
@@ -424,11 +473,11 @@ module tb_partial_pipeline;
             integer p;
             p = u_pipe.s3d_idx;
             n_gain = n_gain + 1;
-            if ($signed(u_pipe.s3d_gain_left)  !== exp_gain(p, 5) ||
-                $signed(u_pipe.s3d_gain_right) !== exp_gain(p, 6)) begin
+            if ($signed(u_pipe.s3d_gain_left)  !== exp_gain(p, synth_pkg::POINTER_GAIN_LEFT) ||
+                $signed(u_pipe.s3d_gain_right) !== exp_gain(p, synth_pkg::POINTER_GAIN_RIGHT)) begin
                 $display("FAIL gain: partial %0d L %0d expect %0d, R %0d expect %0d", p,
-                         $signed(u_pipe.s3d_gain_left), exp_gain(p, 5),
-                         $signed(u_pipe.s3d_gain_right), exp_gain(p, 6));
+                         $signed(u_pipe.s3d_gain_left), exp_gain(p, synth_pkg::POINTER_GAIN_LEFT),
+                         $signed(u_pipe.s3d_gain_right), exp_gain(p, synth_pkg::POINTER_GAIN_RIGHT));
                 errors = errors + 1;
             end
         end
@@ -448,6 +497,31 @@ module tb_partial_pipeline;
         prev_s9_gain_l = $signed(u_pipe.s9_gain_l);
         prev_s9_gain_r = $signed(u_pipe.s9_gain_r);
 
+        // 13. the send multiply: s12's terms are driven by s10 two cycles
+        // back, clamped on the way, and by the amounts of that partial
+        if (u_pipe.s12_valid) begin
+            integer p, operand_l, operand_r;
+            longint expect_l, expect_r;
+            p         = s10_idx_back[1];
+            operand_l = clamp(s10_outl_back[1], -131072, 131071);
+            operand_r = clamp(s10_outr_back[1], -131072, 131071);
+            if (operand_l != s10_outl_back[1] || operand_r != s10_outr_back[1]) n_term_clamped = n_term_clamped + 1;
+            for (int send = 0; send < synth_pkg::SENDS; send++) begin
+                n_term = n_term + 1;
+                expect_l = (longint'(operand_l) * send_amount(p, send)) >>> 14;
+                expect_r = (longint'(operand_r) * send_amount(p, send)) >>> 14;
+                if (s12_term_l[send] !== expect_l[SEND_TERM_W-1:0] ||
+                    s12_term_r[send] !== expect_r[SEND_TERM_W-1:0]) begin
+                    $display("FAIL send multiply: partial %0d send %0d L %0d expect %0d, R %0d expect %0d", p, send + 1,
+                             $signed(s12_term_l[send]), expect_l, $signed(s12_term_r[send]), expect_r);
+                    errors = errors + 1;
+                end
+            end
+        end
+        s10_idx_back[1]  = s10_idx_back[0];   s10_idx_back[0]  = u_pipe.s10_idx;
+        s10_outl_back[1] = s10_outl_back[0];  s10_outl_back[0] = $signed(u_pipe.s10_outl);
+        s10_outr_back[1] = s10_outr_back[0];  s10_outr_back[0] = $signed(u_pipe.s10_outr);
+
         // timebase cadence + span accounting at the sample boundary
         // (guard with rst_n: the timebase sits at slot 0 while held in reset)
         if (sample_tick && rst_n) begin
@@ -462,11 +536,41 @@ module tb_partial_pipeline;
             if (period >= 1) begin
                 exp_lat_l = exp_acc_l;
                 exp_lat_r = exp_acc_r;
+                exp_send_lat_l = exp_send_acc_l;
+                exp_send_lat_r = exp_send_acc_r;
             end
             period = period + 1;
             adds_this_period = 0;
             exp_acc_l = 0;
             exp_acc_r = 0;
+            for (int send = 0; send < synth_pkg::SENDS; send++) begin
+                exp_send_acc_l[send] = 0;
+                exp_send_acc_r[send] = 0;
+            end
+        end
+
+        // the sends' sums (same cycle as RTL)
+        if (u_pipe.s12_valid) begin
+            for (int send = 0; send < synth_pkg::SENDS; send++) begin
+                exp_send_acc_l[send] = exp_send_acc_l[send] + $signed(s12_term_l[send]);
+                exp_send_acc_r[send] = exp_send_acc_r[send] + $signed(s12_term_r[send]);
+            end
+        end
+
+        // 14. the sends, as the mix below: at slot 16 the registers hold
+        // the sums the tick published
+        if (slot == 16 && period >= 2) begin
+            for (int send = 0; send < synth_pkg::SENDS; send++) begin
+                n_send = n_send + 1;
+                if (send_left[send] != '0 && send_right[send] != '0) n_send_sounding = n_send_sounding + 1;
+                if (send_left[send]  !== exp_send_lat_l[send][synth_pkg::SUM_W-1:0] ||
+                    send_right[send] !== exp_send_lat_r[send][synth_pkg::SUM_W-1:0]) begin
+                    $display("FAIL send %0d: period %0d L=%h expect=%h, R=%h expect=%h", send + 1, period - 1,
+                             send_left[send], exp_send_lat_l[send][synth_pkg::SUM_W-1:0],
+                             send_right[send], exp_send_lat_r[send][synth_pkg::SUM_W-1:0]);
+                    errors = errors + 1;
+                end
+            end
         end
 
         // mixer accumulate (same cycle as RTL)
@@ -477,17 +581,17 @@ module tb_partial_pipeline;
         end
 
         // 9. latch check: at slot 16, mix regs hold the sums the tick
-        // published, the raw Q4.14 accumulators, exact every period
+        // published, clamped to the limiter's 26 bits, exact every period
         if (slot == 16 && period >= 2) begin
             n_mix = n_mix + 1;
-            if (mix_left !== exp_lat_l[25:0]) begin
+            if (mix_left !== limiter_input(exp_lat_l)) begin
                 $display("FAIL mix L: period %0d mix=%h expect=%h",
-                         period - 1, mix_left, exp_lat_l[25:0]);
+                         period - 1, mix_left, limiter_input(exp_lat_l));
                 errors = errors + 1;
             end
-            if (mix_right !== exp_lat_r[25:0]) begin
+            if (mix_right !== limiter_input(exp_lat_r)) begin
                 $display("FAIL mix R: period %0d mix=%h expect=%h",
-                         period - 1, mix_right, exp_lat_r[25:0]);
+                         period - 1, mix_right, limiter_input(exp_lat_r));
                 errors = errors + 1;
             end
         end
@@ -602,8 +706,10 @@ module tb_partial_pipeline;
             $display("checked: %0d front end, %0d parameters, %0d gains, %0d mix periods, %0d phases, %0d after the flip, %0d probe reads",
                      n_front, n_param, n_gain, n_mix, n_phase, n_paged, n_probe);
             $display("checked: %0d struck slots cleared, %0d slots kept their state", n_cleared, n_kept);
-            if (errors == 0 && (n_paged == 0 || n_probe == 0 || n_cleared == 0 || n_kept == 0))
-                $display("FAIL: the paging case, the probe or the stroke cases never ran");
+            $display("checked: %0d send terms (%0d with a clamped operand), %0d send sums, %0d of them sounding",
+                     n_term, n_term_clamped, n_send, n_send_sounding);
+            if (errors == 0 && (n_paged == 0 || n_probe == 0 || n_cleared == 0 || n_kept == 0 || n_send_sounding == 0))
+                $display("FAIL: the paging case, the probe, the stroke cases or the sends never ran");
             else if (errors == 0)
                 $display("PASS: all partial pipeline checks passed");
             else
@@ -615,10 +721,12 @@ module tb_partial_pipeline;
     initial begin
         // the sink area, then the pointers, while the pipeline is in reset
         for (int w = 0; w < 1024; w++) begin
-            sink_model[w] = (w / 16 < synth_pkg::POINTERS_PER_PARTIAL) ? word_of_kind(w / 16, w % 16) : 0;
+            sink_model[w] = (w >= SINK_WORDS) ? 0
+                          : (w / 16 < synth_pkg::POINTERS_PER_PARTIAL) ? word_of_kind(w / 16, w % 16)
+                          : word_of_kind(synth_pkg::POINTER_SENDS, w - synth_pkg::POINTER_SENDS * 16);
         end
         @(posedge clk);
-        for (int w = 0; w < 160; w++) begin
+        for (int w = 0; w < SINK_WORDS; w++) begin
             write_sink(w, sink_model[w], 1'b1);
         end
         for (int p = 0; p < PARTIALS; p++) begin

@@ -127,6 +127,10 @@ std::string differences(const preset_t &a, const preset_t &b) {
     field("part.volume", a.part.volume, b.part.volume);
     field("part.pan", a.part.pan, b.part.pan);
     field("part.bend_range", a.part.bend_range, b.part.bend_range);
+    for (int i = 0; i < PRESET_NUM_SENDS; ++i) {
+        field("part.send" + std::to_string(i + 1), a.part.send[i],
+              b.part.send[i]);
+    }
     return out;
 }
 

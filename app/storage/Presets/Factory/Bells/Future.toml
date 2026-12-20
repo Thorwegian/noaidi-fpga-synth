@@ -63,4 +63,6 @@ amount = 0.5
 volume = 17.686
 pan = 0
 bend_range = 2
+send_1 = -inf
+send_2 = -inf
 # end

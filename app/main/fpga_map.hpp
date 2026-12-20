@@ -18,8 +18,8 @@ using dword_t = uint64_t;
 
 // CTRL: [0] commits the queued register writes, [1] holds the CSP in reset
 // (the program loads while it is held), [2] replaces the output with the
-// test tone, [3] puts the data stream on the 48 kHz S/PDIF output, [5:4]
-// choose the stream's source.
+// test tone, [3] puts the data stream on the 48 kHz S/PDIF output, [6:4]
+// choose the stream's source, [8:7] choose the sum the outputs carry.
 constexpr uint32_t ctrl                 = 0x00002;
 constexpr dword_t ctrl_swap             = dword_t{1} << 0;
 constexpr dword_t ctrl_hold             = dword_t{1} << 1;
@@ -35,6 +35,12 @@ constexpr dword_t stream_source_engine =
 constexpr dword_t stream_source_dump =
         4; // DMEM, a register a pass: its address and its word
 constexpr dword_t stream_source_mask = 7; // CTRL[6:4]
+// The sum the outputs carry: the mix, or an effects send in its place
+// (send n is monitor_send_1 + n − 1).
+constexpr int ctrl_monitor_shift = 7;
+constexpr dword_t monitor_mix    = 0;
+constexpr dword_t monitor_send_1 = 1;
+constexpr dword_t monitor_mask   = 3; // CTRL[8:7]
 
 // The note-on stroke: written at every note-on as {toggle, voice}, the
 // toggle alternating so that a second note on one voice is a different word.
