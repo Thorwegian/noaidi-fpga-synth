@@ -84,8 +84,8 @@ and the DSP. Issue #230 carries the patch work (fork
     dropped and mis-addressed; fixed by staging registers after the
     block's pipeline register;
   - the register file's words through the half/pair mux and the operand
-    formatting before the E1 flops → stale operands (`SHIFT`/`IDX`
-    self-test checks); fixed by taking the raw words into E1's
+    formatting before the E1 flops → stale operands (the self-test's
+    two changing-operand checks); fixed by taking the raw words into E1's
     registers and choosing there;
   - the DSP: a combinational `MULTALU36X18` from fabric flops into a
     fabric flop failed from 69 MHz with the report at 80; `OUT_REG` into
@@ -409,7 +409,7 @@ and the DSP. Issue #230 carries the patch work (fork
   CSP computes, the baseline take says what it sounds like. A bitstream
   that passed verify on every boot and played the baseline with the
   right envelope still failed the self-test's two changing-operand checks
-  (`SHIFT`, `IDX`: 2415 and 2412 of 2832 passes right — a stale operand
+  (the half's choice and the table read: 2415 and 2412 of 2832 passes right — a stale operand
   through the index register on 15 % of the passes), and that was the
   pitch LFO's swing coming out 11 % short; every bitstream since the
   A-stage commit failed them at 73.728 MHz and passed at 64. The verdict
@@ -594,7 +594,8 @@ heavy playing. The acceptance's three legs (section 3) agree with the
 sweeps.
 
 The worst path the fork reports is the one Gowin EDA reported as worst on
-its own synthesis of the same RTL (#324): `e5_shift_value` through the
+its own synthesis of the same RTL (#324): the E5 register of the shifter
+the processor had then, through the
 result's carry chain into `result_negative`, `result_zero`, `copy_zero`;
 behind it the instruction memory's fetch, `rom_row` through the issue
 decode into `fetch_next`. The pinned suite never showed either. They are

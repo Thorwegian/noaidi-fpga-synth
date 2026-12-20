@@ -173,12 +173,12 @@ above, the partial pipeline's fourteen and the test tone's sine table.
 
 ## 3. The budget
 
-| resource | first revision (parked seed 4) | second revision, measured (`2611b2b`) | placed (`a5300c1`, the default seed) | of |
+| resource | first revision (parked seed 4) | second revision, measured (`2611b2b`) | placed (`f7bdf93`, the default seed) | of |
 |---|---|---|---|---|
-| flip-flops | 12193 | 11920 | 11867 | 15552 (76 %) |
-| LUT4 | 10906 | 9053 | 11180, and 2660 ALU | 20736 (54 %) |
+| flip-flops | 12193 | 11920 | 9229 | 15552 (59 %) |
+| LUT4 | 10906 | 9053 | 9448, and 2560 ALU | 20736 (46 %) |
 | block RAM | 35 | 43 | 39 | 46 (85 %) |
-| LUT-RAM (RAM16SDP4) | — | 17 | 145 | 648 (22 %) |
+| LUT-RAM (RAM16SDP4) | — | 17 | 105 | 648 (16 %) |
 | DSP (MULT) | the multiply-add | 6 × 36, 13 × 18, 4 × 9 | 26 × `MULT18X18`, 2 × `MULT36X36`, 1 × `MULTALU36X18` | 48, 12 and 24 |
 
 The second revision came in where it aimed. The SVF's ~6000 reset flops
@@ -188,13 +188,15 @@ decoder's and the hazard check's LUTs and the 16-way selects (not the
 from 10906 to **9053 (52 % → 44 %)**. **Block RAM is the tightest
 resource at 85 %** — IMEM's four slices, the decode ROM, DMEM's twelve
 blocks, the write FIFO, the sink area's six, the partial pipeline's
-fourteen and the test tone's sine table — and the flip-flops follow at
-76 %, the fabric's packing limit described below.
+fourteen and the test tone's sine table — and the flip-flops stand at
+59 % of the fabric's packing limit described below. A LUT-RAM cell
+takes six flip-flop sites with it when it is placed: the 9229 are the
+netlist's 8599 flip-flops and six for each of the 105 cells.
 
-Over nine placements of `a5300c1` (the default seed and seeds 1 to 8,
-`--freq 73.728`) the CSP's clock came to 81.8 to 88.3 MHz, 84.7 on
-average. On six of the nine the worst path ends in a read-row register
-of DMEM, and on three in one of IMEM's address copies.
+Over nine placements of `f7bdf93` (the default seed and seeds 1 to 8,
+`--freq 73.728`) the CSP's clock came to 83.7 to 94.2 MHz, 89.9 on
+average. On eight of the nine the worst path ends in a read-row register
+of DMEM, and on one in the filter's output sample.
 
 DMEM's high file was costed the same way: nine placements of `d18ecc8`
 came to 78.0 to 89.7 MHz, 85.0 on average, against 86.9 to 95.0 and 91.2
