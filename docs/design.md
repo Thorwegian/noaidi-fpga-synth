@@ -112,8 +112,9 @@ it connects without firmware changes. Motorized faders display
 
 **Dev-time control surface:** an
 Open Stage Control browser panel on the dev host — every CC as a
-labeled knob with its real range and default, generated from the CC
-schema, so the panel file doubles as living documentation of
+labeled knob with its real range and default, a tab of them for each
+of the sixteen parts, generated from the CC schema, so the panel file
+doubles as living documentation of
 `midi_schema.md` and becomes the spec the motorized-fader panel
 later implements. Context: modern DAWs/plugin formats have largely
 dropped external-MIDI-out (the DAW and hardware ecosystems split), so

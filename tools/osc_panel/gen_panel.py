@@ -7,9 +7,16 @@
 
 The panel IS the CC map (docs/midi_schema.md) rendered as knobs: each
 entry below is one widget, so extending the schema means adding a line
-here and rerunning. Emits noaidi-panel.json next to itself.
+here and rerunning. Emits noaidi-part.json, one part's controls, and
+noaidi-panel.json, the session, next to itself.
 
     python3 tools/osc_panel/gen_panel.py
+
+The session is sixteen tabs, one per part (a part is the MIDI channel of
+its own number), each a fragment widget of the same noaidi-part.json:
+the layout exists once, and a tab differs from its neighbour in one
+variable, `channel`. The fragments are scoped, so o-s-c prefixes a tab's
+widget ids and each part keeps knob positions of its own.
 
 Conventions: /control preArgs are [channel(1-based), cc]; every widget
 targets the 'noaidi' MIDI device declared by run.sh (--midi noaidi:...).
@@ -25,7 +32,16 @@ import json
 import os
 
 TARGET = "midi:noaidi"
-CH = 1
+PART_COUNT = 16
+PART_FILE = "noaidi-part.json"
+# The part's channel is a variable of its fragment, and every panel hands
+# its variables on to its children (o-s-c's default for `variables`).
+CHANNEL = "@{parent.variables.channel}"
+
+def channel_and(cc):
+    # A string, not a list: o-s-c parses a property to JSON after the
+    # substitution, but leaves a number inside a list as text.
+    return f"[{CHANNEL}, {cc}]"
 
 # Widget labels do not render for knobs/faders/switches in v1.31
 # (buttons and text widgets do), so every control is wrapped with an
@@ -60,7 +76,7 @@ def knob(cc, label, default=64, bipolar=False):
         "id": f"cc{cc}",
         "label": False,
         "address": "/control",
-        "preArgs": [CH, cc],
+        "preArgs": channel_and(cc),
         "target": TARGET,
         "range": {"min": 0, "max": 127},
         "decimals": 0,       # MIDI CC is an integer: no "63.50" readout
@@ -83,7 +99,7 @@ def switch(cc, label, values, default):
         "id": f"cc{cc}",
         "label": False,
         "address": "/control",
-        "preArgs": [CH, cc],
+        "preArgs": channel_and(cc),
         "target": TARGET,
         "values": values,
         "default": default,
@@ -99,7 +115,7 @@ def button(cc, label, value):
         "label": label,
         "mode": "push",
         "address": "/control",
-        "preArgs": [CH, cc],
+        "preArgs": channel_and(cc),
         "target": TARGET,
         "on": value,
         "off": None,         # nothing on release
@@ -148,9 +164,10 @@ def program_select():
         "if (value !== 1) return\n"
         "var bank = Math.max(0, Math.min(16383, Math.round(get('bank_number') || 0)))\n"
         "var program = Math.max(0, Math.min(127, Math.round(get('program_number') || 0)))\n"
-        f"send('{TARGET}', '/control', {CH}, 0, Math.floor(bank / 128))\n"
-        f"send('{TARGET}', '/control', {CH}, 32, bank % 128)\n"
-        f"send('{TARGET}', '/program', {CH}, program)\n"
+        "var channel = getProp('parent', 'variables').channel\n"
+        f"send('{TARGET}', '/control', channel, 0, Math.floor(bank / 128))\n"
+        f"send('{TARGET}', '/control', channel, 32, bank % 128)\n"
+        f"send('{TARGET}', '/program', channel, program)\n"
     )
     return [
         number_input("bank_number", "Bank"),
@@ -204,7 +221,7 @@ LFO_DESTINATIONS = {"PWM": 0, "Osc2": 32, "Pitch": 64, "Cutoff": 96, "Amp": 127}
 # 2's pitch
 WHEEL_DESTINATIONS = {"LFO1": 0, "LFO2": 32, "Cutoff": 64, "Osc2": 96}
 
-root_widgets = [
+part_widgets = [
     {
         # three oscillator subsections sharing one row, one per
         # oscillator
@@ -296,7 +313,7 @@ root_widgets = [
         knob(87, "Vel>Filt", 64),       # MOD-env AMOUNT (OB-8 "Filt")
                                         # 0 = velocity OFF, full preset amount
         switch(119, "Test Tone", {"Off": 0, "On": 127}, 0),
-        sysex_button("SYNC", "f0 7d 4e 4f 10 f7"),   # the state request: the synth sends the whole preset (#287)
+        sysex_button("SYNC", "f0 7d 4e 4f 10 f7"),   # the state request: the synth sends every part's preset (#287)
         button(123, "NOTES OFF", 0),
         button(120, "SOUND OFF", 0),
     ] + program_select()),
@@ -305,24 +322,57 @@ root_widgets = [
     # MIDI a keyboard CANNOT send.
 ]
 
-session = {
-    "version": "1.31.1",
-    "content": {
-        "type": "root",
-        "id": "root",
-        "layout": "vertical",
-        "widgets": root_widgets,
-    },
-}
+def session(root):
+    return {"version": "1.31.1", "content": {"type": "root", "id": "root", **root}}
 
-out = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                   "noaidi-panel.json")
-with open(out, "w") as f:
-    json.dump(session, f, indent=2)
+# A fragment file is a session whose root's first child is the fragment.
+part = session({
+    "widgets": [{
+        "type": "panel",
+        "id": "part",
+        "layout": "vertical",
+        "width": "100%",
+        "height": "100%",
+        "widgets": part_widgets,
+    }],
+})
+
+def part_tab(channel):
+    return {
+        "type": "tab",
+        "id": f"tab_{channel}",
+        "label": str(channel),
+        "layout": "vertical",
+        "widgets": [{
+            "type": "fragment",
+            "id": f"part_{channel}",
+            "file": PART_FILE,
+            "scoped": True,
+            "props": {"variables": {"channel": channel}},
+            "expand": True,
+        }],
+    }
+
+panel = session({
+    "tabsPosition": "left",
+    "tabs": [part_tab(channel) for channel in range(1, PART_COUNT + 1)],
+    # o-s-c's menu button is a 34rem square in the top left corner, on top
+    # of the tab bar: the tabs start below it.
+    "css": "> inner > .navigation { padding-top: 34rem; }",
+})
+
+def write(name, content):
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
+    with open(path, "w") as f:
+        json.dump(content, f, indent=2)
+    return path
 
 def count(w):
     if "preArgs" in w:
         return 1
     return sum(count(x) for x in w.get("widgets", []))
 
-print(f"wrote {out}: {sum(count(s) for s in root_widgets)} controls")
+write(PART_FILE, part)
+out = write("noaidi-panel.json", panel)
+print(f"wrote {out}: {PART_COUNT} parts of "
+      f"{sum(count(s) for s in part_widgets)} controls")

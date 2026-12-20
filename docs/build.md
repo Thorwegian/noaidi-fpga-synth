@@ -75,14 +75,18 @@ product's own pair is decided before anything ships.
 
 ## Control panel
 
-![The Open Stage Control panel: oscillators, mix and unison, filter, the two envelopes, LFOs and global controls](images/open-stage-control.png)
+![The Open Stage Control panel: a tab for each of the sixteen parts down the left side, and the selected part's oscillators, mix and unison, filter, the two envelopes, LFOs and global controls](images/open-stage-control.png)
 
 The development control surface: an [Open Stage
 Control](https://openstagecontrol.ammd.net/) panel in the browser, every
 CC of [midi_schema.md](midi_schema.md) as a knob or selector with
 its real range and default, labelled with its controller number.
+The sixteen tabs down the left side are the sixteen parts: a tab's
+controls send on the MIDI channel of its number and follow the CCs that
+come back on it, so each part keeps knob positions of its own.
 `tools/osc_panel/gen_panel.py` generates the panel from its table (the
-panel is the CC map rendered as knobs: a new parameter is one line there),
+panel is the CC map rendered as knobs: a new parameter is one line there,
+and the layout exists once, as a fragment every tab embeds),
 and `tools/osc_panel/run.sh` regenerates it and serves it headless on
 port 8080 of the dev host. Transport is MIDI over BLE, both ways: the
 knobs go to the synth, and the synth's state comes back as the same CCs,
