@@ -1,0 +1,469 @@
+{
+ "file": "baseline_galaxy_2b0e591.wav",
+ "failures": 0,
+ "segments": [
+  {
+   "segment": "lead-in",
+   "start": 0.0,
+   "end": 1.0,
+   "want": [],
+   "level_dbfs": -120.0,
+   "median_midi": null,
+   "clusters": {},
+   "centroid_hz": 0.0,
+   "valley_db": -240.0,
+   "peaks_db": {},
+   "partials_db": [],
+   "ok": true,
+   "rule": "silence"
+  },
+  {
+   "segment": "note 1 of the scale",
+   "start": 1.0,
+   "end": 2.0,
+   "want": [
+    "C5"
+   ],
+   "level_dbfs": -21.49,
+   "median_midi": 71.98,
+   "clusters": {
+    "C5": 65,
+    "C4": 30,
+    "C6": 3
+   },
+   "centroid_hz": 1140.8,
+   "valley_db": -90.1,
+   "peaks_db": {
+    "C5": 0.0
+   },
+   "partials_db": [
+    -12.8,
+    -1.6,
+    -15.3,
+    0.0,
+    -21.8,
+    -6.2,
+    -18.8,
+    -13.9,
+    -41.0,
+    -30.0,
+    -42.7,
+    -34.6,
+    -60.8,
+    -51.3,
+    -65.2,
+    -55.3
+   ],
+   "ok": true,
+   "rule": "C5"
+  },
+  {
+   "segment": "note 2 of the scale",
+   "start": 2.0,
+   "end": 3.0,
+   "want": [
+    "D5"
+   ],
+   "level_dbfs": -22.1,
+   "median_midi": 62.13,
+   "clusters": {
+    "D4": 34,
+    "D5": 19,
+    "C3": 11,
+    "D6": 11,
+    "C#5": 7,
+    "G3": 7,
+    "D3": 7
+   },
+   "centroid_hz": 1251.3,
+   "valley_db": -84.8,
+   "peaks_db": {
+    "D5": 0.0
+   },
+   "partials_db": [
+    -14.3,
+    0.0,
+    -15.1,
+    -0.8,
+    -26.6,
+    -6.9,
+    -10.5,
+    -10.8,
+    -27.4,
+    -35.4,
+    -34.4,
+    -35.3,
+    -58.1,
+    -51.0,
+    -66.6,
+    -58.1
+   ],
+   "ok": true,
+   "rule": "D5"
+  },
+  {
+   "segment": "note 3 of the scale",
+   "start": 3.0,
+   "end": 4.0,
+   "want": [
+    "E5"
+   ],
+   "level_dbfs": -21.51,
+   "median_midi": 75.36,
+   "clusters": {
+    "E5": 33,
+    "E4": 25,
+    "D3": 8,
+    "D#5": 8,
+    "D6": 4,
+    "D#6": 4,
+    "A3": 4,
+    "C3": 4,
+    "A2": 4,
+    "E6": 4
+   },
+   "centroid_hz": 1430.2,
+   "valley_db": -82.9,
+   "peaks_db": {
+    "E5": 0.0
+   },
+   "partials_db": [
+    -14.6,
+    -2.5,
+    -17.3,
+    0.0,
+    -25.6,
+    -6.8,
+    -12.1,
+    -13.9,
+    -33.1,
+    -30.5,
+    -36.2,
+    -36.4,
+    -62.0,
+    -50.3,
+    -66.9,
+    -58.3
+   ],
+   "ok": true,
+   "rule": "E5"
+  },
+  {
+   "segment": "note 4 of the scale",
+   "start": 4.0,
+   "end": 5.0,
+   "want": [
+    "F5"
+   ],
+   "level_dbfs": -22.09,
+   "median_midi": 76.56,
+   "clusters": {
+    "F5": 46,
+    "E5": 19,
+    "F4": 15,
+    "E4": 7,
+    "F6": 7,
+    "E6": 3
+   },
+   "centroid_hz": 1500.7,
+   "valley_db": -79.2,
+   "peaks_db": {
+    "F5": 0.0
+   },
+   "partials_db": [
+    -10.6,
+    -1.6,
+    -11.8,
+    0.0,
+    -16.4,
+    -5.9,
+    -21.2,
+    -15.2,
+    -42.8,
+    -32.9,
+    -36.3,
+    -35.8,
+    -50.8,
+    -51.4,
+    -57.1,
+    -57.4
+   ],
+   "ok": true,
+   "rule": "F5"
+  },
+  {
+   "segment": "note 5 of the scale",
+   "start": 5.0,
+   "end": 6.0,
+   "want": [
+    "G5"
+   ],
+   "level_dbfs": -22.11,
+   "median_midi": 67.18,
+   "clusters": {
+    "G4": 30,
+    "G5": 26,
+    "G3": 15,
+    "F#6": 7,
+    "C4": 7,
+    "F3": 3,
+    "F#5": 3,
+    "G6": 3
+   },
+   "centroid_hz": 1686.2,
+   "valley_db": -74.7,
+   "peaks_db": {
+    "G5": 0.0
+   },
+   "partials_db": [
+    -13.5,
+    0.0,
+    -11.4,
+    -0.8,
+    -17.7,
+    -6.0,
+    -12.1,
+    -13.7,
+    -31.7,
+    -36.2,
+    -34.5,
+    -35.9,
+    -60.9,
+    -51.9,
+    -68.2,
+    -57.7
+   ],
+   "ok": true,
+   "rule": "G5"
+  },
+  {
+   "segment": "note 6 of the scale",
+   "start": 6.0,
+   "end": 7.0,
+   "want": [
+    "A5"
+   ],
+   "level_dbfs": -22.24,
+   "median_midi": 69.02,
+   "clusters": {
+    "G2": 24,
+    "A4": 24,
+    "G#5": 16,
+    "G3": 8,
+    "A5": 8,
+    "A6": 4,
+    "D3": 4,
+    "F3": 4,
+    "A3": 4,
+    "D4": 4
+   },
+   "centroid_hz": 1784.7,
+   "valley_db": -69.8,
+   "peaks_db": {
+    "A5": 0.0
+   },
+   "partials_db": [
+    -9.2,
+    -0.1,
+    -10.8,
+    0.0,
+    -24.4,
+    -5.4,
+    -11.7,
+    -15.3,
+    -30.7,
+    -31.9,
+    -35.5,
+    -34.9,
+    -62.7,
+    -49.8,
+    -66.6,
+    -59.0
+   ],
+   "ok": true,
+   "rule": "A5"
+  },
+  {
+   "segment": "note 7 of the scale",
+   "start": 7.0,
+   "end": 8.0,
+   "want": [
+    "B5"
+   ],
+   "level_dbfs": -22.37,
+   "median_midi": 67.49,
+   "clusters": {
+    "B4": 34,
+    "A3": 15,
+    "E4": 15,
+    "G3": 11,
+    "B5": 11,
+    "G2": 3,
+    "E3": 3,
+    "A#6": 3
+   },
+   "centroid_hz": 1951.1,
+   "valley_db": -63.2,
+   "peaks_db": {
+    "B5": 0.0
+   },
+   "partials_db": [
+    -8.5,
+    -0.2,
+    -16.4,
+    0.0,
+    -25.3,
+    -10.3,
+    -14.3,
+    -16.1,
+    -33.6,
+    -37.5,
+    -38.5,
+    -41.1,
+    -65.3,
+    -54.6,
+    -73.3,
+    -61.0
+   ],
+   "ok": true,
+   "rule": "B5"
+  },
+  {
+   "segment": "C6 held, one bar",
+   "start": 8.0,
+   "end": 12.0,
+   "want": [
+    "C6"
+   ],
+   "level_dbfs": -24.18,
+   "median_midi": 83.93,
+   "clusters": {
+    "C6": 55,
+    "C5": 39,
+    "C7": 5
+   },
+   "centroid_hz": 2313.3,
+   "valley_db": -58.2,
+   "peaks_db": {
+    "C6": 0.0
+   },
+   "partials_db": [
+    -11.5,
+    -2.0,
+    -14.2,
+    0.0,
+    -24.5,
+    -4.2,
+    -20.3,
+    -11.5,
+    -41.5,
+    -31.2,
+    -43.3,
+    -31.8,
+    -59.7,
+    -47.6,
+    -65.9,
+    -54.4
+   ],
+   "ok": true,
+   "rule": "C6"
+  },
+  {
+   "segment": "bar of silence",
+   "start": 12.0,
+   "end": 16.0,
+   "want": [],
+   "level_dbfs": -36.55,
+   "median_midi": 83.88,
+   "clusters": {
+    "C5": 49,
+    "C6": 47,
+    "C7": 3
+   },
+   "centroid_hz": 1567.8,
+   "valley_db": -79.5,
+   "peaks_db": {},
+   "partials_db": [],
+   "ok": true,
+   "rule": "< C6-6"
+  },
+  {
+   "segment": "triad",
+   "start": 16.0,
+   "end": 20.0,
+   "want": [
+    "C4",
+    "E4",
+    "G4"
+   ],
+   "level_dbfs": -19.27,
+   "median_midi": 48.01,
+   "clusters": {
+    "C3": 52,
+    "C2": 23,
+    "C4": 10,
+    "G3": 8,
+    "E3": 2,
+    "E4": 1,
+    "B3": 1,
+    "G4": 1
+   },
+   "centroid_hz": 818.2,
+   "valley_db": -93.6,
+   "peaks_db": {
+    "C4": -2.7,
+    "E4": -2.1,
+    "G4": 0.0
+   },
+   "partials_db": [],
+   "ok": true,
+   "rule": "C4 E4 G4"
+  },
+  {
+   "segment": "release +2 s",
+   "start": 21.5,
+   "end": 22.5,
+   "want": [],
+   "level_dbfs": -32.68,
+   "median_midi": 47.99,
+   "clusters": {
+    "C3": 45,
+    "C2": 16,
+    "E4": 12,
+    "E3": 8,
+    "G2": 8,
+    "F4": 4,
+    "F5": 4
+   },
+   "centroid_hz": 539.7,
+   "valley_db": -80.4,
+   "peaks_db": {},
+   "partials_db": [],
+   "ok": true,
+   "rule": "< triad"
+  },
+  {
+   "segment": "release +6 s",
+   "start": 25.5,
+   "end": 26.5,
+   "want": [],
+   "level_dbfs": -59.88,
+   "median_midi": 65.38,
+   "clusters": {
+    "G4": 35,
+    "F4": 15,
+    "C3": 15,
+    "C2": 15,
+    "F#4": 10,
+    "E4": 5,
+    "D4": 5
+   },
+   "centroid_hz": 1495.7,
+   "valley_db": -67.8,
+   "peaks_db": {},
+   "partials_db": [],
+   "ok": true,
+   "rule": "< triad-20"
+  }
+ ]
+}

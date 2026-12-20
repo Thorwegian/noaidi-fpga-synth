@@ -173,13 +173,13 @@ above, the partial pipeline's fourteen and the test tone's sine table.
 
 ## 3. The budget
 
-| resource | first revision (parked seed 4) | second revision, measured (`2611b2b`) | placed (`f7bdf93`, the default seed) | of |
+| resource | first revision (parked seed 4) | second revision, measured (`2611b2b`) | placed (`2b0e591`, the default seed) | of |
 |---|---|---|---|---|
-| flip-flops | 12193 | 11920 | 9229 | 15552 (59 %) |
-| LUT4 | 10906 | 9053 | 9448, and 2560 ALU | 20736 (46 %) |
+| flip-flops | 12193 | 11920 | 9840 | 15552 (63 %) |
+| LUT4 | 10906 | 9053 | 10286, and 2934 ALU | 20736 (50 %) |
 | block RAM | 35 | 43 | 39 | 46 (85 %) |
-| LUT-RAM (RAM16SDP4) | — | 17 | 105 | 648 (16 %) |
-| DSP (MULT) | the multiply-add | 6 × 36, 13 × 18, 4 × 9 | 26 × `MULT18X18`, 2 × `MULT36X36`, 1 × `MULTALU36X18` | 48, 12 and 24 |
+| LUT-RAM (RAM16SDP4) | — | 17 | 123 | 648 (19 %) |
+| DSP (MULT) | the multiply-add | 6 × 36, 13 × 18, 4 × 9 | 30 × `MULT18X18`, 2 × `MULT36X36`, 1 × `MULTALU36X18` | 48, 12 and 24 |
 
 The second revision came in where it aimed. The SVF's ~6000 reset flops
 and the front end's per-element state brought the flip-flops down; the
@@ -189,14 +189,22 @@ from 10906 to **9053 (52 % → 44 %)**. **Block RAM is the tightest
 resource at 85 %** — IMEM's four slices, the decode ROM, DMEM's twelve
 blocks, the write FIFO, the sink area's six, the partial pipeline's
 fourteen and the test tone's sine table — and the flip-flops stand at
-59 % of the fabric's packing limit described below. A LUT-RAM cell
-takes six flip-flop sites with it when it is placed: the 9229 are the
-netlist's 8599 flip-flops and six for each of the 105 cells.
+63 % of the fabric's packing limit described below. A LUT-RAM cell
+takes six flip-flop sites with it when it is placed: the 9840 are the
+netlist's 9102 flip-flops and six for each of the 123 cells. The two
+effects sends account for 611 of the 9840: the design without them
+(`f7bdf93`) placed at 9229.
 
-Over nine placements of `f7bdf93` (the default seed and seeds 1 to 8,
-`--freq 73.728`) the CSP's clock came to 83.7 to 94.2 MHz, 89.9 on
-average. On eight of the nine the worst path ends in a read-row register
-of DMEM, and on one in the filter's output sample.
+Over nine placements of `2b0e591` (the default seed and seeds 1 to 8,
+`--freq 73.728`) the CSP's clock came to 80.8 to 94.2 MHz, 87.4 on
+average. On four of the nine the worst path ends in a read-row register
+of DMEM, on two in the I2S transmitter's data word, and on one each in
+IMEM's row register, the output low-pass's sum and the SPI bus's system
+dword. Seed 7 meets the clock and fails the hold check by 0.15 ns: two
+flip-flops of the S/PDIF block's channel-status register, four tiles
+apart, take the I2S bit clock with 1.36 ns of skew, the clock being a
+flip-flop's output routed as a signal. nextpnr reports that as an error
+and exits 1, which stops the `pnr.json` recipe.
 
 DMEM's high file was costed the same way: nine placements of `d18ecc8`
 came to 78.0 to 89.7 MHz, 85.0 on average, against 86.9 to 95.0 and 91.2

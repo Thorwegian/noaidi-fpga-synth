@@ -1,0 +1,15 @@
+segment                      level      pitch       want  verdict
+lead-in                  -120.0 dB                     silence  ok    
+note 1 of the scale       -21.5 dB 71.98 (C5)               C5  ok    C5 65%  C4 30%  C6 3%
+note 2 of the scale       -22.1 dB 62.13 (D4)               D5  ok    D4 34%  D5 19%  C3 11%
+note 3 of the scale       -21.5 dB 75.36 (D#5)              E5  ok    E5 33%  E4 25%  D3 8%
+note 4 of the scale       -22.1 dB 76.56 (F5)               F5  ok    F5 46%  E5 19%  F4 15%
+note 5 of the scale       -22.1 dB 67.18 (G4)               G5  ok    G4 30%  G5 26%  G3 15%
+note 6 of the scale       -22.2 dB 69.02 (A4)               A5  ok    G2 24%  A4 24%  G#5 16%
+note 7 of the scale       -22.4 dB 67.49 (G4)               B5  ok    B4 34%  A3 15%  E4 15%
+C6 held, one bar          -24.2 dB 83.93 (C6)               C6  ok    C6 55%  C5 39%  C7 5%
+bar of silence            -36.5 dB                      < C6-6  ok    
+triad                     -19.3 dB 48.01 (C3)         C4 E4 G4  ok    C4 -3 dB  E4 -2 dB  G4 0 dB
+release +2 s              -32.7 dB                     < triad  ok    
+release +6 s              -59.9 dB                  < triad-20  ok    
+0 failure(s)

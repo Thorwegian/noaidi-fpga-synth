@@ -14,20 +14,20 @@ those files, re-record its benchmark in the same commit.
 
 ## Galaxy
 
-The reference every build is judged against (issue #222; re-recorded for
-#304 on 2026-10-25 and for #321 on 2026-10-28): `main` at `d03e915`, the
-CSP's second revision with its RC envelopes and the #176 release law, the
-48 kHz lab path through the half-band decimator (#320: flat to 20 kHz
-where the pair average it replaced was 2 dB down), its own firmware and
-preset storage, playing the Galaxy preset (a two-note arpeggio from
-LFO 1 on the pitch, a tremolo from LFO 2 on the pulse width, both LFOs
-free-running) through `tools/lab/baseline_recording.py`, the MIDI over BLE
-(`--port 128:0`) — at 60 BPM, C5 … C6 as quarter notes, the C6 held a full
-bar, a bar of silence, C4 E4 G4 held four beats and released, the release
-recorded to its end — from the S/PDIF output, 48 kHz, 16-bit, stereo.
+The reference every build is judged against (issue #222): `main` at
+`2b0e591`, the firmware built from it and its gateware as the default seed
+places it, playing the Galaxy preset (two pulse oscillators six semitones
+either side of the note through one cutoff a voice, a two-note arpeggio
+from LFO 1 on the pitch, a tremolo from LFO 2 on the pulse width, both
+LFOs free-running) through `tools/lab/acceptance.py --baseline galaxy`:
+the preset loaded from the Tests bank by Bank Select 127/127 and Program
+Change 0 over the synth's own USB MIDI port, then, at 60 BPM, C5 … C6 as
+quarter notes, the C6 held a full bar, a bar of silence, C4 E4 G4 held
+four beats and released, the release recorded to its end, from the S/PDIF
+output through the 48 kHz lab path, 48 kHz, 16-bit, stereo, 45 s.
 
 Its file is `app/storage/Presets/Factory/Tests/Galaxy.toml`, git blob
-`716ffefd63d73b6203f37fc2600ab710d906aaa5`
+`6ef7631fa19d7ac10743991b06af992a1474b6fb`
 (`git rev-parse HEAD:app/storage/Presets/Factory/Tests/Galaxy.toml` shows
 today's): takes of that file pass every row against this benchmark.
 
@@ -39,10 +39,10 @@ tail no longer matched the instrument anyway.
 
 **What the reference is.** The reference is the JSON and the CSV below:
 `benchmark_compare.py` reads those two files and nothing else. The WAV they
-were made from is `baseline_galaxy_d03e915.wav` in this folder (md5
-`2b4d7e2044b11b66090ee45a45354615`; the JSON's `file` field names it): take
-4 of the 2026-10-28 session, approved as the benchmark by the merge of
-PR #323 (merge `2409560`, 2026-10-28 22:44 +01:00). A file is the
+were made from is `baseline_galaxy_2b0e591.wav` in this folder (md5
+`93b7968da7fa47e86202e8a1c2603a7e`; the JSON's `file` field names it): take
+3 of the 2026-12-20 session, the benchmark by the maintainer's word of
+that day, after he had heard a take of this build. A file is the
 benchmark if `baseline_check.py` on it reproduces this folder's JSON and CSV
 exactly. After a change to the checker, remake the derived files from it
 with the Essentia interpreter (`~/.noaidi-blenv/bin/python` on the lab box)
@@ -50,24 +50,24 @@ and commit them with the checker:
 
 ```
 cd tools/lab/benchmark
-~/.noaidi-blenv/bin/python ../baseline_check.py baseline_galaxy_d03e915.wav \
-    --json baseline_galaxy_d03e915.essentia.json \
-    --envelope baseline_galaxy_d03e915.envelope.csv \
-    > baseline_galaxy_d03e915.essentia.txt
+~/.noaidi-blenv/bin/python ../baseline_check.py baseline_galaxy_2b0e591.wav \
+    --json baseline_galaxy_2b0e591.essentia.json \
+    --envelope baseline_galaxy_2b0e591.envelope.csv \
+    > baseline_galaxy_2b0e591.essentia.txt
 ```
 
-- `baseline_galaxy_d03e915.essentia.txt` — `tools/lab/baseline_check.py`'s
+- `baseline_galaxy_2b0e591.essentia.txt` — `tools/lab/baseline_check.py`'s
   table: per beat the level and the pitch clusters, the bar of silence,
   the triad's peaks, the release;
-- `baseline_galaxy_d03e915.essentia.json` — every measurement behind it:
+- `baseline_galaxy_2b0e591.essentia.json` — every measurement behind it:
   per segment the level, the pitch clusters, the spectral centroid, the
   valley floor (the level between the harmonics, 300–8000 Hz, the test
-  for a gritty sound: −45 to −78 dB below the strongest line on this
-  take), the expected notes' peaks and a single note's first sixteen
+  for a gritty sound: −58 to −94 dB below the strongest line on this
+  take's sounding segments), the expected notes' peaks and a single note's first sixteen
   partials (an exception in `.gitignore` keeps it in the tree, where
   `*.json` is otherwise the flow's output);
-- `baseline_galaxy_d03e915.envelope.csv` — the level envelope, dBFS every
-  50 ms, 29 s.
+- `baseline_galaxy_2b0e591.envelope.csv` — the level envelope, dBFS every
+  50 ms, 45 s.
 
 Because the LFOs are free-running, a build is compared on the shape (the
 envelope, the per-beat levels) and the spectrum (the pitch classes, the
@@ -80,17 +80,17 @@ one, half an octave on the centroid, a mean of 6 dB over the partials,
 held C6's partials. A take has to pass both the check and the comparison
 before anyone listens to it.
 
-**Choosing the take.** Five takes were recorded on 2026-10-28 through the
-half-band path. Every segment's level stays within 1.5 dB across them,
-except the first note of the scale, which spans 2.1 dB: where the
-free-running LFOs stand when the first note starts decides it. The
+**Choosing the take.** Five takes were recorded on 2026-12-20, each on a
+synth just booted. Every sounding segment's level stays within 1.7 dB
+across them, except the first note of the scale, which spans 2.1 dB: where
+the free-running LFOs stand when the first note starts decides it. The
 benchmark is the take whose first note sits on the five takes' median
-(take 4). The other four pass every row of the comparison against it
-(envelope correlation 0.980–0.994); the row Galaxy's pitch arpeggio makes
-marginal (#305), the B5 pitch-class share, reads 52–79 % on them against
-the 33 % the check asks now that the share counts every cluster the
-detector finds (#354: counted over the three largest only, one take read
-32 %). A re-recording picks its take the same way.
+(take 3). The other four pass every row of the comparison against it
+(envelope correlation 0.996–0.997); the row Galaxy's pitch arpeggio makes
+marginal (#305), the B5 pitch-class share, reads 45 % on it and 48–52 % on
+them against the 33 % the check asks now that the share counts every
+cluster the detector finds (#354: counted over the three largest only, one
+take read 32 %). A re-recording picks its take the same way.
 
 ## SawBass
 
@@ -108,7 +108,8 @@ and released. The preset was loaded from the Tests bank by Bank Select
 stereo, 29 s. The sound was chosen by ear.
 
 Its file is `app/storage/Presets/Factory/Tests/SawBass.toml`, git blob
-`c676c519b9e8b688cc9d2b70cec38e540def130f`.
+`cd8957647a3c676abca2e75a9650a0ff532f7e80`: a take of that file on `main`
+at `2b0e591` passes every row against this benchmark.
 
 The reference is `baseline_sawbass_b158923.essentia.json` and
 `baseline_sawbass_b158923.envelope.csv`, with the checker's table as

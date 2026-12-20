@@ -28,7 +28,7 @@ TESTS_BANK = 16383                                # Bank Select MSB 127, LSB 127
 Baseline = namedtuple("Baseline", "program preset transpose benchmark")
 
 BASELINES = {
-    "galaxy": Baseline(0, "Presets/Factory/Tests/Galaxy.toml", 0, "baseline_galaxy_d03e915"),
+    "galaxy": Baseline(0, "Presets/Factory/Tests/Galaxy.toml", 0, "baseline_galaxy_2b0e591"),
     # a bass, so two octaves down: C3 … C4, and the triad C2 E2 G2
     "sawbass": Baseline(1, "Presets/Factory/Tests/SawBass.toml", -24, "baseline_sawbass_b158923"),
 }
