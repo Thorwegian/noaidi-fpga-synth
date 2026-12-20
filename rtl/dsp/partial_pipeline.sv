@@ -17,10 +17,11 @@
 //   F0  the pointer RAM's read address
 //   F1  the pointers; the first six sink words are addressed
 //   F2  the first six sink words; the last four are addressed
-//   F3  the last four sink words; the state RAM's read address
-//   S1  sink words and state in registers
+//   F3  the last four sink words
+//   S1  the sink words in registers; the phase's read address
 //   S2  the pitch and cutoff sums (voice word + channel word)
-//   S3  effective parameters: biases, clamps, LUT reads; phase_next
+//   S3  effective parameters: biases, clamps, LUT reads; the phase out of
+//       its memory; phase_next
 //   S3B register phase_next / the cutoff word and octave / q1 / duty / wave /
 //       the noise word;
 //       the resonance limiter's attack shift; its state RAM's read address
@@ -29,7 +30,9 @@
 //   S3D the limiter's gain multiply on registered operands (DSP);
 //       the gains scaled and clamped
 //   S4..S9  svf_tpt: 17 registered stages (1 input, 2 coefficient,
-//       7 per 2-pole section); its output is the partial output
+//       7 per 2-pole section); it reads its four states from their
+//       memories at the stages that use them; its output is the partial
+//       output
 //   S10 gain multiply on registered operands                (DSP); its
 //       output is accumulated into the mix and the state written back; a
 //       struck voice's filter state is cleared in its registers
@@ -59,9 +62,15 @@
 //   limiter    UQ0.32  (33-bit) gain state, unity 2^32; the top 17 bits
 //              are the applied gain (UQ0.16)
 //
-// State RAM is semi dual-port: the read address is issued with the
-// partial at F3, writeback happens about 25 cycles later — the read
-// and write addresses can never collide. The limiter's state RAM is
+// State RAM is semi dual-port, and a state is read where it is used, not
+// where the partial enters: a word nobody needs yet stays in its memory
+// instead of riding the stages in flip-flops. The phase is addressed at
+// S1, for S3; the filter addresses its four states itself (svf_tpt.sv),
+// section 1's at its first two stages and section 2's 8 clocks into it.
+// The writeback at S10 comes 23 clocks after the phase's address and 17,
+// 16 and 10 after the filter's, and an index stands for two clocks, so
+// the row read and the row written are 5 to 12 partials apart: a read
+// and a write never meet on a row. The limiter's state RAM is
 // read at S3B and written at L4, 24 clocks later, on the other clock
 // parity: a read and a write never share a clock.
 //
@@ -394,7 +403,7 @@ module partial_pipeline #(
 
     //----------------------------------------------------------------
     // F2/F3 — the sink words. The first six arrive in F2 and wait a
-    // cycle; the last four arrive in F3, with the state RAM's data.
+    // cycle; the last four arrive in F3.
     //----------------------------------------------------------------
     logic signed [17:0] f3_word [synth_pkg::SINK_READ_PORTS];
     always_ff @(posedge clk) begin
@@ -404,8 +413,7 @@ module partial_pipeline #(
     end
 
     //----------------------------------------------------------------
-    // S1 — everything the partial needs, in registers. State RAM reads
-    // are synchronous on clk, issued in F3.
+    // S1 — the partial's sink words, in registers.
     //----------------------------------------------------------------
     logic        s1_valid;
     logic [VW-1:0] s1_idx;
@@ -413,16 +421,8 @@ module partial_pipeline #(
     logic signed [17:0] s1_cutoff_voice, s1_cutoff_channel;
     logic signed [17:0] s1_gain_voice, s1_gain_left, s1_gain_right;
     logic signed [17:0] s1_duty, s1_resonance, s1_mode;
-    logic signed [23:0] s1_phase;
-    logic signed [35:0] s1_ic1eq1, s1_ic2eq1, s1_ic1eq2, s1_ic2eq2;
 
     always_ff @(posedge clk) begin
-        s1_phase  <= phase_ram[f3_idx];
-        s1_ic1eq1 <= ic1eq1_ram[f3_idx];
-        s1_ic2eq1 <= ic2eq1_ram[f3_idx];
-        s1_ic1eq2 <= ic1eq2_ram[f3_idx];
-        s1_ic2eq2 <= ic2eq2_ram[f3_idx];
-
         // the first group, held from F2
         s1_pitch_voice    <= f3_word[synth_pkg::POINTER_PITCH_VOICE];
         s1_pitch_channel  <= f3_word[synth_pkg::POINTER_PITCH_CHANNEL];
@@ -447,7 +447,8 @@ module partial_pipeline #(
 
     //----------------------------------------------------------------
     // S2 — the sums of a voice word and a channel word (adds only), and
-    // the rest carried
+    // the rest carried; the phase comes out of its memory, addressed by
+    // S1's index, for S3 to take
     //----------------------------------------------------------------
     logic        s2_valid;
     logic [VW-1:0] s2_idx;
@@ -457,8 +458,11 @@ module partial_pipeline #(
     logic [2:0]  s2_wave;
     logic        s2_cascade;
     logic [1:0]  s2_filter_mode;
-    logic signed [23:0] s2_phase;
-    logic signed [35:0] s2_ic1eq1, s2_ic2eq1, s2_ic1eq2, s2_ic2eq2;
+    logic signed [23:0] phase_word;      // the phase memory's read
+
+    always_ff @(posedge clk) begin
+        phase_word <= phase_ram[s1_idx];
+    end
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) s2_valid <= 1'b0;
@@ -479,11 +483,6 @@ module partial_pipeline #(
         s2_wave  <= s1_mode[2:0];
         s2_cascade  <= s1_mode[3];
         s2_filter_mode <= s1_mode[5:4];
-        s2_phase <= s1_phase;
-        s2_ic1eq1 <= s1_ic1eq1;
-        s2_ic2eq1 <= s1_ic2eq1;
-        s2_ic1eq2 <= s1_ic1eq2;
-        s2_ic2eq2 <= s1_ic2eq2;
     end
 
     //----------------------------------------------------------------
@@ -553,7 +552,6 @@ module partial_pipeline #(
     logic signed [17:0] s3_gain_left, s3_gain_right;
     logic        s3_cascade;
     logic [1:0]  s3_filter_mode;
-    logic signed [35:0] s3_ic1eq1, s3_ic2eq1, s3_ic1eq2, s3_ic2eq2;
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) s3_valid <= 1'b0;
@@ -566,7 +564,7 @@ module partial_pipeline #(
         s3_reso_oct  <= eff_reso[13:10];
         s3_reso_half <= eff_reso[9];
         s3_idx   <= s2_idx;
-        s3_phase <= s2_phase;
+        s3_phase <= phase_word;
         s3_pitch_oct <= eff_pitch[13:10];
         s3_fc_oct    <= eff_fc[13:10];
         s3_wave  <= s2_wave;
@@ -577,10 +575,6 @@ module partial_pipeline #(
         s3_gain_right <= s2_gain_right;
         s3_cascade  <= s2_cascade;
         s3_filter_mode <= s2_filter_mode;
-        s3_ic1eq1 <= s2_ic1eq1;
-        s3_ic2eq1 <= s2_ic2eq1;
-        s3_ic1eq2 <= s2_ic1eq2;
-        s3_ic2eq2 <= s2_ic2eq2;
     end
 
     // S3 combinational datapath
@@ -665,7 +659,6 @@ module partial_pipeline #(
     logic               s3b_valid;   logic [VW-1:0] s3b_idx;
     logic [LIMITER_CONTEXT_W-1:0] s3b_limiter_context;
     logic [15:0] s3b_fc_mantissa;  logic [3:0] s3b_fc_oct;  logic signed [17:0] s3b_q1;
-    logic signed [35:0] s3b_ic1eq1, s3b_ic2eq1, s3b_ic1eq2, s3b_ic2eq2;
     logic               s3b_cascade;  logic [1:0] s3b_filter_mode;
     logic signed [23:0] s3b_phase;
     logic signed [17:0] s3b_gain_voice, s3b_gain_left, s3b_gain_right;
@@ -681,8 +674,6 @@ module partial_pipeline #(
         s3b_idx<=s3_idx;
         s3b_limiter_context <= {limiter_shift_clamped, limiter_floor_shift, s3_cascade};
         s3b_fc_mantissa<=s3_svf_fc_lut; s3b_fc_oct<=s3_fc_oct; s3b_q1<=q1_decoded;
-        s3b_ic1eq1<=s3_ic1eq1; s3b_ic2eq1<=s3_ic2eq1;
-        s3b_ic1eq2<=s3_ic1eq2; s3b_ic2eq2<=s3_ic2eq2;
         s3b_cascade<=s3_cascade; s3b_filter_mode<=s3_filter_mode;
         s3b_phase<=phase_next; s3b_gain_voice<=gain_decoded;
         s3b_gain_left<=s3_gain_left; s3b_gain_right<=s3_gain_right;
@@ -715,7 +706,6 @@ module partial_pipeline #(
     logic signed [17:0] s3c_osc;
     logic [LIMITER_W-1:0] s3c_limiter_gain;   logic [LIMITER_CONTEXT_W-1:0] s3c_limiter_context;
     logic [15:0] s3c_fc_mantissa;  logic [3:0] s3c_fc_oct;  logic signed [17:0] s3c_q1;
-    logic signed [35:0] s3c_ic1eq1, s3c_ic2eq1, s3c_ic1eq2, s3c_ic2eq2;
     logic               s3c_cascade;  logic [1:0] s3c_filter_mode;
     logic signed [23:0] s3c_phase;
     logic signed [35:0] s3c_gain_left, s3c_gain_right;   // voice × channel, Q8.28
@@ -729,8 +719,6 @@ module partial_pipeline #(
         s3c_limiter_gain <= limiter_ram[s3b_idx];
         s3c_limiter_context <= s3b_limiter_context;
         s3c_fc_mantissa<=s3b_fc_mantissa; s3c_fc_oct<=s3b_fc_oct; s3c_q1<=s3b_q1;
-        s3c_ic1eq1<=s3b_ic1eq1; s3c_ic2eq1<=s3b_ic2eq1;
-        s3c_ic1eq2<=s3b_ic1eq2; s3c_ic2eq2<=s3b_ic2eq2;
         s3c_cascade<=s3b_cascade; s3c_filter_mode<=s3b_filter_mode;
         s3c_phase<=s3b_phase;
         s3c_gain_left  <= s3b_gain_voice * s3b_gain_left;      // multiply only
@@ -741,9 +729,7 @@ module partial_pipeline #(
     // S3D -- the limiter's gain multiply, on REGISTERED operands: the
     // oscillator times the state's top 17 bits (UQ0.16, unity 2^16).
     // It sits one stage after the waveform stage so that no cycle
-    // chains the waveform mux into a DSP. The state writeback lands 25
-    // cycles after the read, against a 256-slot half, so read and write
-    // still cannot collide.
+    // chains the waveform mux into a DSP.
     //----------------------------------------------------------------
     // A product of two Q4.14 gains is Q8.28; back to Q4.14, clamped.
     function automatic logic signed [17:0] gain_of(input logic signed [35:0] product);
@@ -763,7 +749,6 @@ module partial_pipeline #(
     logic signed [17:0] s3d_osc;
     logic [LIMITER_W-1:0] s3d_limiter_gain;   logic [LIMITER_CONTEXT_W-1:0] s3d_limiter_context;
     logic [15:0] s3d_fc_mantissa;  logic [3:0] s3d_fc_oct;  logic signed [17:0] s3d_q1;
-    logic signed [35:0] s3d_ic1eq1, s3d_ic2eq1, s3d_ic1eq2, s3d_ic2eq2;
     logic               s3d_cascade;  logic [1:0] s3d_filter_mode;
     logic signed [23:0] s3d_phase;
     logic signed [17:0] s3d_gain_left, s3d_gain_right;   // Q4.14, clamped
@@ -777,8 +762,6 @@ module partial_pipeline #(
         s3d_limiter_gain <= s3c_limiter_gain;
         s3d_limiter_context <= s3c_limiter_context;
         s3d_fc_mantissa<=s3c_fc_mantissa; s3d_fc_oct<=s3c_fc_oct; s3d_q1<=s3c_q1;
-        s3d_ic1eq1<=s3c_ic1eq1; s3d_ic2eq1<=s3c_ic2eq1;
-        s3d_ic1eq2<=s3c_ic1eq2; s3d_ic2eq2<=s3c_ic2eq2;
         s3d_cascade<=s3c_cascade; s3d_filter_mode<=s3c_filter_mode;
         s3d_phase<=s3c_phase;
         s3d_gain_left  <= gain_of(s3c_gain_left);
@@ -789,7 +772,10 @@ module partial_pipeline #(
     // SVF core (TPT), stages S4..S9.
     //   g = K>>1 (= pi*fc/fs), R2 = q1, h = 1/D via reciprocal LUT.
     //   Unconditionally stable under cutoff-modulation-at-resonance.
-    //   Streaming, latency 17; states/phase/gains carried through.
+    //   Streaming, latency 17; phase and gains wait beside it. Its four
+    //   states stay in their memories until the stage that uses each:
+    //   the filter gives the index, the memory's word is there the clock
+    //   after, and a stage register of the filter's takes it.
     //   See rtl/dsp/svf_tpt.sv.
     //----------------------------------------------------------------
     wire               s9_valid;
@@ -802,12 +788,22 @@ module partial_pipeline #(
     wire [LIMITER_W-1:0] s9_limiter_gain;
     wire [LIMITER_CONTEXT_W-1:0] s9_limiter_context;
 
+    wire [VW-1:0]       ic1eq1_idx, ic2eq1_idx, section2_idx;
+    logic signed [35:0] ic1eq1_word, ic2eq1_word, ic1eq2_word, ic2eq2_word;   // the state memories' reads
+    always_ff @(posedge clk) begin
+        ic1eq1_word <= ic1eq1_ram[ic1eq1_idx];
+        ic2eq1_word <= ic2eq1_ram[ic2eq1_idx];
+        ic1eq2_word <= ic1eq2_ram[section2_idx];
+        ic2eq2_word <= ic2eq2_ram[section2_idx];
+    end
+
     svf_tpt #(.IDXW(VW), .LIMITER_W(LIMITER_W + LIMITER_CONTEXT_W)) u_svf (
         .clk(clk), .rst_n(rst_n),
         .in_valid(s3d_valid), .in_idx(s3d_idx),
         .in_osc(s3d_osc), .in_k_mantissa(s3d_fc_mantissa), .in_k_octave(s3d_fc_oct), .in_q1(s3d_q1),
-        .in_ic1eq1(s3d_ic1eq1), .in_ic2eq1(s3d_ic2eq1),
-        .in_ic1eq2(s3d_ic1eq2), .in_ic2eq2(s3d_ic2eq2),
+        .ic1eq1_idx(ic1eq1_idx), .ic1eq1(ic1eq1_word),
+        .ic2eq1_idx(ic2eq1_idx), .ic2eq1(ic2eq1_word),
+        .section2_idx(section2_idx), .ic1eq2(ic1eq2_word), .ic2eq2(ic2eq2_word),
         .in_cascade(s3d_cascade), .in_filter_mode(s3d_filter_mode),
         .in_phase(s3d_phase), .in_gain_l(s3d_gain_left), .in_gain_r(s3d_gain_right),
         .in_limiter({s3d_limiter_gain, s3d_limiter_context}),
@@ -888,8 +884,9 @@ module partial_pipeline #(
     end
 
     // State writeback — sync-only process (BSRAM write port).
-    // Writeback lands 25 cycles after the read, so read and write
-    // addresses can never collide (25 < 256). A struck voice's slots carry
+    // The row written is never a row read in the same clock: the reads'
+    // addresses are 10 to 23 clocks ahead of this one, 5 to 12 partials
+    // (the heading). A struck voice's slots carry
     // the cleared state in place of the computed one (S10 above, L4 below),
     // so what is written here is what the registers hold (#623).
     always_ff @(posedge clk) begin

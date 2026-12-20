@@ -303,9 +303,11 @@ tried first and limit-cycles (#404). Then the output low-pass, then the
 half-band tap. The gain is published linear on `DIAG_LIMITER`; the
 firmware takes the log for its health line and the console's meter.
 
-**State RAM**: semi dual-ported BSRAM, read at pipeline start,
-written at pipeline end, a fixed number of cycles later, so the
-addresses never collide.
+**State RAM**: semi dual-ported BSRAM. A state is read at the stage
+that uses it and written at the pipeline's end, so that no stage carries
+a word it does not work on; the reads are a fixed number of clocks ahead
+of the write, so the two never meet on a row
+(`rtl/dsp/partial_pipeline.sv`, its heading).
 
 **Parameter smoothing**: articulation comes from the control program's
 envelopes, updating every pass (24 kHz, every fourth sample; the pass is

@@ -68,9 +68,20 @@
 // behind the adder's, and it was 4.9 ns of the y stage's 12.9 (#446).
 //
 // Latency (in_* -> out_*): 1 (g) + 2 (gR2, h) + 7 (section 1) + 7 (section 2)
-// = 17 cycles. Well under the 256-slot half, so state read/write never
-// collide. What a stage does not transform is not carried through it: it
+// = 17 cycles. What a stage does not transform is not carried through it: it
 // waits in four shadow-SRAM delays (delay_line.sv, section THE DELAYS).
+//
+// The states are not carried to the stage that uses them either: they stay
+// in their memories until then. The filter gives a state's index and takes
+// its word the clock after, as a block RAM gives it, into the register of
+// the stage that uses it first:
+//   section 1's s1   index at the g stage,   the word into the h stage
+//   section 1's s2   index at the gR2 stage, the word into the ms stage
+//   section 2's two  index 8 clocks after the input (delay B), the words
+//                    into the registers ms2 reads
+// The owner of the memories writes the new states back after out_*, 10 clocks
+// or more after the last of these indices, so a row is never read in the
+// clock it is written (partial_pipeline.sv).
 //
 // Reset (#309): only the *_valid registers have one. A datapath register
 // is meaningful only beside a valid bit, so it is a plain flip-flop with
@@ -91,10 +102,14 @@ module svf_tpt #(
     input  wire [15:0]          in_k_mantissa,  // the cutoff table's word: K = mantissa <<< (3 + octave), Q8.28
     input  wire [3:0]           in_k_octave,
     input  wire signed [17:0]   in_q1,      // Q2.16, = R2
-    input  wire signed [35:0]   in_ic1eq1,    // section 1 s1 (Q8.28)
-    input  wire signed [35:0]   in_ic2eq1,    // section 1 s2
-    input  wire signed [35:0]   in_ic1eq2,    // section 2 s1
-    input  wire signed [35:0]   in_ic2eq2,    // section 2 s2
+    // The states' memories (Q8.28): an index out, its word in the clock after
+    output wire [IDXW-1:0]      ic1eq1_idx,   // section 1 s1
+    input  wire signed [35:0]   ic1eq1,
+    output wire [IDXW-1:0]      ic2eq1_idx,   // section 1 s2
+    input  wire signed [35:0]   ic2eq1,
+    output wire [IDXW-1:0]      section2_idx, // section 2 s1 and s2
+    input  wire signed [35:0]   ic1eq2,
+    input  wire signed [35:0]   ic2eq2,
     input  wire                 in_cascade,
     input  wire [1:0]           in_filter_mode,
     input  wire signed [23:0]   in_phase,   // passthrough (osc phase)
@@ -176,7 +191,7 @@ module svf_tpt #(
     reg [15:0]          g_m;      // the mantissa and the octave, for the g*y products
     reg [3:0]           g_oct;
     reg signed [35:0]   g_u;      // osc <<< 12 (Q8.28)  -- section 1 input
-    reg signed [35:0]   g_s1a, g_s2a;
+    reg [IDXW-1:0]      g_idx;    // the partial, for section 1's s1
     reg [1:0]           g_mode;
 
     wire signed [35:0] k = $signed({20'd0, in_k_mantissa}) <<< (3 + in_k_octave);   // Q8.28, at most 34 bits
@@ -191,15 +206,17 @@ module svf_tpt #(
         g_m    <= in_k_mantissa;
         g_oct  <= in_k_octave;
         g_u    <= {{6{in_osc[17]}}, in_osc, 12'd0};    // Q2.16<<12
-        g_s1a<=in_ic1eq1; g_s2a<=in_ic2eq1;
+        g_idx  <= in_idx;
         g_mode<=in_filter_mode;
     end
+    assign ic1eq1_idx = g_idx;
 
     // ================= gR2: g + R2; g*g and R2*g (parallel mults) =======
     reg                 gR2_valid;
     reg signed [35:0]   gR2;                     // g + (R2<<12)  (Q8.28)
     reg [15:0]          gR2_m;  reg [3:0] gR2_oct;
-    reg signed [35:0]   gR2_u, gR2_s1a, gR2_s2a;
+    reg signed [35:0]   gR2_u;
+    reg [IDXW-1:0]      gR2_idx;                 // the partial, for section 1's s2
     reg [1:0]           gR2_mode;
     reg [17:0]          gR2_g2, gR2_r2g;         // Q.16 (unsigned range ok)
 
@@ -213,18 +230,19 @@ module svf_tpt #(
     always_ff @(posedge clk) begin
         gR2 <= g + {{6{g_q1[17]}}, g_q1, 12'd0};
         gR2_m<=g_m; gR2_oct<=g_oct;
-        gR2_u<=g_u; gR2_s1a<=g_s1a; gR2_s2a<=g_s2a;
+        gR2_u<=g_u; gR2_idx<=g_idx;
         gR2_mode<=g_mode;
         gR2_g2  <= mul_g2[33:16];             // >>16 -> Q.16
         gR2_r2g <= mul_r2g[33:16];
     end
+    assign ic2eq1_idx = gR2_idx;
 
     // ================= h: D = 1 + g2 + r2g, h = 1/D =====================
     reg                 h_valid;
     reg [17:0]          h;                       // UQ0.16
     reg signed [35:0]   h_gR2, h_u;
     reg [15:0]          h_m;  reg [3:0] h_oct;
-    reg signed [35:0]   h_s1a, h_s2a;
+    reg signed [35:0]   h_s1a;                   // section 1's s1, out of its memory
     reg [1:0]           h_mode;
 
     wire [17:0] D16 = 18'h10000 + {2'b0, gR2_g2[15:0]} + {2'b0, gR2_r2g[15:0]};
@@ -236,14 +254,15 @@ module svf_tpt #(
     always_ff @(posedge clk) begin
         h <= {2'b0, recip_lut[D16[15:8]]};
         h_gR2<=gR2; h_m<=gR2_m; h_oct<=gR2_oct;
-        h_u<=gR2_u; h_s1a<=gR2_s1a; h_s2a<=gR2_s2a;
+        h_u<=gR2_u; h_s1a<=ic1eq1;
         h_mode<=gR2_mode;
     end
 
     // ========================== SECTION 1 ===============================
-    // Section 1 carries its own s1a/s2a and the running new-states; section
-    // 2's input states and the passthrough context wait in the delays.
-    // --- ms1 = s1a*(g+R2) >>28 ---
+    // Section 1 carries its own s1a/s2a from the stage that takes each out
+    // of its memory, and the running new-states; the passthrough context
+    // waits in the delays.
+    // --- ms1 = s1a*(g+R2) >>28 ; s2a out of its memory ---
     reg ms1_valid;
     reg signed [35:0] ms1, ms1_u, ms1_s1a, ms1_s2a;
     reg [15:0] ms1_m;  reg [3:0] ms1_oct;
@@ -257,7 +276,7 @@ module svf_tpt #(
     always_ff @(posedge clk) begin
         ms1 <= mul_ms1 >>> 28;
         ms1_m<=h_m; ms1_oct<=h_oct;
-        ms1_u<=h_u; ms1_s1a<=h_s1a; ms1_s2a<=h_s2a; ms1_h<=h;
+        ms1_u<=h_u; ms1_s1a<=h_s1a; ms1_s2a<=ic2eq1; ms1_h<=h;
         ms1_mode<=h_mode;
     end
 
@@ -386,7 +405,9 @@ module svf_tpt #(
     // the output registers at t+17:
     //   A  the partial's index, cascade flag, phase, gains and limiter
     //      state: the input to the output registers, 16 clocks;
-    //   B  section 2's input states: the input to section 2, 10 clocks;
+    //   B  the partial's index again, for section 2's states: the input to
+    //      their memories' pins, 8 clocks, so that the words are in the
+    //      registers ms2 reads 10 clocks after the input;
     //   C  the mantissa, the octave, g+R2, h and the mode: the h stage to
     //      section 2, section 1's 7 clocks (a register of its own, then 6
     //      in the shadow SRAM);
@@ -402,9 +423,13 @@ module svf_tpt #(
         .d   ({in_idx, in_cascade, in_phase, in_gain_l, in_gain_r, in_limiter}),
         .q   ({mybp2_idx, mybp2_cascade, mybp2_phase, mybp2_gain_l, mybp2_gain_r, mybp2_limiter}));
 
-    wire signed [35:0] y1_ic1eq2, y1_ic2eq2;
-    delay_line #(.WIDTH (72), .DELAY (10)) u_delay_sec2_states (
-        .clk (clk), .d ({in_ic1eq2, in_ic2eq2}), .q ({y1_ic1eq2, y1_ic2eq2}));
+    delay_line #(.WIDTH (IDXW), .DELAY (8)) u_delay_section2_idx (
+        .clk (clk), .d (in_idx), .q (section2_idx));
+    reg signed [35:0] y1_ic1eq2, y1_ic2eq2;       // section 2's s1 and s2, out of their memories
+    always_ff @(posedge clk) begin
+        y1_ic1eq2 <= ic1eq2;
+        y1_ic2eq2 <= ic2eq2;
+    end
 
     // C's cells take their data from registers of their own, a clock after
     // the h stage: h_gR2 also feeds a multiplier, and h is the reciprocal
