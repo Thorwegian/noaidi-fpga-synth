@@ -496,6 +496,7 @@ module tb_top;
     logic signed [SUM_W-1:0] send_whole, send_half;   // the mix's sum as a send's, and half of it
     integer return_faults, return_clipped;
     integer mix_faults, mix_clamped;
+    logic signed [25:0] prev_mix_left, prev_mix_right;
 
     initial begin
         #1 rst = 1;                         // the falling edge of rst_n the async resets need
@@ -825,8 +826,14 @@ module tb_top;
             do @(posedge sysclk); while (dut.slot != 10'd2);
             if (dut.return_left !== return_left_sent || dut.return_right !== return_right_sent) return_faults++;
             if (dut.sample_left !== dut.limited_left || dut.sample_right !== dut.limited_right) send_faults++;
-            if (dut.master_left !== limiter_input_expect(dut.mix_left, return_left_sent) ||
-                dut.master_right !== limiter_input_expect(dut.mix_right, return_right_sent)) mix_faults++;
+            // master_left is the sum registered at the tick: the mix that mix_left held a
+            // sample ago and the return word the frame ending at that tick carried
+            if (k > 0) begin
+                if (dut.master_left !== limiter_input_expect(prev_mix_left, return_left_sent) ||
+                    dut.master_right !== limiter_input_expect(prev_mix_right, return_right_sent)) mix_faults++;
+            end
+            prev_mix_left  = dut.mix_left;
+            prev_mix_right = dut.mix_right;
             if (dut.master_left === 26'sh1FFFFFF || dut.master_left === 26'sh2000000) mix_clamped++;
             if (dut.master_right === 26'sh1FFFFFF || dut.master_right === 26'sh2000000) mix_clamped++;
         end

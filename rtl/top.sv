@@ -282,13 +282,26 @@ module top (
     //
     // The return has the sends' format (Q18.14); the mix is Q4.14 +
     // guard, the same 14 fraction bits, so the two add as they stand
-    // and the limiter clamps the sum with the dry mix. The return line
-    // carries the ESP32's effects output only; the mix is never on it.
+    // and the limiter clamps the sum with the dry mix. The sum is
+    // registered at the tick, so the add and the clamp end in a flop of
+    // their own and not in the limiter's multiplier: the mix the
+    // limiter takes is one sample behind mix_left, one more sample of
+    // latency through the post-mix chain for the dry and the wet alike.
+    // The return line carries the ESP32's effects output only; the mix
+    // is never on it.
     //----------------------------------------------------------------
     wire signed [synth_pkg::SUM_W:0] mixed_left  = (synth_pkg::SUM_W + 1)'(mix_left) + (synth_pkg::SUM_W + 1)'(return_left);
     wire signed [synth_pkg::SUM_W:0] mixed_right = (synth_pkg::SUM_W + 1)'(mix_right) + (synth_pkg::SUM_W + 1)'(return_right);
-    wire signed [25:0] master_left  = synth_pkg::limiter_input(mixed_left);
-    wire signed [25:0] master_right = synth_pkg::limiter_input(mixed_right);
+    logic signed [25:0] master_left, master_right;
+    always_ff @(posedge sysclk or negedge rst_n) begin
+        if (!rst_n) begin
+            master_left  <= '0;
+            master_right <= '0;
+        end else if (sample_tick) begin
+            master_left  <= synth_pkg::limiter_input(mixed_left);
+            master_right <= synth_pkg::limiter_input(mixed_right);
+        end
+    end
 
     logic signed [23:0] limited_left, limited_right;
     master_limiter u_master_limiter (
