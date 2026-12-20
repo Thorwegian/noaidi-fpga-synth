@@ -168,19 +168,16 @@ the chip issues in the cycle the model counts.
 | the write FIFO | 1 × (512 × 36), holding 511: one 36-bit wire dword an entry | A: the SPI write, on the SPI clock; B: the pop | the one queue in the system (the firmware keeps a *pending* bit per word, no queue of its own): it crosses the clocks, lands a group of writes in one pass, and holds the boot image while it lands 48 a pass; its depth is a size. The two ports never meet: the pointers cannot coincide on a row that holds data, and when the FIFO is empty the read port idles one row *behind* the head, not on the row the next write takes — the first revision idled on the head and hid the lost first word behind a decoy write. Landscaping to consider under the map's rule: a port of the firmware's own into DMEM would leave only the crossing |
 | sink area | 6 × (1024 × 18): three pairs of blocks, a pair a page each | both ports read: port A of each block is an even read port of the partial pipeline's six, port B the odd one above it, and the page a read was made from picks the block that answers; a write takes port A of the block it lands in for one clock | the double buffer: the partials read the active page on every clock and the CSP writes the shadow page, whose port A nobody listens to, so its words land at any time; the pages swap at the pass boundary. The firmware's words (through the pass's window) go to both pages, so that a flip keeps them, and take the active page's port A too: the window lies in the pass's last sample after the issue slots, when the pipeline parks every port on the zero word, the row nothing writes |
 
-Thirty-five of the chip's forty-six blocks are in use at the end of the
-first revision (the partial pipeline and the output take the rest); the
-second revision adds four for the qword row and one for the ROM, and
-takes back two if DMEM needs two read ports rather than three: 38 or 40
-of 46.
+Thirty-nine of the chip's forty-six blocks are in use: the twenty-four
+above, the partial pipeline's fourteen and the test tone's sine table.
 
 ## 3. The budget
 
-| resource | first revision (parked seed 4) | second revision, measured (`2611b2b`) | with DMEM's high file, placed (`d18ecc8`, the default seed) | of |
+| resource | first revision (parked seed 4) | second revision, measured (`2611b2b`) | placed (`a5300c1`, the default seed) | of |
 |---|---|---|---|---|
-| flip-flops | 12193 | 11920 | 11928 | 15552 (77 %) |
-| LUT4 | 10906 | 9053 | 11115, and 2648 ALU | 20736 (54 %) |
-| block RAM | 35 | 43 | 43 | 46 (93 %) |
+| flip-flops | 12193 | 11920 | 11867 | 15552 (76 %) |
+| LUT4 | 10906 | 9053 | 11180, and 2660 ALU | 20736 (54 %) |
+| block RAM | 35 | 43 | 39 | 46 (85 %) |
 | LUT-RAM (RAM16SDP4) | — | 17 | 145 | 648 (22 %) |
 | DSP (MULT) | the multiply-add | 6 × 36, 13 × 18, 4 × 9 | 26 × `MULT18X18`, 2 × `MULT36X36`, 1 × `MULTALU36X18` | 48, 12 and 24 |
 
@@ -189,15 +186,20 @@ and the front end's per-element state brought the flip-flops down; the
 decoder's and the hazard check's LUTs and the 16-way selects (not the
 64-way) cut the LUT4, and dropping INTERP, ACC and SKIP (#238) took it
 from 10906 to **9053 (52 % → 44 %)**. **Block RAM is the tightest
-resource at 93 %** — IMEM's eight slices, the decode ROM, DMEM's twelve
+resource at 85 %** — IMEM's four slices, the decode ROM, DMEM's twelve
 blocks, the write FIFO, the sink area's six, the partial pipeline's
 fourteen and the test tone's sine table — and the flip-flops follow at
-77 %, the fabric's packing limit described below.
+76 %, the fabric's packing limit described below.
 
-Over nine placements of `d18ecc8` (the default seed and seeds 1 to 8,
-`--freq 73.728`) the CSP's clock came to 78.0 to 89.7 MHz, 85.0 on
-average, against 86.9 to 95.0 and 91.2 for the same seeds without the
-high file (`89aba23`). On seed 5, the slowest with it, the worst path of
+Over nine placements of `a5300c1` (the default seed and seeds 1 to 8,
+`--freq 73.728`) the CSP's clock came to 81.8 to 88.3 MHz, 84.7 on
+average. On six of the nine the worst path ends in a read-row register
+of DMEM, and on three in one of IMEM's address copies.
+
+DMEM's high file was costed the same way: nine placements of `d18ecc8`
+came to 78.0 to 89.7 MHz, 85.0 on average, against 86.9 to 95.0 and 91.2
+for the same seeds without the high file (`89aba23`). On seed 5, the
+slowest with it, the worst path of
 both is from a vector loop's element to the R copy's read-row registers:
 5.3 ns of logic in both, and 7.5 ns of routing with the high file against
 6.1 without.
