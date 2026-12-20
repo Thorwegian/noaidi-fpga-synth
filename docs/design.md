@@ -422,6 +422,27 @@ subtract = linear scaling) and just gains a sensitivity amount.
   why is documented in `spdif_tx.sv`.
 - **I2S** (pins 54–56): self-clocked master, BCLK = sysclk/12.
 - Both latch the same stereo mix on the timebase's sample tick.
+- **The TDM bus to the ESP32** (`rtl/tdm/tdm_transceiver.sv`): the output
+  and the two effects sends go to the ESP32, and an effects return comes
+  back. The FPGA makes the bit clock (pin 31, sysclk/6 = 12.288 MHz) and
+  the word select (pin 30, 96 kHz, half a frame low and half high). A
+  frame is one sample: four 32-bit slots a line, MSB first, in I2S
+  timing, which is the Philips format of ESP-IDF's TDM mode.
+
+  | Slot | 0 | 1 | 2 | 3 |
+  |---|---|---|---|---|
+  | `tdm_apu_d[0]`, pin 77, out | output left | send 1 left | output right | send 1 right |
+  | `tdm_apu_d[1]`, pin 74, out | send 2 left | zero | send 2 right | zero |
+  | `tdm_esp_d0`, pin 73, in | return left | not read | return right | not read |
+
+  A pair has its left word in the frame's first half and its right in the
+  second, in the two slots an I2S receiver reads, so each line is also an
+  I2S stream of its first pair. The output is the sample the S/PDIF and
+  I2S outputs carry, its 24 bits at the top of the slot. A send is its
+  sum as it stands, Q18.14 in 32 bits, and the return has the same
+  format. The return joins no sum: `CTRL[8:7]` = 3 puts it on the outputs
+  (`memory_map.md`). The line in is pulled down, so it reads zeros while
+  nothing drives it.
 - **Output low-pass** (`output_lpf.sv`): a one-pole 6 dB/oct lowpass on the mix,
   `out += (in − out) >>> 3` at 96 kHz → corner ≈ 2 kHz — the
   warm/vintage stop. The shift is ear-tuned: `>>> 4` (~950 Hz) is too

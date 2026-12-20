@@ -64,8 +64,8 @@ void engine_link_test_tone(bool on);
 void engine_link_data_stream(bool on, int source);
 
 // The sum the outputs carry (fpga_map::monitor_*): the mix, or an effects
-// send in its place, round the master limiter, for the lab: a send has no
-// other way out of the chip.
+// send or the effects return in its place, round the master limiter, for
+// the lab: neither has another way to the ear.
 void engine_link_monitor(int sum);
 
 #ifdef __cplusplus

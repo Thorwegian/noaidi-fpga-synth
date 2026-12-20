@@ -35,11 +35,12 @@ constexpr dword_t stream_source_engine =
 constexpr dword_t stream_source_dump =
         4; // DMEM, a register a pass: its address and its word
 constexpr dword_t stream_source_mask = 7; // CTRL[6:4]
-// The sum the outputs carry: the mix, or an effects send in its place
-// (send n is monitor_send_1 + n − 1).
+// The sum the outputs carry: the mix, or an effects send (send n is
+// monitor_send_1 + n − 1) or the effects return in its place.
 constexpr int ctrl_monitor_shift = 7;
 constexpr dword_t monitor_mix    = 0;
 constexpr dword_t monitor_send_1 = 1;
+constexpr dword_t monitor_return = 3;
 constexpr dword_t monitor_mask   = 3; // CTRL[8:7]
 
 // The note-on stroke: written at every note-on as {toggle, voice}, the

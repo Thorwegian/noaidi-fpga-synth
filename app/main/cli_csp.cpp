@@ -338,10 +338,12 @@ int op_stream(int argc, char **argv) {
     return 0;
 }
 
-// csp monitor mix | send1 | send2: the sum the outputs carry, the mix or an
-// effects send in its place.
+// csp monitor mix | send1 | send2 | return: the sum the outputs carry, the
+// mix, or an effects send or the effects return in its place. The names
+// stand in the order of fpga_map's monitor values.
 int op_monitor(int argc, char **argv) {
-    static constexpr const char *sums[] = {"mix", "send1", "send2"};
+    static constexpr const char *sums[] = {"mix", "send1", "send2", "return"};
+    static_assert(fpga_map::monitor_return == std::size(sums) - 1);
     for (size_t sum = 0; argc == 2 && sum < std::size(sums); ++sum) {
         if (std::strcmp(argv[1], sums[sum]) == 0) {
             engine_link_monitor(static_cast<int>(fpga_map::monitor_mix + sum));
@@ -349,7 +351,7 @@ int op_monitor(int argc, char **argv) {
             return 0;
         }
     }
-    std::printf("usage: csp monitor mix|send1|send2\n");
+    std::printf("usage: csp monitor mix|send1|send2|return\n");
     return 1;
 }
 
@@ -406,7 +408,8 @@ const Op ops[] = {
          "read CSP registers (even-aligned pairs)", op_peek},
         {"stream", "off|lfsr|counter|probe|engine|dump",
          "the data stream on the 48 kHz S/PDIF output", op_stream},
-        {"monitor", "mix|send1|send2", "the sum the outputs carry", op_monitor},
+        {"monitor", "mix|send1|send2|return", "the sum the outputs carry",
+         op_monitor},
         {"freeze", "", "hold the CSP (its program stays) and pause the tick",
          op_freeze},
         {"hold", "", "pause the tick, hold the CSP, clear its program",

@@ -55,7 +55,8 @@ MOD = \
 	spi/spi_bus.sv \
 	spdif/spdif_tx.sv \
 	spdif/spdif_stream.sv \
-	i2s/i2s_tx.sv
+	i2s/i2s_tx.sv \
+	tdm/tdm_transceiver.sv
 
 SRC = $(PKG) $(MOD) constraints.cst
 

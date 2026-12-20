@@ -44,6 +44,14 @@
 //      first send's sum the mix's and the second's half of it, their
 //      right sides silent; CTRL's monitor puts each on the outputs in the
 //      mix's place, round the limiter, and gives the mix back
+//  12. the TDM bus, with the right side sounding at half the left so
+//      that no two slots carry one word: every slot of both lines out
+//      is top's word for it (the output, the two sends, zeros in the
+//      two slots left over), read at the bit clock's rising edges by a
+//      decoder that counts 128 of them a frame; a sender on the line in
+//      that follows the two clocks gives a pair a frame, which top
+//      holds as its return, slot for slot, and CTRL's monitor puts on
+//      the outputs at a send's scale, clipped where it passes the rails
 //
 // About 13 ms of chip time, two seconds under Verilator.
 //------------------------------------------------------------------------
@@ -60,12 +68,16 @@ module tb_top;
     wire  miso;
     wire  [5:0] led;
     wire  i2s_bclk, i2s_lrclk, i2s_data, spdif_out, spdif48_out;
+    wire  tdm_bck, tdm_ws;
+    wire  [1:0] tdm_apu_d;
+    logic tdm_esp_d0 = 0;
 
     top dut (
         .sysclk(sysclk), .rst(rst), .led(led),
         .sclk(sclk), .cs(cs), .mosi(mosi), .miso(miso),
         .i2s_bclk(i2s_bclk), .i2s_lrclk(i2s_lrclk), .i2s_data(i2s_data),
-        .spdif_out(spdif_out), .spdif48_out(spdif48_out)
+        .spdif_out(spdif_out), .spdif48_out(spdif48_out),
+        .tdm_bck(tdm_bck), .tdm_ws(tdm_ws), .tdm_apu_d(tdm_apu_d), .tdm_esp_d0(tdm_esp_d0)
     );
 
     integer errors = 0;
@@ -274,6 +286,98 @@ module tb_top;
         end
     end
 
+    // ---- the TDM bus: both lines out read at the bit clock's rising edges by a
+    //      receiver that knows the frame, and a sender on the line in that follows
+    //      the two clocks, as the peripheral at the wires' other end does ---------
+    localparam int TDM_LINES = 2, TDM_SLOTS = 4, TDM_SLOT_BITS = 32;
+    localparam int TDM_FRAME_BITS = TDM_SLOTS * TDM_SLOT_BITS;
+
+    logic   tdm_bck_q = 0, tdm_ws_q = 0, tdm_ws_seen = 0;
+    integer tdm_rising = -1;                 // rising edges since the word select was seen to fall; -1 before the first
+    logic [TDM_SLOT_BITS-1:0] tdm_shift [TDM_LINES];
+    logic [TDM_SLOT_BITS-1:0] tdm_word [TDM_LINES];
+    logic [TDM_SLOT_BITS-1:0] tdm_expect [TDM_LINES][TDM_SLOTS];   // the frame's words: top's signals early in it
+    logic   tdm_checking = 0;
+    integer tdm_slots_checked = 0, tdm_faults = 0, tdm_length_faults = 0;
+    integer tdm_sounding [TDM_LINES][TDM_SLOTS];
+
+    task automatic check_tdm_slot(input integer slot);
+        if (tdm_checking) begin
+            for (int line = 0; line < TDM_LINES; line++) begin
+                tdm_slots_checked++;
+                if (tdm_word[line] !== tdm_expect[line][slot]) begin
+                    if (tdm_faults < 8) begin
+                        $display("FAIL TDM line %0d, slot %0d: %h on the line, top's word %h", line, slot, tdm_word[line], tdm_expect[line][slot]);
+                    end
+                    tdm_faults++;
+                end
+                if (tdm_word[line] !== '0) tdm_sounding[line][slot]++;
+            end
+        end
+    endtask
+
+    // the line in: a pair a frame in slots 0 and 2, in a send's format, with words past
+    // the sample's rails among them, and words top does not read in slots 1 and 3
+    integer return_position = 0;             // the bit of the frame on the line in, the first slot's MSB at 0
+    integer return_frames = 0;
+    logic [TDM_FRAME_BITS-1:0] return_frame = '0;
+    logic signed [TDM_SLOT_BITS-1:0] return_left_sent = '0, return_right_sent = '0;   // the pair of the frame on the line
+    function automatic logic signed [TDM_SLOT_BITS-1:0] return_word(input integer frame, input logic right);
+        if (frame % 16 == 5) return_word = right ? 32'sh8000_0000 : 32'sh7FFF_FFFF;
+        else                 return_word = right ? -(32'sd2000 + 32'sd53 * frame) : 32'sd1000 + 32'sd37 * frame;
+    endfunction
+    // the monitor's sample of a sum in a send's format: the sum's 8.0 the sample's full scale
+    function automatic logic signed [23:0] monitor_sample(input logic signed [TDM_SLOT_BITS-1:0] sum);
+        if (sum > 32'sd131071)       monitor_sample = 24'sh7FFFFF;
+        else if (sum < -32'sd131072) monitor_sample = 24'sh800000;
+        else                         monitor_sample = 24'(sum <<< 6);
+    endfunction
+
+    always @(posedge sysclk) begin
+        tdm_bck_q <= tdm_bck;
+        tdm_ws_q  <= tdm_ws;
+        if (dut.slot == 10'd20) begin
+            tdm_expect[0][0] <= {dut.out_left, 8'b0};
+            tdm_expect[0][1] <= dut.send_left[0];
+            tdm_expect[0][2] <= {dut.out_right, 8'b0};
+            tdm_expect[0][3] <= dut.send_right[0];
+            tdm_expect[1][0] <= dut.send_left[1];
+            tdm_expect[1][1] <= '0;
+            tdm_expect[1][2] <= dut.send_right[1];
+            tdm_expect[1][3] <= '0;
+        end
+        if (tdm_bck && !tdm_bck_q) begin
+            for (int line = 0; line < TDM_LINES; line++) begin
+                tdm_word[line]   = {tdm_shift[line][TDM_SLOT_BITS-2:0], tdm_apu_d[line]};
+                tdm_shift[line] <= tdm_word[line];
+            end
+            tdm_ws_seen <= tdm_ws;
+            if (tdm_ws_seen && !tdm_ws) begin
+                // the fall: this edge reads the last bit of the frame before
+                if (tdm_rising >= 0) begin
+                    if (tdm_checking && tdm_rising != TDM_FRAME_BITS) tdm_length_faults++;
+                    check_tdm_slot(TDM_SLOTS - 1);
+                end
+                tdm_rising <= 1;
+            end else if (tdm_rising >= 1) begin
+                if (tdm_rising % TDM_SLOT_BITS == 0) check_tdm_slot(tdm_rising / TDM_SLOT_BITS - 1);
+                tdm_rising <= tdm_rising + 1;
+            end
+        end
+        if (!tdm_bck && tdm_bck_q) begin
+            integer next;
+            next = (tdm_ws_q && !tdm_ws) ? TDM_FRAME_BITS - 1 : (return_position + 1) % TDM_FRAME_BITS;
+            if (next == 0) begin
+                return_left_sent  = return_word(return_frames, 1'b0);
+                return_right_sent = return_word(return_frames, 1'b1);
+                return_frame      = {return_left_sent, 32'hA5A5_5A5A, return_right_sent, 32'h5A5A_A5A5};
+                return_frames    <= return_frames + 1;
+            end
+            tdm_esp_d0      <= return_frame[TDM_FRAME_BITS - 1 - next];
+            return_position <= next;
+        end
+    end
+
     // ---- the tone as the table says it ------------------------------------
     reg signed [15:0] sine [0:1023];
     initial $readmemh("dsp/sine_lut.hex", sine);
@@ -374,6 +478,7 @@ module tb_top;
     integer j;
     integer send_faults;
     logic signed [SUM_W-1:0] send_whole, send_half;   // the mix's sum as a send's, and half of it
+    integer return_faults, return_clipped;
 
     initial begin
         #1 rst = 1;                         // the falling edge of rst_n the async resets need
@@ -655,6 +760,67 @@ module tb_top;
             if (dut.sample_left !== dut.limited_left || dut.sample_right !== dut.limited_right) send_faults++;
         end
         checkn("the mix on the outputs again: the limiter's sample", send_faults, 0);
+
+        $display("--- 12. the TDM bus: the output and the sends in their slots on both lines out, the return from the line in ---");
+        // the right gain at a sink word of its own, 0.5: the right side sounds at half the
+        // left, so the two sides of the output and of each send are four different words
+        entry[POINTER_GAIN_RIGHT * 10 +: 10] = 10'd7;
+        write_dwords[0] = {6'd0, entry[29:0]};
+        write_dwords[1] = {6'd0, entry[59:30]};
+        write_dwords[2] = {6'd0, entry[89:60]};
+        write_dwords[3] = {26'd0, entry[99:90]};
+        write_burst(MAP_PARTIAL_BASE, 4, 1);
+        write_dwords[0] = door_dword(csp_pkg::SINK_BASE + 7, 8192);
+        write_burst(MAP_FIFO_DOOR, 1, 0);
+        write_dwords[0] = 36'h0_0000_0001;                 // the swap
+        write_burst(MAP_CTRL, 1, 1);
+        repeat (3 * 3072) @(posedge sysclk);
+        for (int line = 0; line < TDM_LINES; line++) begin
+            for (int slot = 0; slot < TDM_SLOTS; slot++) tdm_sounding[line][slot] = 0;
+        end
+        tdm_checking = 1;
+        repeat (64 * 768) @(posedge sysclk);
+        tdm_checking = 0;
+        checkn("every slot of both lines out is top's word for it", tdm_faults, 0);
+        checkn("every frame is 128 bit clocks from one fall of the word select to the next", tdm_length_faults, 0);
+        if (tdm_slots_checked < 63 * TDM_LINES * TDM_SLOTS) begin
+            $display("FAIL: %0d slots read off the bus in 64 samples (expect %0d)", tdm_slots_checked, 64 * TDM_LINES * TDM_SLOTS);
+            errors = errors + 1;
+        end else $display("pass: %0d slots read off the bus in 64 samples", tdm_slots_checked);
+        j = 0;
+        for (int slot = 0; slot < TDM_SLOTS; slot++) if (tdm_sounding[0][slot] < 56) j++;
+        if (tdm_sounding[1][0] < 56 || tdm_sounding[1][2] < 56) j++;
+        if (j != 0) begin
+            $display("FAIL: the note is not in every slot that carries a sum (first line %0d %0d %0d %0d, second %0d and %0d of 64)",
+                     tdm_sounding[0][0], tdm_sounding[0][1], tdm_sounding[0][2], tdm_sounding[0][3], tdm_sounding[1][0], tdm_sounding[1][2]);
+            errors = errors + 1;
+        end else $display("pass: the note sounds in the output's and both sends' slots, both sides");
+        checkn("the second line's two slots left over carry zeros", tdm_sounding[1][1] + tdm_sounding[1][3], 0);
+        // the return: what the bench's sender put on the line in, held slot for slot at the
+        // tick, and out of the mix's way
+        return_faults = 0;
+        send_faults = 0;
+        for (int k = 0; k < 48; k++) begin
+            do @(posedge sysclk); while (dut.slot != 10'd2);
+            if (dut.return_left !== return_left_sent || dut.return_right !== return_right_sent) return_faults++;
+            if (dut.sample_left !== dut.limited_left || dut.sample_right !== dut.limited_right) send_faults++;
+        end
+        checkn("the return is the pair the line in carried, frame for frame", return_faults, 0);
+        checkn("the outputs carry the limiter's sample while the return comes in", send_faults, 0);
+        write_dwords[0] = 36'(MONITOR_RETURN) << CTRL_MONITOR_LOW;
+        write_burst(MAP_CTRL, 1, 1);
+        repeat (2 * 768) @(posedge sysclk);
+        return_faults = 0;
+        return_clipped = 0;
+        for (int k = 0; k < 48; k++) begin
+            do @(posedge sysclk); while (dut.slot != 10'd2);
+            if (dut.sample_left !== monitor_sample(return_left_sent) || dut.sample_right !== monitor_sample(return_right_sent)) return_faults++;
+            if (dut.sample_left === 24'sh7FFFFF && dut.sample_right === 24'sh800000) return_clipped++;
+        end
+        checkn("the return on the outputs: its pair at the monitor's scale", return_faults, 0);
+        checkn("the pairs past the rails among them, clipped at both", return_clipped, 3);
+        write_dwords[0] = 36'(MONITOR_MIX) << CTRL_MONITOR_LOW;
+        write_burst(MAP_CTRL, 1, 1);
 
         $display("");
         $display("%0d I2S words, %0d S/PDIF 96 kHz frames, %0d S/PDIF 48 kHz frames decoded", i2s_nl, frames96, frames48);

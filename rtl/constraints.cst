@@ -74,6 +74,23 @@ IO_PORT "spdif_out" PULL_MODE=UP DRIVE=8 IO_TYPE=LVCMOS33;
 IO_LOC  "spdif48_out" 86;
 IO_PORT "spdif48_out" PULL_MODE=NONE DRIVE=16 IO_TYPE=LVCMOS33;
 
+// The TDM bus to the ESP32: the bit clock, the word select and two data
+// lines out, one data line in. Five pins on the header row that faces the
+// ESP32, which the Tang Nano connects to that header alone (73, 74) or to
+// its LCD connector, which the board never uses (77, 30, 31). The line in
+// is pulled down, so that it reads zeros while the ESP32 does not drive it.
+
+IO_LOC  "tdm_bck" 31;        // to GPIO38
+IO_PORT "tdm_bck" PULL_MODE=NONE DRIVE=8 IO_TYPE=LVCMOS33;
+IO_LOC  "tdm_ws" 30;         // to GPIO39
+IO_PORT "tdm_ws" PULL_MODE=NONE DRIVE=8 IO_TYPE=LVCMOS33;
+IO_LOC  "tdm_apu_d[0]" 77;   // to GPIO40
+IO_PORT "tdm_apu_d[0]" PULL_MODE=NONE DRIVE=8 IO_TYPE=LVCMOS33;
+IO_LOC  "tdm_apu_d[1]" 74;   // to GPIO41
+IO_PORT "tdm_apu_d[1]" PULL_MODE=NONE DRIVE=8 IO_TYPE=LVCMOS33;
+IO_LOC  "tdm_esp_d0" 73;     // from GPIO42
+IO_PORT "tdm_esp_d0" PULL_MODE=DOWN IO_TYPE=LVCMOS33;
+
 // Unused / Reserved — uncomment as needed
 
 // SPI Flash (for preset storage — future)

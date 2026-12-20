@@ -122,7 +122,7 @@ widened; the map's rule stands — firm, and landscaped where the chip asks.
 |---|---|---|
 | `0x000` | `ID` | reserved (the ID byte rides MISO byte 0 of every frame) |
 | `0x001` | `STROKE` | written: `{toggle, voice[4:0]}`, the note-on stroke. A change of the word is one note-on to the partial pipeline and a repeated value is nothing; the toggle alternates with every note-on, so a second note on the same voice is a new word. Reads back what was last written |
-| `0x002` | `CTRL` | `[0]` commit the write queue (an event: write 1 to commit), `[1]` hold the CSP in reset, `[2]` replace the output with the test tone, `[3]` the data stream on the 48 kHz output, `[6:4]` its source, `[8:7]` the sum the outputs carry (0 the mix, 1 and 2 the effects sends) |
+| `0x002` | `CTRL` | `[0]` commit the write queue (an event: write 1 to commit), `[1]` hold the CSP in reset, `[2]` replace the output with the test tone, `[3]` the data stream on the 48 kHz output, `[6:4]` its source, `[8:7]` the sum the outputs carry (0 the mix, 1 and 2 the effects sends, 3 the effects return) |
 | `0x003–0x006` | scratch | read back what was written |
 | `0x007` | `TRAP` | written: `[10:0]` the CSP register, or with `[11]` set the sink word by index, that the write trap watches (0: none); read: what it caught — `[35:30]` the hits (mod 64), `[29]` the last was the pass's (the window's or the sink area's), `[28:18]` its cycle in the pass, `[17:0]` its word. The lab's instrument for a write nobody asked for (#238) |
 | `0x008` | `DIAG_PASS` | read-only. `[17:0]` passes the CSP has run since reset (two reads a few ms apart must differ, or the CSP has stopped) |
@@ -163,10 +163,13 @@ commit bit. Every `CTRL` write sets every level: pass the hold, the test
 tone, the stream and the monitor along with a swap.
 
 `CTRL[8:7]` puts an effects send on the outputs in place of the mix, for the
-lab: a send has no other way out of the chip. It goes round the master
+lab: a send has no other way to the ear. It goes round the master
 limiter, which a send never meets: the sample's full scale is the sum's
 8.0, clipped there, then through the same low-pass, DAC and S/PDIF. The
 mix's full scale is 0.5, so a send is heard 24 dB under its part in the mix.
+The effects return, the pair the TDM bus brings in (`design.md`, Audio
+outputs), has a send's format and joins no sum: 3 puts it on the outputs
+the same way.
 
 ## Program — IMEM `0x08000–0x087FF`, the decode ROM `0x09000–0x090FF`
 

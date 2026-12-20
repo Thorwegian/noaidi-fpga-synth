@@ -59,11 +59,12 @@ package synth_pkg;
     parameter int CTRL_MONITOR_LOW  = 7;
     parameter int CTRL_MONITOR_HIGH = 8;
     // The sum the outputs carry, chosen by CTRL[8:7]: the mix, or one of
-    // the effects sends in its place, round the master limiter, which a
-    // send never meets.
+    // the effects sends or the effects return in its place, round the
+    // master limiter, which none of them meets.
     parameter int MONITOR_W = CTRL_MONITOR_HIGH - CTRL_MONITOR_LOW + 1;
     parameter logic [MONITOR_W-1:0] MONITOR_MIX    = 2'd0;
     parameter logic [MONITOR_W-1:0] MONITOR_SEND_1 = 2'd1;   // send n is MONITOR_SEND_1 + n − 1
+    parameter logic [MONITOR_W-1:0] MONITOR_RETURN = 2'd3;
     // The note-on stroke: {toggle, voice}, which the firmware writes at a
     // note-on. The pipeline takes it as an event, a change against the
     // value it last consumed, so the toggle makes a second note-on on the

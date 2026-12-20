@@ -10,7 +10,9 @@
 // (#234): the SPI control plane in nines, the test tone, the S/PDIF data
 // stream on the 48 kHz output, and IMEM, the decode ROM, the write FIFO,
 // DMEM and the pass with its write window and probe; the core (#235);
-// and the sink area, the partial pipeline and the output (#236).
+// the sink area, the partial pipeline and the output (#236); and the
+// TDM bus to the ESP32, which carries the output and the effects sends
+// there and the effects return back.
 //
 // Timing: timebase.sv owns every timebase — the sample boundary
 //         (768 sysclk = 1 sample), the S/PDIF cell boundary
@@ -38,7 +40,12 @@ module top (
     output logic        i2s_data,
 
     output logic        spdif_out,
-    output logic        spdif48_out
+    output logic        spdif48_out,
+
+    output logic        tdm_bck,
+    output logic        tdm_ws,
+    output logic [1:0]  tdm_apu_d,
+    input  logic        tdm_esp_d0
 );
 
     wire rst_n = ~rst;
@@ -226,7 +233,8 @@ module top (
     logic [synth_pkg::STROKE_W-1:0]        note_stroke_sclk;
     logic signed [25:0] mix_left, mix_right;         // Q4.14 + guard: the raw sum
     logic signed [synth_pkg::SENDS-1:0][synth_pkg::SUM_W-1:0] send_left, send_right;   // the effects sends' sums, Q18.14
-    logic signed [23:0] sample_left, sample_right;   // Q0.24: the limited mix, or the send the monitor names
+    logic signed [23:0] sample_left, sample_right;   // Q0.24: the limited mix, or the sum the monitor names
+    logic signed [synth_pkg::SUM_W-1:0] return_left, return_right;   // the effects return from the bus, Q18.14
     logic [18:0] master_gain;                        // the master limiter's applied gain, UQ0.18
 
     csp_sink_area u_sink_area (
@@ -285,12 +293,13 @@ module top (
 
     //----------------------------------------------------------------
     // The sum the outputs carry: the limited mix, or the effects send
-    // CTRL names in its place, for the lab: a send has no other way out
-    // of the chip. A send never meets the master limiter, so it goes
+    // CTRL names in its place, for the lab: a send has no other way to
+    // the ear. A send never meets the master limiter, so it goes
     // round it: the sample's full scale is the sum's 8.0, a partial's own
     // rail, with every bit of the sum's fraction, and it is clipped
     // there. That is sixteen times the mix's full scale, so a send is
-    // heard 24 dB under its part in the mix.
+    // heard 24 dB under its part in the mix. The effects return, which
+    // has a send's format and joins no sum, is heard the same way.
     //----------------------------------------------------------------
     localparam int SEND_OUTPUT_SHIFT = 6;       // Q18.14's 8.0 to Q0.24's 1.0
     localparam int SEND_OUTPUT_W     = synth_pkg::SUM_W + SEND_OUTPUT_SHIFT;
@@ -316,6 +325,10 @@ module top (
                 sample_left  = send_sample(send_left[send]);
                 sample_right = send_sample(send_right[send]);
             end
+        end
+        if (monitor_sync == synth_pkg::MONITOR_RETURN) begin
+            sample_left  = send_sample(return_left);
+            sample_right = send_sample(return_right);
         end
     end
 
@@ -379,6 +392,72 @@ module top (
         .i2s_bclk    (i2s_bclk),
         .i2s_lrclk   (i2s_lrclk),
         .sd          (i2s_data)
+    );
+
+    //----------------------------------------------------------------
+    // The TDM bus to the ESP32 (tdm/tdm_transceiver.sv): a frame a
+    // sample, four 32-bit slots a line, two lines out and one in, this
+    // chip making the bit clock and the word select.
+    //
+    //   slot              0             1             2              3
+    //   tdm_apu_d[0]   output left   send 1 left   output right   send 1 right
+    //   tdm_apu_d[1]   send 2 left   zero          send 2 right   zero
+    //   tdm_esp_d0     return left   not read      return right   not read
+    //
+    // A stereo pair has its left word in the frame's first half and its
+    // right in the second, in the slots an I2S receiver reads, so each
+    // line is also an I2S stream of its first pair. The output is the
+    // sample the S/PDIF and I2S outputs carry, its 24 bits at the top of
+    // the slot; a send is its sum as it stands, Q18.14, and the return
+    // has the sends' format.
+    //
+    // The words out hold from one frame's first slot to its last: the
+    // output changes with the tick or a clock after it, a send with the
+    // tick, and the transceiver takes slot 0 CELL_DIV clocks after it.
+    // The return's pair is read at the tick, when slots 0 and 2 are both
+    // the frame's that ends there.
+    //----------------------------------------------------------------
+    localparam int TDM_SLOTS     = 4;
+    localparam int TDM_SLOT_BITS = 32;
+    localparam int TDM_LINES_OUT = 2;
+    localparam int TDM_LINES_IN  = 1;
+
+    if (synth_pkg::SUM_W != TDM_SLOT_BITS)
+        $error("top: a send's sum fills a slot of the TDM bus");
+    if (synth_pkg::SENDS != 2)
+        $error("top: the TDM bus's slots are laid out for two sends");
+
+    logic [TDM_LINES_OUT-1:0][TDM_SLOTS-1:0][TDM_SLOT_BITS-1:0] tdm_words_out;
+    logic [TDM_LINES_IN-1:0][TDM_SLOTS-1:0][TDM_SLOT_BITS-1:0]  tdm_words_in;
+    always_comb begin
+        tdm_words_out       = '0;
+        tdm_words_out[0][0] = {out_left, 8'b0};
+        tdm_words_out[0][1] = send_left[0];
+        tdm_words_out[0][2] = {out_right, 8'b0};
+        tdm_words_out[0][3] = send_right[0];
+        tdm_words_out[1][0] = send_left[1];
+        tdm_words_out[1][2] = send_right[1];
+    end
+    assign return_left  = tdm_words_in[0][0];
+    assign return_right = tdm_words_in[0][2];
+
+    tdm_transceiver #(
+        .SLOTS          (TDM_SLOTS),
+        .SLOT_BITS      (TDM_SLOT_BITS),
+        .TRANSMIT_LINES (TDM_LINES_OUT),
+        .RECEIVE_LINES  (TDM_LINES_IN)
+    ) u_tdm (
+        .clk             (sysclk),
+        .rst_n           (rst_n),
+        .sample_tick     (sample_tick),
+        .bit_tick        (cell_tick),
+        .transmit_words  (tdm_words_out),
+        .received_words  (tdm_words_in),
+        .received_strobe (),
+        .bit_clock       (tdm_bck),
+        .word_select     (tdm_ws),
+        .serial_out      (tdm_apu_d),
+        .serial_in       (tdm_esp_d0)
     );
 
     //----------------------------------------------------------------
