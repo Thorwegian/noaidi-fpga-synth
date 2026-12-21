@@ -466,6 +466,6 @@ subtract = linear scaling) and just gains a sensitivity amount.
 
 ## Planned work
 
-Planned work is tracked in
-[GitHub issues](https://github.com/Thorwegian/noaidi-fpga-synth/issues),
-not in these documents.
+Planned work is not listed here. The
+[issues](https://github.com/Thorwegian/noaidi-fpga-synth/issues) are for
+questions and bug reports.
