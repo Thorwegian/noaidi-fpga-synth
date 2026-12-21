@@ -17,13 +17,16 @@ generators in `scripts/`.
 MIDI in ──► ESP32-S3 ──SPI master──► Tang Nano 20K (GW2AR-18C)
             (MIDI parse, voice        └─ 256 time-multiplexed
              allocation, CC/SysEx        partials: osc → 2× SVF →
-             mapping — "firmware")       stereo gain, behind the CSP:
-                                         a processor that computes
+             mapping, effects —         stereo gain, behind the CSP:
+             "firmware")                 a processor that computes
                                          every control signal
                                          ("gateware")
                                          ──► I2S @ 96 kHz ──► DAC module ──► line out
                                          ──► S/PDIF @ 96 kHz, coaxial
                                          ──► S/PDIF @ 48 kHz, the lab's optical capture
+                                         ◄──► TDM audio @ 96 kHz with the ESP32: the
+                                              output and two stereo effects sends go
+                                              out, the effects return comes back
 ```
 
 - **Gateware** (SystemVerilog, `rtl/`): a time-division-multiplexed
@@ -150,11 +153,15 @@ follows the note it plays.
 ```
 MIDI in ──► ESP32-S3 ──SPI master──► Tang Nano 20K (GW2AR-18C)
             (MIDI parse, display,     └─ all audio synthesis
-             voice allocation)            ──► SPDIF + I2S out
+             voice allocation,           ──► SPDIF + I2S out
+             effects)               ◄──► TDM audio bus: the output and two
+                                         effects sends to the ESP32, the
+                                         effects return back to the mix
 ```
 
-- **ESP32-S3**: MIDI (two DIN inputs at 31250 baud, and BLE), future display, and every
-  *musical* decision — voice allocation, unison grouping, CC mapping.
+- **ESP32-S3**: MIDI (two DIN inputs at 31250 baud, and BLE), future display, every
+  *musical* decision — voice allocation, unison grouping, CC mapping — and the
+  effects on its end of the TDM audio bus (Audio outputs, below).
   Talks to the FPGA as SPI master (the link and its measurements:
   `memory_map.md`).
 - **Tang Nano 20K**: a dumb-but-fast 256-partial synthesis engine. It has

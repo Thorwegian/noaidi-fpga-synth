@@ -11,10 +11,13 @@ from a [Sipeed Tang Nano 20K](https://wiki.sipeed.com/tang-nano-20k)
 FPGA (GW2AR-18C) doing all audio synthesis and an ESP32 doing all
 musical thinking, on a
 [circuit board](https://github.com/Thorwegian/noaidi-fpga-synth-kicad)
-of their own. Playable today: 32-voice polyphony, 8 detuned
-unison partials per voice, per-voice ADSR amp envelopes in gateware,
-96 kHz synthesis, out as an analog line signal through an I2S DAC
-module and as 96 kHz S/PDIF on a coaxial socket.
+of their own. An audio bus joins the two chips as well: the mix and two
+stereo effects sends travel to the ESP32, and the effects return comes
+back into the mix before the master limiter. Playable today:
+32-voice polyphony, 8 detuned unison partials per voice, per-voice
+ADSR amp envelopes in gateware, 96 kHz synthesis, out as an analog
+line signal through an I2S DAC module and as 96 kHz S/PDIF on a
+coaxial socket.
 
 The board is going into a clear acrylic enclosure, lit from inside. The
 picture below is a 3D render of the board in that enclosure.
