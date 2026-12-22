@@ -148,8 +148,9 @@ extern "C" void midi_clock_set_source(int source) {
 
 extern "C" int midi_clock_source(void) {
     const midi_clock::Clock c = snapshot();
-    return c.source == midi_clock::Source::external ? MIDI_CLOCK_SOURCE_EXTERNAL
-                                                    : MIDI_CLOCK_SOURCE_INTERNAL;
+    return c.source == midi_clock::Source::external
+                   ? MIDI_CLOCK_SOURCE_EXTERNAL
+                   : MIDI_CLOCK_SOURCE_INTERNAL;
 }
 
 extern "C" bool midi_clock_external_alive(void) {

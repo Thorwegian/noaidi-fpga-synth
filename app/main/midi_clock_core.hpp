@@ -19,8 +19,9 @@ using Microseconds = uint64_t;
 enum class Source : uint8_t { internal = 0, external = 1 };
 
 struct Clock {
-    static constexpr uint32_t ticks_per_quarter    = 24; // MIDI clock's 24 PPQN
-    static constexpr Microseconds external_timeout_us = 1'500'000; // silence: fall back
+    static constexpr uint32_t ticks_per_quarter = 24; // MIDI clock's 24 PPQN
+    static constexpr Microseconds external_timeout_us =
+            1'500'000; // silence: fall back
 
     static constexpr float min_bpm   = 20.0f;
     static constexpr float max_bpm   = 300.0f;
@@ -28,7 +29,8 @@ struct Clock {
 
     Source source      = Source::internal;
     float internal_bpm = start_bpm;
-    float measured_bpm = 0.0f; // from the last full window of ticks; 0 until one has filled
+    float measured_bpm =
+            0.0f; // from the last full window of ticks; 0 until one has filled
 
     bool have_tick             = false;
     Microseconds last_tick_us  = 0;
@@ -44,10 +46,11 @@ struct Clock {
             if (have_tick && now_us > last_tick_us
                 && now_us - last_tick_us <= external_timeout_us) {
                 period_sum_us += now_us - last_tick_us;
-                period_count  += 1;
+                period_count += 1;
                 if (period_count == ticks_per_quarter) {
                     // One quarter note is period_sum_us long.
-                    measured_bpm = 60'000'000.0f / static_cast<float>(period_sum_us);
+                    measured_bpm =
+                            60'000'000.0f / static_cast<float>(period_sum_us);
                     period_sum_us = 0;
                     period_count  = 0;
                 }
