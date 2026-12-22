@@ -45,8 +45,17 @@ namespace effects {
 // an FFT (or a walk of the spectrum) that misses the cache.
 inline float *internal_floats(std::size_t n) {
 #if defined(ESP_PLATFORM)
-    return static_cast<float *>(heap_caps_calloc(
-            n, sizeof(float), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    return static_cast<float *>(heap_caps_aligned_calloc(
+            16, n, sizeof(float), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+#else
+    return new float[n]();
+#endif
+}
+
+inline float *psram_floats(std::size_t n) {
+#if defined(ESP_PLATFORM)
+    return static_cast<float *>(
+            heap_caps_aligned_calloc(16, n, sizeof(float), MALLOC_CAP_SPIRAM));
 #else
     return new float[n]();
 #endif
@@ -168,7 +177,7 @@ public:
 
     Reverb() : h_(max_partitions * row, 0) {
         fftw_ = internal_floats(2 * fft_size);
-        acc_.assign(2 * fft_size, 0.0f);
+        acc_  = psram_floats(2 * fft_size);
         points_.assign(max_taps, PlateTap{});
         for (int ch = 0; ch < 2; ch++) {
             hist_[ch].assign(max_partitions * row, 0);
@@ -187,6 +196,7 @@ public:
 
     ~Reverb() {
         free_internal_floats(fftw_);
+        free_internal_floats(acc_);
     }
 
     Reverb(const Reverb &)            = delete;
@@ -471,7 +481,7 @@ private:
             for (std::size_t k = 0; k < fft_size; k++) {
                 acc_[2 * k + 1] = -acc_[2 * k + 1];
             }
-            fft_complex(acc_.data(), static_cast<int>(fft_size));
+            fft_complex(acc_, static_cast<int>(fft_size));
             const float scale = output_gain_ / static_cast<float>(fft_size);
             // The 24 kHz block: overlap-add, then interpolate to 48 kHz.
             for (std::size_t i = 0; i < block; i++) {
@@ -510,7 +520,7 @@ private:
     std::vector<int16_t> hist_[2];
     std::vector<float> hist_inv_gain_[2];
     float *fftw_ = nullptr;
-    std::vector<float> acc_;
+    float *acc_  = nullptr;
     std::vector<float> in_[2], out_[2], pending_[2], tail_[2];
     bool pending_ready_ = false;
     std::vector<float> scratch_;

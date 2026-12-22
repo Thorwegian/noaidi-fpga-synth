@@ -210,8 +210,9 @@ void bench_body(const char *where) {
         fa = fa * fb + 0.001f;
     }
     const int64_t t2 = esp_timer_get_time();
-    float *buf       = static_cast<float *>(heap_caps_malloc(
-            2 * 2048 * sizeof(float), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    float *buf       = static_cast<float *>(
+            heap_caps_aligned_calloc(16, 2 * 2048, sizeof(float),
+                                           MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
     for (int i = 0; i < 2 * 2048; i++) {
         buf[i] = static_cast<float>(i & 7);
     }
@@ -220,6 +221,34 @@ void bench_body(const char *where) {
         fft_complex(buf, 2048);
     }
     const int64_t t4 = esp_timer_get_time();
+    // FFT check: an impulse must give every bin 1 + 0j, and a unit cosine
+    // at bin 100 must give one peak of magnitude 1024 (the unscaled DFT).
+    std::fill(buf, buf + 2 * 2048, 0.0f);
+    buf[0] = 1.0f;
+    fft_complex(buf, 2048);
+    float impulse_err = 0.0f;
+    for (int k = 0; k < 2048; k++) {
+        impulse_err = std::max(impulse_err, std::fabs(buf[2 * k] - 1.0f));
+        impulse_err = std::max(impulse_err, std::fabs(buf[2 * k + 1]));
+    }
+    for (int i = 0; i < 2048; i++) {
+        buf[2 * i]     = std::cos(2.0f * 3.14159265f * 100.0f * i / 2048.0f);
+        buf[2 * i + 1] = 0.0f;
+    }
+    fft_complex(buf, 2048);
+    float fft_peak = 0.0f;
+    int fft_bin    = 0;
+    for (int k = 0; k < 2048; k++) {
+        const float mag = std::sqrt(buf[2 * k] * buf[2 * k]
+                                    + buf[2 * k + 1] * buf[2 * k + 1]);
+        if (mag > fft_peak) {
+            fft_peak = mag;
+            fft_bin  = k;
+        }
+    }
+    std::printf("  fft check: impulse worst bin error %.4f; cosine peak bin %d "
+                "mag %.1f (want 100, 1024)\n",
+                impulse_err, fft_bin, fft_peak);
     heap_caps_free(buf);
     const int16_t *walk = static_cast<const int16_t *>(
             heap_caps_malloc(147456, MALLOC_CAP_SPIRAM));
