@@ -34,6 +34,10 @@
 #include "fft_complex.hpp"
 
 #if defined(ESP_PLATFORM)
+#include "dsps_dotprod.h"
+#endif
+
+#if defined(ESP_PLATFORM)
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #endif
@@ -217,8 +221,6 @@ public:
     static constexpr std::size_t period   = 2 * block; // 48 kHz samples a block
     static constexpr std::size_t fft_size = 2 * block; // 2048 real samples
     static constexpr std::size_t bins     = fft_size / 2 + 1; // 1025
-    static constexpr std::size_t row =
-            bins * 2; // int16 in a partition's spectrum
     static constexpr float max_decay_seconds = 6.0f;
     static constexpr float min_decay_seconds = 0.3f;
     static constexpr int max_taps            = 1000;
@@ -226,28 +228,18 @@ public:
     static constexpr float default_decay     = 1.5f;
     static constexpr float default_highpass  = 350.0f;
     static constexpr float default_lowpass   = 14000.0f;
-    static constexpr std::size_t max_partitions =
-            (static_cast<std::size_t>(max_decay_seconds * reverb_rate) + block
-             - 1)
-            / block;
-    // The multiply-accumulate's fixed head-room: products are shifted this
-    // far before they are summed (a complex product can fill int32).
-    static constexpr int mac_headroom = 6;
+    // The input's scale: +/- 8.0 (the sends) maps to +/- 32768 in int16.
+    static constexpr float input_gain = 4096.0f;
 
-    Reverb() : h_(max_partitions * row, 0) {
+    Reverb() {
         z_  = internal_floats(2 * block);
         rf_ = internal_floats(2 * block);
         q_  = internal_i16(2 * block);
         xr_.assign(bins, 0.0f);
         xi_.assign(bins, 0.0f);
-        mr_.assign(bins, 0);
-        mi_.assign(bins, 0);
         spec_.assign(2 * bins, 0);
-        h_exp_.assign(max_partitions, 0);
         points_.assign(max_taps, PlateTap{});
         for (int ch = 0; ch < 2; ch++) {
-            hist_[ch].assign(max_partitions * row, 0);
-            hist_exp_[ch].assign(max_partitions, 0);
             in_[ch].assign(block, 0.0f);
             out_[ch].assign(period, 0.0f);
             pending_[ch].assign(period, 0.0f);
@@ -293,7 +285,8 @@ public:
 
     // A dense impulse response instead (a WAV, later): up to the maximum tail.
     void load_ir(const float *ir, std::size_t length) {
-        const std::size_t limit = max_partitions * block;
+        const std::size_t limit =
+                static_cast<std::size_t>(max_decay_seconds * reverb_rate);
         if (length > limit) {
             length = limit;
         }
@@ -359,8 +352,8 @@ public:
 
     void reset() {
         for (int ch = 0; ch < 2; ch++) {
-            std::fill(hist_[ch].begin(), hist_[ch].end(), int16_t{0});
-            std::fill(hist_exp_[ch].begin(), hist_exp_[ch].end(), 0);
+            std::fill(hist_re_[ch].begin(), hist_re_[ch].end(), 0.0f);
+            std::fill(hist_im_[ch].begin(), hist_im_[ch].end(), 0.0f);
             std::fill(in_[ch].begin(), in_[ch].end(), 0.0f);
             std::fill(out_[ch].begin(), out_[ch].end(), 0.0f);
             std::fill(pending_[ch].begin(), pending_[ch].end(), 0.0f);
@@ -382,27 +375,60 @@ public:
     }
 
 private:
-    // Quantise one block of samples to int16 with a power-of-two gain:
-    // 2^k_in, the largest that keeps the block inside int16. q_[0..block-1]
-    // gets the block; the rest of the 2048 is zeroes.
-    int quantise(const float *block_samples, float scale) {
-        float peak = 0.0f;
-        for (std::size_t i = 0; i < block; i++) {
-            peak = std::max(peak, std::fabs(block_samples[i] * scale));
+    static int16_t clamp16(int32_t v) {
+        if (v > 32767) {
+            return 32767;
         }
-        int k_in = 0;
-        if (peak > 0.0f) {
-            int e = 0;
-            std::frexp(peak, &e); // peak in [0.5, 1) * 2^e
-            k_in = 15 - e;
+        if (v < -32768) {
+            return -32768;
         }
-        const float g = std::ldexp(1.0f, k_in);
+        return static_cast<int16_t>(v);
+    }
+
+    // The library's float dot product: the S3 asm vector path (or its
+    // scalar fallback when the length or the pointers are not aligned).
+    static float dot_f32(const float *a, const float *b, int n) {
+#if defined(ESP_PLATFORM)
+        float out = 0.0f;
+        dsps_dotprod_f32(a, b, &out, n);
+        return out;
+#else
+        float out = 0.0f;
+        for (int i = 0; i < n; i++) {
+            out += a[i] * b[i];
+        }
+        return out;
+#endif
+    }
+
+    // Tables for the real unpack/pack (float now) and the fixed-point
+    // quantisation: W_2048^k = cos - j sin.
+    struct Twiddle {
+        float c;
+        float s;
+    };
+
+    static const Twiddle *twiddle_2048() {
+        static Twiddle table[1024];
+        static bool built = false;
+        if (!built) {
+            for (int k = 0; k < 1024; k++) {
+                const double a = 2.0 * 3.14159265358979323846 * k / 2048.0;
+                table[k].c     = static_cast<float>(std::cos(a));
+                table[k].s     = static_cast<float>(std::sin(a));
+            }
+            built = true;
+        }
+        return table;
+    }
+
+    // Quantise one block of samples to int16 at the fixed input scale.
+    void quantise(const float *block_samples) {
         for (std::size_t i = 0; i < block; i++) {
             q_[i] = clamp16(static_cast<int32_t>(
-                    std::lrintf(block_samples[i] * scale * g)));
+                    std::lrintf(block_samples[i] * input_gain)));
         }
         std::fill(q_ + block, q_ + 2 * block, int16_t{0});
-        return k_in;
     }
 
     // The real-input forward transform: q_ (2048 real int16, second half 0)
@@ -429,12 +455,12 @@ private:
             xr_[k]               = er + orr * c + oi * s;
             xi_[k]               = ei + oi * c - orr * s;
         }
-        xr_[block] = z_[0] - z_[1]; // bin 1024: Z0.re - Z0.im
+        xr_[block] = z_[0] - z_[1];
         xi_[block] = 0.0f;
     }
 
     // The real-input inverse: spec_ (int16 complex bins 0..1024, Hermitian)
-    // to the 2048 real samples r. The gain is left to the caller's scale.
+    // to the 2048 real samples r. r = 2048 * IDFT_2048(spec).
     void inverse(const int16_t *spec, float *r) {
         const Twiddle *tw = twiddle_2048();
         for (std::size_t k = 0; k < block; k++) {
@@ -468,38 +494,49 @@ private:
         }
     }
 
-    // Find the power-of-two exponent e that brings the float spectrum
-    // (xr_, xi_ over `count` bins) into int16: the true value is row * 2^e.
-    // Returns e and leaves the conversion factor in norm_scale_.
+    // Find the power-of-two exponent e that brings the float spectrum into
+    // int16: the true value is row * 2^e. Leaves the conversion factor in
+    // norm_scale_.
     int normalise_shift(std::size_t count) {
         float m = 0.0f;
         for (std::size_t k = 0; k < count; k++) {
             m = std::max(m, std::fabs(xr_[k]));
             m = std::max(m, std::fabs(xi_[k]));
         }
-        normalise_zero_ = (m == 0.0f);
-        if (normalise_zero_) {
+        if (m == 0.0f) {
             norm_scale_ = 0.0f;
             return 0;
         }
         int ex = 0;
-        std::frexp(m, &ex); // m = f * 2^ex, f in [0.5, 1)
+        std::frexp(m, &ex);
         const int e = ex - 15;
         norm_scale_ = std::ldexp(1.0f, -e);
         return e;
     }
 
-    // An int32 value divided by 2^e, rounded, clamped to int16.
-    static int16_t shifted_round(int32_t v, int e) {
-        if (e <= 0) {
-            return clamp16(v << (-e));
-        }
-        const int32_t half = 1 << (e - 1);
-        return clamp16((v + (v >= 0 ? half : -half)) >> e);
-    }
-
     static int16_t row_value(float v, float scale) {
         return clamp16(static_cast<int32_t>(std::lrintf(v * scale)));
+    }
+
+    // Allocate the spectral tables for `partitions_` partitions.
+    void allocate_tables() {
+        const std::size_t n = bins * partitions_;
+        hfr_.assign(n, 0.0f);
+        hfi_.assign(n, 0.0f);
+        for (int ch = 0; ch < 2; ch++) {
+            hist_re_[ch].assign(n, 0.0f);
+            hist_im_[ch].assign(n, 0.0f);
+        }
+    }
+
+    // Store partition p's spectrum: column q = partitions_ - 1 - p is the
+    // order the history window is read in (oldest partition first).
+    void store_partition(std::size_t p) {
+        const std::size_t col = partitions_ - 1 - p;
+        for (std::size_t k = 0; k < bins; k++) {
+            hfr_[k * partitions_ + col] = xr_[k];
+            hfi_[k * partitions_ + col] = xi_[k];
+        }
     }
 
     // Partition a dense impulse response; `length` samples.
@@ -512,31 +549,24 @@ private:
         for (std::size_t i = 0; i < length; i++) {
             peak = std::max(peak, std::fabs(ir[i]));
         }
-        int k_scale = 0;
-        float scale = 0.0f;
+        int k_ir = 0;
         if (peak > 0.0f) {
             int e = 0;
             std::frexp(peak, &e);
-            k_scale = 15 - e;
-            scale   = std::ldexp(1.0f, k_scale);
+            k_ir = 15 - e;
         }
+        ir_scale_ = std::ldexp(1.0f, k_ir);
+        allocate_tables();
         for (std::size_t p = 0; p < partitions_; p++) {
             for (std::size_t i = 0; i < block; i++) {
                 const std::size_t at = p * block + i;
                 q_[i] = at < length ? clamp16(static_cast<int32_t>(
-                                              std::lrintf(ir[at] * scale)))
+                                              std::lrintf(ir[at] * ir_scale_)))
                                     : int16_t{0};
             }
             std::fill(q_ + block, q_ + 2 * block, int16_t{0});
             forward();
-            const int e = normalise_shift(bins);
-            for (std::size_t k = 0; k < bins; k++) {
-                h_[(k * max_partitions + p) * 2] =
-                        row_value(xr_[k], norm_scale_);
-                h_[(k * max_partitions + p) * 2 + 1] =
-                        row_value(xi_[k], norm_scale_);
-            }
-            h_exp_[p] = normalise_zero_ ? -10000 : e - k_scale;
+            store_partition(p);
         }
         reset();
     }
@@ -547,14 +577,14 @@ private:
         for (int i = 0; i < count; i++) {
             peak = std::max(peak, std::fabs(points[i].gain));
         }
-        int k_scale = 0;
-        float scale = 0.0f;
+        int k_ir = 0;
         if (peak > 0.0f) {
             int e = 0;
             std::frexp(peak, &e);
-            k_scale = 15 - e;
-            scale   = std::ldexp(1.0f, k_scale);
+            k_ir = 15 - e;
         }
+        ir_scale_ = std::ldexp(1.0f, k_ir);
+        allocate_tables();
         float part[block];
         std::size_t next = 0;
         for (std::size_t p = 0; p < partitions_; p++) {
@@ -566,18 +596,11 @@ private:
             }
             for (std::size_t i = 0; i < block; i++) {
                 q_[i] = clamp16(
-                        static_cast<int32_t>(std::lrintf(part[i] * scale)));
+                        static_cast<int32_t>(std::lrintf(part[i] * ir_scale_)));
             }
             std::fill(q_ + block, q_ + 2 * block, int16_t{0});
             forward();
-            const int e = normalise_shift(bins);
-            for (std::size_t k = 0; k < bins; k++) {
-                h_[(k * max_partitions + p) * 2] =
-                        row_value(xr_[k], norm_scale_);
-                h_[(k * max_partitions + p) * 2 + 1] =
-                        row_value(xi_[k], norm_scale_);
-            }
-            h_exp_[p] = normalise_zero_ ? -10000 : e - k_scale;
+            store_partition(p);
         }
         reset();
     }
@@ -591,72 +614,51 @@ private:
         hist_head_                = (hist_head_ + 1) % partitions_;
         for (int ch = 0; ch < 2; ch++) {
             const int64_t t0 = now_us();
-            // Quantise the block, forward transform, store the row.
-            const int k_in = quantise(in_[ch].data(), 4096.0f);
+            quantise(in_[ch].data());
             forward();
-            const int e_row = normalise_shift(bins);
             for (std::size_t k = 0; k < bins; k++) {
-                int16_t *dst =
-                        &hist_[ch][(k * max_partitions + hist_head_) * 2];
-                dst[0] = row_value(xr_[k], norm_scale_);
-                dst[1] = row_value(xi_[k], norm_scale_);
+                hist_re_[ch][k * partitions_ + hist_head_] = xr_[k];
+                hist_im_[ch][k * partitions_ + hist_head_] = xi_[k];
             }
-            // true spectrum = row * 2^(e_row) * 2^10 / 2^k_in
-            hist_exp_[ch][hist_head_] = normalise_zero_ ? -10000 : e_row - k_in;
-
             const int64_t t1 = now_us();
-            std::size_t back_of[max_partitions];
-            int exp_of[max_partitions];
-            int emax   = -1000;
-            float full = 0.0f;
-            for (std::size_t p = 0; p < partitions_; p++) {
-                back_of[p] = (hist_head_ + partitions_ - p) % partitions_;
-                exp_of[p]  = h_exp_[p] + hist_exp_[ch][back_of[p]];
-                emax       = std::max(emax, exp_of[p]);
-            }
+
+            // The window: oldest partition first, starting at the slot
+            // after hist_head_ (two linear segments of the ring).
+            const std::size_t start = (hist_head_ + 1) % partitions_;
+            const int len1          = static_cast<int>(partitions_ - start);
+            const int len2          = static_cast<int>(start);
             for (std::size_t k = 0; k < bins; k++) {
-                int32_t ar          = 0;
-                int32_t ai          = 0;
-                const int16_t *hbin = &h_[k * max_partitions * 2];
-                const int16_t *xbin = &hist_[ch][k * max_partitions * 2];
-                for (std::size_t p = 0; p < partitions_; p++) {
-                    const int16_t *hp = hbin + 2 * p;
-                    const int16_t *xp = xbin + 2 * back_of[p];
-                    const int32_t hr  = hp[0];
-                    const int32_t hi  = hp[1];
-                    const int32_t xr  = xp[0];
-                    const int32_t xi  = xp[1];
-                    const int32_t pr  = hr * xr - hi * xi;
-                    const int32_t pi  = hr * xi + hi * xr;
-                    const int s       = emax - exp_of[p] + mac_headroom;
-                    ar += pr >> s;
-                    ai += pi >> s;
+                const float *hr  = &hfr_[k * partitions_];
+                const float *hi  = &hfi_[k * partitions_];
+                const float *xrb = &hist_re_[ch][k * partitions_];
+                const float *xib = &hist_im_[ch][k * partitions_];
+                float d_rr       = dot_f32(hr, xrb + start, len1);
+                float d_ri       = dot_f32(hr, xib + start, len1);
+                float d_ir       = dot_f32(hi, xrb + start, len1);
+                float d_ii       = dot_f32(hi, xib + start, len1);
+                if (len2 > 0) {
+                    d_rr += dot_f32(hr + len1, xrb, len2);
+                    d_ri += dot_f32(hr + len1, xib, len2);
+                    d_ir += dot_f32(hi + len1, xrb, len2);
+                    d_ii += dot_f32(hi + len1, xib, len2);
                 }
-                mr_[k] = ar;
-                mi_[k] = ai;
+                xr_[k] = d_rr - d_ii;
+                xi_[k] = d_ri + d_ir;
             }
             const int64_t t2 = now_us();
             mac_us += static_cast<uint64_t>(t2 - t1);
 
-            // Normalise the accumulated sum to int16 for the inverse.
-            // The true product sum is the accumulated value times
-            // 2^(emax + mac_headroom).
-            int32_t m = 0;
+            const int e_out = normalise_shift(bins);
             for (std::size_t k = 0; k < bins; k++) {
-                m = std::max(m, std::abs(mr_[k]));
-                m = std::max(m, std::abs(mi_[k]));
-            }
-            const int e_out =
-                    m == 0 ? 0 : bit_length(static_cast<uint32_t>(m)) - 15;
-            for (std::size_t k = 0; k < bins; k++) {
-                spec_[2 * k]     = shifted_round(mr_[k], e_out);
-                spec_[2 * k + 1] = shifted_round(mi_[k], e_out);
+                spec_[2 * k]     = row_value(xr_[k], norm_scale_);
+                spec_[2 * k + 1] = row_value(xi_[k], norm_scale_);
             }
             inverse(spec_.data(), rf_);
-            // rf_ now holds 2048 real samples: the 24 kHz block.
-            // True value: sample * 2^(emax+headroom) * 2^e_out * gain.
-            const float g = std::ldexp(1.0f, emax + mac_headroom + e_out)
-                            * inverse_gain;
+            // rf_ = 2048 * IDFT(spec); spec * 2^e_out is the product sum
+            // (in the scaled units: input_gain * ir_scale_ times the
+            // convolution result).
+            const float g = std::ldexp(1.0f, e_out)
+                            / (2048.0f * input_gain * ir_scale_);
             for (std::size_t i = 0; i < block; i++) {
                 scratch_[i]  = tail_[ch][i] + rf_[i] * g;
                 tail_[ch][i] = rf_[block + i] * g;
@@ -679,24 +681,16 @@ private:
         (void) block_start;
     }
 
-    // Calibration: the inverse transform's gain (see reverb_test).
-    // inverse() returns 2048 * the normalised IDFT; the sends carry
-    // 4096x the audio (input_gain), so 2048 * 4096.
-    static constexpr float inverse_gain = 1.0f / (2048.0f * 4096.0f);
-
-    std::vector<PlateTap> points_; // the build's tap buffer (stack is small)
-    std::vector<int16_t> h_;
-    std::vector<int16_t> hist_[2];
-    std::vector<int> hist_exp_[2];
-    std::vector<int> h_exp_;
-    std::vector<float> xr_, xi_;
-    std::vector<int32_t> mr_, mi_;
-    std::vector<int16_t> spec_;
-    float *rf_           = nullptr;
-    float norm_scale_    = 1.0f;
-    bool normalise_zero_ = false;
-    float *z_            = nullptr;
-    int16_t *q_          = nullptr;
+    std::vector<PlateTap> points_;
+    std::vector<float> hfr_, hfi_;               // H spectra: bin-major, planar
+    std::vector<float> hist_re_[2], hist_im_[2]; // history ring, bin-major
+    std::vector<float> xr_, xi_;                 // work: spectrum (bins)
+    std::vector<int16_t> spec_; // int16 spectrum for the inverse
+    float *z_         = nullptr;
+    float *rf_        = nullptr;
+    int16_t *q_       = nullptr;
+    float ir_scale_   = 1.0f;
+    float norm_scale_ = 1.0f;
     std::vector<float> in_[2], out_[2], pending_[2], tail_[2];
     bool pending_ready_ = false;
     std::vector<float> scratch_;
