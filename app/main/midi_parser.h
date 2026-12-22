@@ -46,13 +46,17 @@ typedef void (*midi_msg_cb_t)(const midi_message_t *msg, void *user);
 // "SysEx": streaming ops over big dumps, given the 31250 baud wire).
 #define MIDI_SYSEX_MAX 64
 
+// Called for every System Real-Time byte (F8..FF): clock, start, stop...
+typedef void (*midi_realtime_cb_t)(uint8_t status);
+
 // Called for every complete SysEx frame: the bytes between F0 and F7.
 typedef void (*midi_sysex_cb_t)(const uint8_t *payload, uint8_t length,
                                 void *user);
 
 typedef struct {
-    midi_msg_cb_t on_message; // callback, may be NULL to count silently
-    midi_sysex_cb_t on_sysex; // callback, may be NULL to drop SysEx
+    midi_msg_cb_t on_message;       // callback, may be NULL to count silently
+    midi_sysex_cb_t on_sysex;       // callback, may be NULL to drop SysEx
+    midi_realtime_cb_t on_realtime; // callback, may be NULL to drop realtime
     void *user;
 
     uint8_t running_status; // 0 = none
@@ -69,6 +73,9 @@ void midi_parser_init(midi_parser_t *p, midi_msg_cb_t cb, void *user);
 
 // Receive SysEx frames too (after init; user is the same).
 void midi_parser_on_sysex(midi_parser_t *p, midi_sysex_cb_t cb);
+
+// Receive System Real-Time bytes too (after init): clock, start/stop.
+void midi_parser_on_realtime(midi_parser_t *p, midi_realtime_cb_t cb);
 
 // Drop any half-received message (pending data bytes, SysEx in
 // progress). Running Status is kept, so spec-legal Running Status

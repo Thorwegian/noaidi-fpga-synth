@@ -15,6 +15,7 @@
 #include "midi_in.h"
 #include "midi_log.h"
 #include "midi_out.h"
+#include "midi_clock.h"
 #include "event_bus.h"
 #include "voice_alloc.h"
 #include "console.h"
@@ -77,6 +78,7 @@ void app_main(void) {
     event_bus_init();
     midi_out_init();
     midi_log_init();
+    midi_clock_init();
 
     // The synth as a USB MIDI device on the socket marked USB (usb_midi.h).
     // Its own channel, the chip's USB-OTG controller, so it needs neither the

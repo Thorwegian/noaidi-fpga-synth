@@ -28,6 +28,7 @@
 #include "event_bus.h"
 #include "midi_parser.h"
 #include "midi_sysex.h"
+#include "midi_clock.h"
 
 #define MIDI_BAUD        31250
 #define MIDI_RX_BUF_SIZE 256
@@ -158,6 +159,7 @@ static void midi_in_task(void *arg) {
 static void port_init(midi_port_t *p, int rx_pin) {
     midi_parser_init(&p->parser, midi_msg_to_bus, p);
     midi_parser_on_sysex(&p->parser, midi_sysex_to_synth);
+    midi_parser_on_realtime(&p->parser, midi_clock_realtime);
 
     uart_config_t cfg = {
             .baud_rate  = MIDI_BAUD,

@@ -29,6 +29,7 @@
 #include "event_bus.h"
 #include "midi_parser.h"
 #include "midi_sysex.h"
+#include "midi_clock.h"
 
 namespace {
 
@@ -136,6 +137,7 @@ extern "C" void tud_midi_rx_cb(uint8_t itf) {
 void usb_midi_init(void) {
     midi_parser_init(&s_parser, publish_message, nullptr);
     midi_parser_on_sysex(&s_parser, publish_sysex);
+    midi_parser_on_realtime(&s_parser, midi_clock_realtime);
 
     tinyusb_config_t config  = {};
     config.port              = TINYUSB_PORT_FULL_SPEED_0;

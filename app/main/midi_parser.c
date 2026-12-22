@@ -12,14 +12,19 @@
 #include <stddef.h>
 
 void midi_parser_init(midi_parser_t *p, midi_msg_cb_t cb, void *user) {
-    p->on_message = cb;
-    p->on_sysex   = NULL;
-    p->user       = user;
+    p->on_message  = cb;
+    p->on_sysex    = NULL;
+    p->on_realtime = NULL;
+    p->user        = user;
     midi_parser_reset(p);
 }
 
 void midi_parser_on_sysex(midi_parser_t *p, midi_sysex_cb_t cb) {
     p->on_sysex = cb;
+}
+
+void midi_parser_on_realtime(midi_parser_t *p, midi_realtime_cb_t cb) {
+    p->on_realtime = cb;
 }
 
 void midi_parser_reset_partial(midi_parser_t *p) {
@@ -59,12 +64,16 @@ void midi_parser_reset(midi_parser_t *p) {
 void midi_parser_feed(midi_parser_t *p, uint8_t byte) {
     // ── System Real-Time (F8..FF) ──────────────────────────────────
     // May appear anywhere, including between the bytes of a running
-    // message or inside SysEx. Ignored; never touch parser state.
-    // FF (System Reset) additionally cancels Running Status.
+    // message or inside SysEx. They never touch parser state, but one
+    // that asked for them hears them: FF (System Reset) additionally
+    // cancels Running Status.
     if (byte >= 0xF8) {
         if (byte == 0xFF) {
             p->running_status = 0;
             p->data_count     = 0;
+        }
+        if (p->on_realtime) {
+            p->on_realtime(byte);
         }
         return;
     }

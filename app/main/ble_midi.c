@@ -56,6 +56,7 @@ void ble_store_config_init(void);
 #include "event_bus.h"
 #include "midi_parser.h"
 #include "midi_sysex.h"
+#include "midi_clock.h"
 
 #define TAG "ble_midi"
 
@@ -457,6 +458,7 @@ void ble_midi_console_status(void) {
 void ble_midi_init(void) {
     midi_parser_init(&s_ble_parser, ble_msg_to_bus, NULL);
     midi_parser_on_sysex(&s_ble_parser, ble_sysex_to_synth);
+    midi_parser_on_realtime(&s_ble_parser, midi_clock_realtime);
 
     // Ingress decoupling: ring buffer + drain task, so the
     // NimBLE host task never parses or publishes.
