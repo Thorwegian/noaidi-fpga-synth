@@ -93,15 +93,6 @@ inline float plate_env_step(float window) {
     return std::exp(-6.9078f / window);
 }
 
-// The onset: the plate's diffusion builds over a few ms rather than
-// starting at full strength (a hard white edge at the block's latency
-// reads as a fixed slap rather than as a tail). 10 ms time constant.
-inline constexpr float plate_attack_seconds = 0.010f;
-
-inline float plate_attack_step() {
-    return std::exp(-1.0f / (plate_attack_seconds * reverb_rate));
-}
-
 // The dense response (the tests' reference; the firmware walks the same
 // sequence block by block).
 inline std::vector<float> make_plate_ir(float decay_seconds, int) {
@@ -114,14 +105,11 @@ inline std::vector<float> make_plate_ir(float decay_seconds, int) {
     const std::size_t window =
             static_cast<std::size_t>(decay_seconds * reverb_rate);
     std::vector<float> ir(window);
-    const float step   = plate_env_step(static_cast<float>(window));
-    const float attack = plate_attack_step();
-    float env          = 1.0f;
-    float rising       = 1.0f;
-    float energy       = 0.0f;
+    const float step = plate_env_step(static_cast<float>(window));
+    float env        = 1.0f;
+    float energy     = 0.0f;
     for (std::size_t i = 0; i < window; i++) {
-        rising *= attack;
-        ir[i] = plate_noise(static_cast<uint32_t>(i)) * env * (1.0f - rising);
+        ir[i] = plate_noise(static_cast<uint32_t>(i)) * env;
         env *= step;
         energy += ir[i] * ir[i];
     }
@@ -194,17 +182,13 @@ public:
         if (partitions_ == 0) {
             partitions_ = 1;
         }
-        const float step   = plate_env_step(static_cast<float>(window));
-        const float attack = plate_attack_step();
+        const float step = plate_env_step(static_cast<float>(window));
         // First the response's energy and peak, then the partitions.
         float energy = 0.0f;
         float peak   = 0.0f;
         float env    = 1.0f;
-        float rising = 1.0f;
         for (std::size_t i = 0; i < window; i++) {
-            rising *= attack;
-            const float v = plate_noise(static_cast<uint32_t>(i)) * env
-                            * (1.0f - rising);
+            const float v = plate_noise(static_cast<uint32_t>(i)) * env;
             energy += v * v;
             peak = std::max(peak, std::fabs(v));
             env *= step;
@@ -216,17 +200,14 @@ public:
             if (pass == 1) {
                 finish_partition_scale(max_bin);
             }
-            env    = 1.0f;
-            rising = 1.0f;
+            env = 1.0f;
             for (std::size_t p = 0; p < partitions_; p++) {
                 std::fill(fftw_, fftw_ + 2 * fft_size, 0.0f);
                 for (std::size_t i = 0; i < block; i++) {
                     const std::size_t at = p * block + i;
                     if (at < window) {
-                        rising *= attack;
                         fftw_[2 * i] = plate_noise(static_cast<uint32_t>(at))
-                                       * env * (1.0f - rising) * norm
-                                       * ir_gain_;
+                                       * env * norm * ir_gain_;
                         env *= step;
                     }
                 }

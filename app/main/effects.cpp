@@ -216,6 +216,31 @@ void bench_body(const char *where) {
         fft_complex(buf, 2048);
     }
     const int64_t t4 = esp_timer_get_time();
+    // FFT check: a unit cosine at bin 100 must give one bin-100 peak of
+    // magnitude 1024 (the unscaled DFT of a unit-amplitude cosine), and
+    // nothing else near it. (buf is 2048 complex: 4096 floats.)
+    for (int i = 0; i < 2048; i++) {
+        buf[2 * i]     = std::cos(2.0f * 3.14159265f * 100.0f * i / 2048.0f);
+        buf[2 * i + 1] = 0.0f;
+    }
+    fft_complex(buf, 2048);
+    float fft_peak = 0.0f;
+    int fft_bin    = 0;
+    float off_peak = 0.0f;
+    for (int k = 0; k < 2048; k++) {
+        const float mag = std::sqrt(buf[2 * k] * buf[2 * k]
+                                    + buf[2 * k + 1] * buf[2 * k + 1]);
+        if (mag > fft_peak) {
+            fft_peak = mag;
+            fft_bin  = k;
+        }
+        if (k != 100 && k != 2048 - 100 && mag > off_peak) {
+            off_peak = mag;
+        }
+    }
+    std::printf("  fft check: peak bin %d mag %.1f (want 100, 1024); next "
+                "biggest elsewhere %.2f\n",
+                fft_bin, fft_peak, off_peak);
     heap_caps_free(buf);
     const int16_t *walk = static_cast<const int16_t *>(
             heap_caps_malloc(147456, MALLOC_CAP_SPIRAM));
