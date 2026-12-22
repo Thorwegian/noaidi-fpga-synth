@@ -150,7 +150,7 @@ private:
 // Stereo feedback delay, a time and its own filter state a channel.
 class Delay {
 public:
-    static constexpr float max_delay_seconds = 1.0f;
+    static constexpr float max_delay_seconds = 2.5f;
     static constexpr float default_feedback  = 0.35f;
     static constexpr float default_highpass  = 300.0f;
     static constexpr float default_lowpass   = 5000.0f;
