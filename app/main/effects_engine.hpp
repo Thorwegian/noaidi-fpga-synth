@@ -64,12 +64,9 @@ public:
                     reverb_used       = true;
                     const float decay = reverb_decay_from_param(
                             slot.param[reverb_param_decay]);
-                    const int taps = reverb_taps_from_param(
-                            slot.param[reverb_param_taps]);
-                    if (decay != reverb_decay_ || taps != reverb_taps_) {
-                        reverb_.build(decay, taps);
+                    if (decay != reverb_decay_) {
+                        reverb_.build(decay);
                         reverb_decay_ = decay;
-                        reverb_taps_  = taps;
                     }
                     reverb_.set_tone(Reverb::default_highpass,
                                      Reverb::default_lowpass);
@@ -174,7 +171,6 @@ private:
     Reverb reverb_;
     bool reverb_used_   = false;
     float reverb_decay_ = 0.0f;
-    int reverb_taps_    = 0;
     Biquad down_l_[sends], down_r_[sends];
     float prev_l_ = 0.0f;
     float prev_r_ = 0.0f;

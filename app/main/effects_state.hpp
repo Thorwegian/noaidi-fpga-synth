@@ -43,16 +43,13 @@ inline constexpr int delay_param_time_right = 1; // division index 0..9
 inline constexpr int delay_param_feedback   = 2; // 0..127 -> 0..0.95
 inline constexpr int chorus_param_rate      = 0; // 0..127 -> 0.05..2.0 Hz
 inline constexpr int reverb_param_decay     = 0; // 0..127 -> 0.3..6.0 s
-inline constexpr int reverb_param_taps      = 1; // 0..127 -> 50..1000 taps
 
 // 47/127 of the feedback range is 0.35, the Delay's default.
 inline constexpr uint8_t delay_feedback_default = 47;
 // 36/127 of the rate range is 0.60 Hz, the Chorus's default.
 inline constexpr uint8_t chorus_rate_default = 36;
-// 27/127 of the decay range is 1.50 s, 47/127 of the taps is 402: the
-// plate's defaults.
+// 27/127 of the decay range is 1.50 s: the plate's default.
 inline constexpr uint8_t reverb_decay_default = 27;
-inline constexpr uint8_t reverb_taps_default  = 47;
 
 inline float delay_feedback_from_param(uint8_t value) {
     return static_cast<float>(value) / 127.0f * 0.95f;
@@ -66,9 +63,6 @@ inline float reverb_decay_from_param(uint8_t value) {
     return 0.3f + static_cast<float>(value) / 127.0f * 5.7f;
 }
 
-inline int reverb_taps_from_param(uint8_t value) {
-    return 50 + static_cast<int>(value) * 950 / 127;
-}
 
 struct SendState {
     Id effect = Id::off;
@@ -92,7 +86,6 @@ inline void select_effect(SendState &slot, Id effect) {
         break;
     case Id::reverb:
         slot.param[reverb_param_decay] = reverb_decay_default;
-        slot.param[reverb_param_taps]  = reverb_taps_default;
         break;
     default:
         break;

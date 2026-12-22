@@ -37,8 +37,7 @@ int main() {
     // 1. the generated plate
     {
         const float decay     = 1.5f;
-        const int taps        = 400;
-        std::vector<float> ir = effects::make_plate_ir(decay, taps);
+        std::vector<float> ir = effects::make_plate_ir(decay, 0);
         const std::size_t window =
                 static_cast<std::size_t>(decay * effects::reverb_rate);
         check(ir.size() == window, "the IR is as long as the decay window");
@@ -55,8 +54,8 @@ int main() {
                 late += ir[i] * ir[i];
             }
         }
-        check(nonzero <= taps && nonzero > taps / 2,
-              "the IR is made of the taps placed in the window");
+        check(nonzero > static_cast<int>(window) * 99 / 100,
+              "the IR is dense: nearly every sample carries a value");
         std::printf("  generated IR energy %.4f\n", energy);
         check(std::fabs(energy - 1.0f) < 0.02f,
               "the IR's energy is normalised to one");
@@ -67,20 +66,18 @@ int main() {
     // 2. the convolution equals the direct convolution with the generated IR
     {
         const float decay = 0.5f;
-        const int taps    = 100;
         effects::Reverb rv;
         rv.set_tone(1.0f, 12000.0f);
-        rv.build(decay, taps);
+        rv.build(decay);
         const std::size_t ir_len =
                 static_cast<std::size_t>(decay * effects::reverb_rate);
-        check(rv.decay() == decay && rv.tap_count() == taps,
-              "build keeps the decay and the tap count");
+        check(rv.decay() == decay, "build keeps the decay");
         check(rv.partitions()
                       == (ir_len + effects::Reverb::block - 1)
                                  / effects::Reverb::block,
               "the IR is partitioned into blocks of the FFT's block size");
 
-        const std::vector<float> ir = effects::make_plate_ir(decay, taps);
+        const std::vector<float> ir = effects::make_plate_ir(decay, 0);
         const std::size_t n = 6 * effects::Reverb::period; // 48 kHz samples
         // The reference chain: the impulse, the tone filters, the
         // decimator's low-pass, every second sample.

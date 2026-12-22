@@ -73,74 +73,51 @@ inline int64_t now_us() {
 // and the wet interpolated back up.
 inline constexpr float reverb_rate = 24000.0f;
 
-// A generated plate tap: a position in the decay window and its gain.
-struct PlateTap {
-    uint32_t pos;
-    float gain;
-};
+// The plate's impulse response is dense: every sample of the decay
+// window carries its own random value (white, uniform in [-1, 1)) times
+// the exponential envelope falling 60 dB across the window, the whole
+// normalised so the sum of the squares is one. Stateless hash noise, so
+// the partitions can be built one block at a time without keeping the
+// response in memory.
+inline float plate_noise(uint32_t index) {
+    uint32_t h = index * 2654435761u + 0x9E3779B9u;
+    h ^= h >> 15;
+    h *= 0x85ebca6bu;
+    h ^= h >> 13;
+    h *= 0xc2b2ae35u;
+    h ^= h >> 16;
+    return static_cast<float>(h) / 2147483647.5f - 1.0f;
+}
 
-// The generated plate: `taps` decaying taps at random positions across
-// the decay window (the envelope falling 60 dB across it), random signs,
-// the sum of the squares normalised to one. Sorted by position; returns
-// how many (taps is clamped to 1..1000).
-inline int make_plate_taps(float decay_seconds, int taps, PlateTap *out) {
+inline float plate_env_step(float window) {
+    return std::exp(-6.9078f / window);
+}
+
+// The dense response (the tests' reference; the firmware walks the same
+// sequence block by block).
+inline std::vector<float> make_plate_ir(float decay_seconds, int) {
     if (decay_seconds < 0.3f) {
         decay_seconds = 0.3f;
     }
     if (decay_seconds > 6.0f) {
         decay_seconds = 6.0f;
     }
-    taps = taps < 1 ? 1 : (taps > 1000 ? 1000 : taps);
     const std::size_t window =
             static_cast<std::size_t>(decay_seconds * reverb_rate);
-    uint32_t state    = 0x9E3779B9u;
-    const auto random = [&state]() {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        return state;
-    };
-    float energy = 0.0f;
-    for (int t = 0; t < taps; t++) {
-        const uint32_t pos = random() % window;
-        const float env    = std::exp(-6.9078f * static_cast<float>(pos)
-                                      / static_cast<float>(window));
-        const float sign   = (random() & 1u) ? -1.0f : 1.0f;
-        const float magnitude =
-                0.25f
-                + 0.75f * static_cast<float>(random() & 0xFFFFu) / 65535.0f;
-        out[t].pos  = pos;
-        out[t].gain = sign * env * magnitude;
-        energy += out[t].gain * out[t].gain;
+    std::vector<float> ir(window);
+    const float step = plate_env_step(static_cast<float>(window));
+    float env        = 1.0f;
+    float energy     = 0.0f;
+    for (std::size_t i = 0; i < window; i++) {
+        ir[i] = plate_noise(static_cast<uint32_t>(i)) * env;
+        env *= step;
+        energy += ir[i] * ir[i];
     }
     if (energy > 0.0f) {
         const float scale = 1.0f / std::sqrt(energy);
-        for (int t = 0; t < taps; t++) {
-            out[t].gain *= scale;
+        for (float &v : ir) {
+            v *= scale;
         }
-    }
-    std::sort(out, out + taps, [](const PlateTap &a, const PlateTap &b) {
-        return a.pos < b.pos;
-    });
-    return taps;
-}
-
-// The same plate as a dense impulse response (the tests' reference; the
-// firmware builds the partitions straight from the taps).
-inline std::vector<float> make_plate_ir(float decay_seconds, int taps) {
-    if (decay_seconds < 0.3f) {
-        decay_seconds = 0.3f;
-    }
-    if (decay_seconds > 6.0f) {
-        decay_seconds = 6.0f;
-    }
-    PlateTap points[1000];
-    const int n = make_plate_taps(decay_seconds, taps, points);
-    const std::size_t window =
-            static_cast<std::size_t>(decay_seconds * reverb_rate);
-    std::vector<float> ir(window, 0.0f);
-    for (int i = 0; i < n; i++) {
-        ir[points[i].pos] += points[i].gain;
     }
     return ir;
 }
@@ -156,8 +133,6 @@ public:
             bins * 2; // int16 in a partition's spectrum
     static constexpr float max_decay_seconds = 6.0f;
     static constexpr float min_decay_seconds = 0.3f;
-    static constexpr int max_taps            = 1000;
-    static constexpr int default_taps        = 400;
     static constexpr float default_decay     = 1.5f;
     static constexpr float default_highpass  = 350.0f;
     static constexpr float default_lowpass   = 14000.0f;
@@ -169,7 +144,6 @@ public:
     Reverb() : h_(max_partitions * row, 0) {
         fftw_ = internal_floats(2 * fft_size);
         acc_.assign(2 * fft_size, 0.0f);
-        points_.assign(max_taps, PlateTap{});
         for (int ch = 0; ch < 2; ch++) {
             hist_[ch].assign(max_partitions * row, 0);
             hist_inv_gain_[ch].assign(max_partitions, 0.0f);
@@ -182,7 +156,7 @@ public:
         dec_l_.set_corner(decimator_corner);
         dec_r_.set_corner(decimator_corner);
         set_tone(default_highpass, default_lowpass);
-        build(default_decay, default_taps);
+        build(default_decay);
     }
 
     ~Reverb() {
@@ -192,26 +166,56 @@ public:
     Reverb(const Reverb &)            = delete;
     Reverb &operator=(const Reverb &) = delete;
 
-    // The generated plate's impulse response, partitioned straight from
-    // the taps (no dense copy: the build runs with the TDM task's heap).
-    void build(float decay_seconds, int taps) {
+    // The dense generated plate, partitioned straight from the hash (no
+    // dense copy: the build runs in the effects task's heap).
+    void build(float decay_seconds) {
         if (decay_seconds < min_decay_seconds) {
             decay_seconds = min_decay_seconds;
         }
         if (decay_seconds > max_decay_seconds) {
             decay_seconds = max_decay_seconds;
         }
-        taps   = taps < 1 ? 1 : (taps > max_taps ? max_taps : taps);
         decay_ = decay_seconds;
-        tap_   = taps;
         const std::size_t window =
                 static_cast<std::size_t>(decay_seconds * reverb_rate);
         partitions_ = (window + block - 1) / block;
         if (partitions_ == 0) {
             partitions_ = 1;
         }
-        const int n = make_plate_taps(decay_seconds, taps, points_.data());
-        partition(points_.data(), n);
+        const float step = plate_env_step(static_cast<float>(window));
+        // First the response's energy and peak, then the partitions.
+        float energy = 0.0f;
+        float peak   = 0.0f;
+        float env    = 1.0f;
+        for (std::size_t i = 0; i < window; i++) {
+            const float v = plate_noise(static_cast<uint32_t>(i)) * env;
+            energy += v * v;
+            peak = std::max(peak, std::fabs(v));
+            env *= step;
+        }
+        const float norm = energy > 0.0f ? 1.0f / std::sqrt(energy) : 0.0f;
+        ir_gain_         = peak > 0.0f ? 32767.0f / (peak * norm) : 1.0f;
+        float max_bin    = 0.0f;
+        for (int pass = 0; pass < 2; pass++) {
+            if (pass == 1) {
+                finish_partition_scale(max_bin);
+            }
+            env = 1.0f;
+            for (std::size_t p = 0; p < partitions_; p++) {
+                std::fill(fftw_, fftw_ + 2 * fft_size, 0.0f);
+                for (std::size_t i = 0; i < block; i++) {
+                    const std::size_t at = p * block + i;
+                    if (at < window) {
+                        fftw_[2 * i] = plate_noise(static_cast<uint32_t>(at))
+                                       * env * norm * ir_gain_;
+                        env *= step;
+                    }
+                }
+                fft_complex(fftw_, static_cast<int>(fft_size));
+                store_partition(p, pass == 0, max_bin);
+            }
+        }
+        reset();
     }
 
     // A dense impulse response instead (a WAV, later): up to the maximum tail.
@@ -232,9 +236,6 @@ public:
 
     float decay() const {
         return decay_;
-    }
-    int tap_count() const {
-        return tap_;
     }
     std::size_t partitions() const {
         return partitions_;
@@ -339,34 +340,6 @@ private:
                     if (at < length && ir[at] != 0.0f) {
                         fftw_[2 * i] = ir[at] * ir_gain_;
                     }
-                }
-                fft_complex(fftw_, static_cast<int>(fft_size));
-                store_partition(p, pass == 0, max_bin);
-            }
-        }
-        reset();
-    }
-
-    // Partition the generated taps: a tap list sorted by position.
-    void partition(const PlateTap *points, int count) {
-        float peak = 0.0f;
-        for (int i = 0; i < count; i++) {
-            peak = std::max(peak, std::fabs(points[i].gain));
-        }
-        ir_gain_      = peak > 0.0f ? 32767.0f / peak : 1.0f;
-        float max_bin = 0.0f;
-        for (int pass = 0; pass < 2; pass++) {
-            if (pass == 1) {
-                finish_partition_scale(max_bin);
-            }
-            std::size_t next = 0;
-            for (std::size_t p = 0; p < partitions_; p++) {
-                std::fill(fftw_, fftw_ + 2 * fft_size, 0.0f);
-                while (next < static_cast<std::size_t>(count)
-                       && points[next].pos / block == p) {
-                    fftw_[2 * (points[next].pos - p * block)] +=
-                            points[next].gain * ir_gain_;
-                    next++;
                 }
                 fft_complex(fftw_, static_cast<int>(fft_size));
                 store_partition(p, pass == 0, max_bin);
@@ -505,7 +478,6 @@ private:
     float ir_gain_                    = 1.0f;
     float output_gain_                = 1.0f;
 
-    std::vector<PlateTap> points_; // the build's tap buffer (stack is small)
     std::vector<int16_t> h_;
     std::vector<int16_t> hist_[2];
     std::vector<float> hist_inv_gain_[2];
@@ -523,7 +495,6 @@ private:
     std::size_t fill_                       = 0;
     std::size_t read_                       = 0;
     float decay_                            = default_decay;
-    int tap_                                = default_taps;
     HighPass hp_l_, hp_r_;
     LowPass lp_l_, lp_r_;
 };
