@@ -161,7 +161,7 @@ public:
 
     Reverb() : h_(max_partitions * row, 0) {
         fftw_ = internal_floats(2 * fft_size);
-        acc_  = internal_floats(2 * fft_size);
+        acc_.assign(2 * fft_size, 0.0f);
         points_.assign(max_taps, PlateTap{});
         for (int ch = 0; ch < 2; ch++) {
             hist_[ch].assign(max_partitions * row, 0);
@@ -176,7 +176,6 @@ public:
 
     ~Reverb() {
         free_internal_floats(fftw_);
-        free_internal_floats(acc_);
     }
 
     Reverb(const Reverb &)            = delete;
@@ -428,7 +427,7 @@ private:
             for (std::size_t k = 0; k < fft_size; k++) {
                 acc_[2 * k + 1] = -acc_[2 * k + 1];
             }
-            fft_complex(acc_, static_cast<int>(fft_size));
+            fft_complex(acc_.data(), static_cast<int>(fft_size));
             const float scale = output_gain_ / static_cast<float>(fft_size);
             for (std::size_t i = 0; i < block; i++) {
                 out_[ch][i]  = tail_[ch][i] + acc_[2 * i] * scale;
@@ -457,7 +456,7 @@ private:
     std::vector<int16_t> hist_[2];
     std::vector<float> hist_inv_gain_[2];
     float *fftw_ = nullptr;
-    float *acc_  = nullptr;
+    std::vector<float> acc_;
     std::vector<float> in_[2], out_[2], tail_[2];
     std::size_t partitions_ = 0;
     std::size_t hist_head_  = 0;
