@@ -20,9 +20,13 @@
 #endif
 
 #if defined(ESP_PLATFORM)
-// Once, for the largest N that will be used.
+// Once, for the largest N that will be used. esp-dsp's table must be
+// sized to the configured maximum (CONFIG_DSP_MAX_FFT_SIZE), not to the
+// transform actually used: a table sized to N=2048 is read past its end
+// by the N=2048 transform, and the garbage twiddles gave a metallic tail.
 inline void fft_complex_init(int n) {
-    dsps_fft2r_init_fc32(nullptr, n);
+    (void) n;
+    dsps_fft2r_init_fc32(nullptr, CONFIG_DSP_MAX_FFT_SIZE);
 }
 inline void fft_complex(float *data, int n) {
     dsps_fft2r_fc32(data, n);
