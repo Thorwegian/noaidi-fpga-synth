@@ -1,0 +1,260 @@
+// effects.cpp — the firmware's effects (see effects.h)
+//
+// Copyright © 2026 Thor H. Linløkken <thj@thj.no>
+// License: CERN-OHL-S v2
+
+#include "effects.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+
+#include "freertos/FreeRTOS.h"
+
+#include "console.h"
+#include "effects_engine.hpp"
+#include "external_heap.hpp"
+#include "midi_clock.h"
+
+namespace {
+
+effects::Scene scene; // guarded by scene_mux: written by SysEx and the console
+portMUX_TYPE scene_mux = portMUX_INITIALIZER_UNLOCKED;
+
+// The engine's delay lines are seconds of 48 kHz float stereo, in the
+// PSRAM: built in effects_init under the external heap's scope. The TDM
+// task is the only task that touches it after that.
+std::unique_ptr<effects::Engine> engine;
+effects::Scene engine_scene; // what the engine was last configured with
+float engine_bpm = 0.0f;
+
+bool same(const effects::Scene &a, const effects::Scene &b) {
+    for (int s = 0; s < effects::sends; s++) {
+        if (a.send[s].effect != b.send[s].effect
+            || a.send[s].param != b.send[s].param) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool parse_effect(const char *text, int &number) {
+    if (std::strcmp(text, "off") == 0) {
+        number = 0;
+        return true;
+    }
+    if (std::strcmp(text, "delay") == 0) {
+        number = 1;
+        return true;
+    }
+    if (std::strcmp(text, "reverb") == 0) {
+        number = 2;
+        return true;
+    }
+    if (std::strcmp(text, "chorus") == 0) {
+        number = 3;
+        return true;
+    }
+    char *end    = nullptr;
+    const long n = std::strtol(text, &end, 10);
+    if (end == text || *end != '\0' || n < 0 || n > 3) {
+        return false;
+    }
+    number = static_cast<int>(n);
+    return true;
+}
+
+const char *usage =
+        "usage: effects | effects <1|2> <off|delay|reverb|chorus> | "
+        "effects <1|2> <param 0..7> <value 0..127>";
+
+void print_scene() {
+    const float bpm = midi_clock_bpm();
+    std::printf("  effects, %.1f BPM (the Delay's times follow it)\n", bpm);
+    effects::Scene snapshot;
+    portENTER_CRITICAL(&scene_mux);
+    snapshot = scene;
+    portEXIT_CRITICAL(&scene_mux);
+    for (int s = 0; s < effects::sends; s++) {
+        const effects::SendState &slot = snapshot.send[s];
+        std::printf("  send %d: %s", s + 1, effects::id_name(slot.effect));
+        if (slot.effect == effects::Id::delay) {
+            const int tl = slot.param[effects::delay_param_time_left];
+            const int tr = slot.param[effects::delay_param_time_right];
+            const int fb = slot.param[effects::delay_param_feedback];
+            std::printf(", time left %d (%.0f ms), time right %d (%.0f ms), "
+                        "feedback %d (%.2f)",
+                        tl, effects::division_seconds(tl, bpm) * 1000.0f, tr,
+                        effects::division_seconds(tr, bpm) * 1000.0f, fb,
+                        effects::delay_feedback_from_param(
+                                static_cast<uint8_t>(fb)));
+        } else if (slot.effect == effects::Id::chorus) {
+            const int rate = slot.param[effects::chorus_param_rate];
+            std::printf(", rate %d (%.2f Hz)", rate,
+                        effects::chorus_rate_from_param(
+                                static_cast<uint8_t>(rate)));
+        }
+        std::printf("\n");
+    }
+}
+
+bool parse_long(const char *text, long &value) {
+    char *end = nullptr;
+    value     = std::strtol(text, &end, 10);
+    return end != text && *end == '\0';
+}
+
+int cmd_effects(int argc, char **argv) {
+    long send = 0, param = 0, value = 0;
+    if (argc == 3) {
+        int effect = 0;
+        if (!parse_long(argv[1], send) || send < 1 || send > 2
+            || !parse_effect(argv[2], effect)) {
+            std::printf("%s\n", usage);
+            return 1;
+        }
+        effects_select(static_cast<int>(send - 1), effect);
+    } else if (argc == 4) {
+        if (!parse_long(argv[1], send) || send < 1 || send > 2
+            || !parse_long(argv[2], param) || param < 0
+            || param >= effects::param_count || !parse_long(argv[3], value)
+            || value < 0 || value > 127) {
+            std::printf("%s\n", usage);
+            return 1;
+        }
+        if (!effects_set_param(static_cast<int>(send - 1),
+                               static_cast<int>(param),
+                               static_cast<int>(value))) {
+            std::printf("effects: send %ld has no effect selected\n", send);
+        }
+    } else if (argc != 1) {
+        std::printf("%s\n", usage);
+        return 1;
+    }
+    print_scene();
+    return 0;
+}
+
+void complete_effects(int argi, const char *prefix, void (*add)(const char *)) {
+    static const char *const s_effects[] = {"off", "delay", "reverb", "chorus"};
+    if (argi == 1) {
+        if (std::strncmp("1", prefix, std::strlen(prefix)) == 0) {
+            add("1");
+        }
+        if (std::strncmp("2", prefix, std::strlen(prefix)) == 0) {
+            add("2");
+        }
+    } else if (argi == 2) {
+        for (const char *name : s_effects) {
+            if (std::strncmp(name, prefix, std::strlen(prefix)) == 0) {
+                add(name);
+            }
+        }
+    }
+}
+
+const console_cmd_t effects_command = {
+        "effects", "[<send 1|2> <effect> | <send 1|2> <param> <value>]",
+        "the send effects: the scene's effect per send and its parameters "
+        "(delay: 0 time left, 1 time right, 2 feedback; chorus: 0 rate)",
+        cmd_effects, complete_effects};
+
+constexpr float word_to_float(int32_t word) {
+    return static_cast<float>(word) * (1.0f / 16384.0f);
+}
+
+int32_t float_to_word(float x) {
+    const float scaled = x * 16384.0f;
+    if (scaled >= 2147483647.0f) {
+        return 2147483647;
+    }
+    if (scaled <= -2147483648.0f) {
+        return -2147483647 - 1;
+    }
+    return static_cast<int32_t>(std::lrintf(scaled));
+}
+
+} // namespace
+
+extern "C" void effects_init(void) {
+    {
+        ExternalHeap external;
+        engine = std::make_unique<effects::Engine>();
+    }
+    console_register(&effects_command);
+}
+
+extern "C" bool effects_select(int send, int effect_number) {
+    if (send < 0 || send >= effects::sends || effect_number < 0
+        || effect_number > 3) {
+        return false;
+    }
+    portENTER_CRITICAL(&scene_mux);
+    effects::select_effect(scene.send[send],
+                           static_cast<effects::Id>(effect_number));
+    portEXIT_CRITICAL(&scene_mux);
+    return true;
+}
+
+extern "C" bool effects_set_param(int send, int param, int value) {
+    if (send < 0 || send >= effects::sends || param < 0
+        || param >= effects::param_count || value < 0 || value > 127) {
+        return false;
+    }
+    portENTER_CRITICAL(&scene_mux);
+    if (scene.send[send].effect == effects::Id::off) {
+        portEXIT_CRITICAL(&scene_mux);
+        return false;
+    }
+    scene.send[send].param[param] = static_cast<uint8_t>(value);
+    portEXIT_CRITICAL(&scene_mux);
+    return true;
+}
+
+extern "C" void effects_process_chunk(const int32_t *const send_left[2],
+                                      const int32_t *const send_right[2],
+                                      int32_t *wet_left, int32_t *wet_right,
+                                      int frames) {
+    constexpr std::size_t n = effects::Engine::frames_96;
+    if (frames != static_cast<int>(n)) {
+        for (int i = 0; i < frames; i++) {
+            wet_left[i]  = 0;
+            wet_right[i] = 0;
+        }
+        return;
+    }
+    effects::Scene local;
+    portENTER_CRITICAL(&scene_mux);
+    local = scene;
+    portEXIT_CRITICAL(&scene_mux);
+    const float bpm = midi_clock_bpm();
+    if (bpm != engine_bpm || !same(local, engine_scene)) {
+        engine->configure(local, bpm);
+        engine_scene = local;
+        engine_bpm   = bpm;
+    }
+
+    float in_l[effects::sends][n];
+    float in_r[effects::sends][n];
+    for (int s = 0; s < effects::sends; s++) {
+        for (std::size_t i = 0; i < n; i++) {
+            in_l[s][i] = word_to_float(send_left[s][i]);
+            in_r[s][i] = word_to_float(send_right[s][i]);
+        }
+    }
+    const float *left[effects::sends];
+    const float *right[effects::sends];
+    for (int s = 0; s < effects::sends; s++) {
+        left[s]  = in_l[s];
+        right[s] = in_r[s];
+    }
+    float out_l[n];
+    float out_r[n];
+    engine->process(left, right, out_l, out_r);
+    for (std::size_t i = 0; i < n; i++) {
+        wet_left[i]  = float_to_word(out_l[i]);
+        wet_right[i] = float_to_word(out_r[i]);
+    }
+}

@@ -38,6 +38,7 @@
 #include "freertos/task.h"
 
 #include "console.h"
+#include "effects.h"
 #include "external_heap.hpp"
 #include "tdm_slots.hpp"
 
@@ -81,12 +82,17 @@ i2s_chan_handle_t rx1_handle = nullptr;
 
 std::unique_ptr<tdm::DelayLine> delay_line;
 
+// The effects' wet pair for a chunk, and the chunk's send pairs.
+using Pair   = std::array<int32_t, dma_frame_num>;
+Pair send1_l = {}, send1_r = {}, send2_l = {}, send2_r = {};
+Pair wet_l = {}, wet_r = {};
+
 // What the console reads and writes; the task is the only writer of the
 // counters and the words.
 struct Status {
     std::atomic<uint32_t> frames{0};
     std::atomic<uint32_t> gaps{0};
-    std::atomic<tdm::ReturnSource> source{tdm::ReturnSource::send1};
+    std::atomic<tdm::ReturnSource> source{tdm::ReturnSource::effects};
     std::array<std::atomic<uint32_t>, tdm::slots_per_frame * 2> words{};
 };
 
@@ -157,9 +163,37 @@ void tdm_task(void *) {
             continue;
         }
 
-        tdm::build_return(line0, line1, back,
-                          status.source.load(std::memory_order_relaxed));
-        tdm::delay_return(back, *delay_line);
+        const tdm::ReturnSource source =
+                status.source.load(std::memory_order_relaxed);
+        tdm::build_return(line0, line1, back, source);
+        if (source == tdm::ReturnSource::effects) {
+            for (int i = 0; i < dma_frame_num; i++) {
+                const size_t frame =
+                        static_cast<size_t>(i) * tdm::slots_per_frame;
+                send1_l[i] =
+                        static_cast<int32_t>(line0[frame + tdm::send1_left]);
+                send1_r[i] =
+                        static_cast<int32_t>(line0[frame + tdm::send1_right]);
+                send2_l[i] =
+                        static_cast<int32_t>(line1[frame + tdm::send2_left]);
+                send2_r[i] =
+                        static_cast<int32_t>(line1[frame + tdm::send2_right]);
+            }
+            const int32_t *const left[2]  = {send1_l.data(), send2_l.data()};
+            const int32_t *const right[2] = {send1_r.data(), send2_r.data()};
+            effects_process_chunk(left, right, wet_l.data(), wet_r.data(),
+                                  dma_frame_num);
+            for (int i = 0; i < dma_frame_num; i++) {
+                const size_t frame =
+                        static_cast<size_t>(i) * tdm::slots_per_frame;
+                back[frame + tdm::return_left] =
+                        static_cast<uint32_t>(wet_l[i]);
+                back[frame + tdm::return_right] =
+                        static_cast<uint32_t>(wet_r[i]);
+            }
+        } else {
+            tdm::delay_return(back, *delay_line);
+        }
 
         size_t written        = 0;
         const esp_err_t wrote = i2s_channel_write(
@@ -192,13 +226,17 @@ const char *source_name(tdm::ReturnSource source) {
         return "nothing";
     case tdm::ReturnSource::probe:
         return "the probe words (1.0 left, 0.5 right)";
+    case tdm::ReturnSource::effects:
+        return "the effects";
     }
     return "?";
 }
 
 int cmd_tdm(int argc, char **argv) {
     if (argc == 3 && std::strcmp(argv[1], "echo") == 0) {
-        if (std::strcmp(argv[2], "send1") == 0) {
+        if (std::strcmp(argv[2], "effects") == 0) {
+            status.source.store(tdm::ReturnSource::effects);
+        } else if (std::strcmp(argv[2], "send1") == 0) {
             status.source.store(tdm::ReturnSource::send1);
         } else if (std::strcmp(argv[2], "send2") == 0) {
             status.source.store(tdm::ReturnSource::send2);
@@ -208,7 +246,7 @@ int cmd_tdm(int argc, char **argv) {
             status.source.store(tdm::ReturnSource::probe);
         } else {
             std::printf(
-                    "usage: tdm [echo send1|send2|off|probe | delay <ms>]\n");
+                    "usage: tdm [echo effects|send1|send2|off|probe | delay <ms>]\n");
             return 1;
         }
     } else if (argc == 3 && std::strcmp(argv[1], "delay") == 0) {
@@ -221,7 +259,8 @@ int cmd_tdm(int argc, char **argv) {
         }
         delay_line->set_delay(static_cast<std::size_t>(ms) * frames_per_ms);
     } else if (argc != 1) {
-        std::printf("usage: tdm [echo send1|send2|off|probe | delay <ms>]\n");
+        std::printf(
+                "usage: tdm [echo effects|send1|send2|off|probe | delay <ms>]\n");
         return 1;
     }
 
@@ -246,7 +285,8 @@ int cmd_tdm(int argc, char **argv) {
 }
 
 void complete_tdm(int argi, const char *prefix, void (*add)(const char *)) {
-    static const char *const sources[] = {"send1", "send2", "off", "probe"};
+    static const char *const sources[] = {"effects", "send1", "send2", "off",
+                                          "probe"};
     if (argi == 1) {
         if (std::strncmp("echo", prefix, std::strlen(prefix)) == 0) {
             add("echo");
@@ -264,7 +304,7 @@ void complete_tdm(int argi, const char *prefix, void (*add)(const char *)) {
 }
 
 const console_cmd_t tdm_command = {
-        "tdm", "[echo send1|send2|off|probe | delay <ms>]",
+        "tdm", "[echo effects|send1|send2|off|probe | delay <ms>]",
         "the TDM bus to the FPGA: frames read and the last frame's words; "
         "echo names what the return carries, delay how late it is",
         cmd_tdm, complete_tdm};

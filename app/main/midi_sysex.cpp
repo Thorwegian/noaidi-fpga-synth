@@ -10,6 +10,7 @@
 #include "esp_log.h"
 
 #include "event_bus.h"
+#include "effects.h"
 
 namespace {
 
@@ -45,6 +46,37 @@ void midi_sysex_received(const uint8_t *payload, uint8_t length,
         evt.kind   = EVT_SYNC;
         evt.source = source;
         event_bus_publish(&evt);
+        break;
+    }
+    case MIDI_SYSEX_OP_EFFECT_SELECT: {
+        // send (1, 2), effect number
+        if (length < signature_length + 3) {
+            ESP_LOGW(tag, "effect select: too short (%u bytes)",
+                     static_cast<unsigned>(length));
+            break;
+        }
+        const int send   = payload[signature_length + 1];
+        const int effect = payload[signature_length + 2];
+        if (!effects_select(send - 1, effect)) {
+            ESP_LOGW(tag, "effect select: send %d, effect %d: out of range",
+                     send, effect);
+        }
+        break;
+    }
+    case MIDI_SYSEX_OP_EFFECT_PARAM: {
+        // send (1, 2), parameter, value
+        if (length < signature_length + 4) {
+            ESP_LOGW(tag, "effect param: too short (%u bytes)",
+                     static_cast<unsigned>(length));
+            break;
+        }
+        const int send  = payload[signature_length + 1];
+        const int param = payload[signature_length + 2];
+        const int value = payload[signature_length + 3];
+        if (!effects_set_param(send - 1, param, value)) {
+            ESP_LOGW(tag, "effect param: send %d, param %d, value %d: refused",
+                     send, param, value);
+        }
         break;
     }
     default:

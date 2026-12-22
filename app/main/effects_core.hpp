@@ -39,7 +39,7 @@ inline float read_line(const std::vector<float> &line, std::size_t write,
     const float pos        = static_cast<float>(write) - delay;
     const long whole       = static_cast<long>(std::floor(pos));
     const float frac       = pos - static_cast<float>(whole);
-    const long n          = static_cast<long>(size);
+    const long n           = static_cast<long>(size);
     const std::size_t i0   = static_cast<std::size_t>(((whole % n) + n) % n);
     const std::size_t i1   = (i0 + 1) % size;
     const float a          = line[i0];
@@ -66,7 +66,7 @@ inline constexpr Division divisions[] = {
         {"1/4 triplet", 2.0f / 3}, // 8
         {"1/16 dotted", 0.375f},   // 9
 };
-inline constexpr int division_count    = sizeof(divisions) / sizeof(divisions[0]);
+inline constexpr int division_count = sizeof(divisions) / sizeof(divisions[0]);
 inline constexpr int delay_left_default  = 2; // 1/4
 inline constexpr int delay_right_default = 1; // 1/8
 
@@ -112,6 +112,40 @@ private:
     LowPass lp_;
 };
 
+// Second-order IIR (RBJ's low-pass), transposed direct form II. The
+// decimator runs it at 96 kHz: one biquad at 20 kHz is not a steep
+// anti-alias filter, only what keeps the top of the send out of the
+// effect's way (nothing above about 16 kHz matters to the effects).
+class Biquad {
+public:
+    void set_lowpass(float fc, float fs, float q = 0.70710678f) {
+        const float w0    = 2.0f * pi * fc / fs;
+        const float cosw0 = std::cos(w0);
+        const float alpha = std::sin(w0) / (2.0f * q);
+        const float a0    = 1.0f + alpha;
+        b0_               = (1.0f - cosw0) * 0.5f / a0;
+        b1_               = (1.0f - cosw0) / a0;
+        b2_               = b0_;
+        a1_               = -2.0f * cosw0 / a0;
+        a2_               = (1.0f - alpha) / a0;
+    }
+    float process(float x) {
+        const float y = b0_ * x + s1_;
+        s1_           = b1_ * x - a1_ * y + s2_;
+        s2_           = b2_ * x - a2_ * y;
+        return y;
+    }
+    void reset() {
+        s1_ = 0.0f;
+        s2_ = 0.0f;
+    }
+
+private:
+    float b0_ = 1.0f, b1_ = 0.0f, b2_ = 0.0f;
+    float a1_ = 0.0f, a2_ = 0.0f;
+    float s1_ = 0.0f, s2_ = 0.0f;
+};
+
 // --- Delay --------------------------------------------------------------
 // Stereo feedback delay, a time and its own filter state a channel.
 class Delay {
@@ -121,8 +155,7 @@ public:
     static constexpr float default_highpass  = 300.0f;
     static constexpr float default_lowpass   = 5000.0f;
 
-    Delay()
-        : left_(capacity(), 0.0f), right_(capacity(), 0.0f) {
+    Delay() : left_(capacity(), 0.0f), right_(capacity(), 0.0f) {
         set_times(0.5f, 0.25f);
         set_tone(default_highpass, default_lowpass);
     }
@@ -133,7 +166,8 @@ public:
     }
 
     void set_feedback(float feedback) {
-        feedback_ = feedback < 0.0f ? 0.0f : (feedback > 0.95f ? 0.95f : feedback);
+        feedback_ =
+                feedback < 0.0f ? 0.0f : (feedback > 0.95f ? 0.95f : feedback);
     }
 
     void set_tone(float highpass_hz, float lowpass_hz) {
@@ -151,9 +185,9 @@ public:
             const float d_r = read_line(right_, write_, delay_r_);
             const float f_l = lp_l_.process(hp_l_.process(d_l));
             const float f_r = lp_r_.process(hp_r_.process(d_r));
-            left_[write_]  = in_l[i] + feedback_ * f_l;
-            right_[write_] = in_r[i] + feedback_ * f_r;
-            write_         = (write_ + 1) % capacity();
+            left_[write_]   = in_l[i] + feedback_ * f_l;
+            right_[write_]  = in_r[i] + feedback_ * f_r;
+            write_          = (write_ + 1) % capacity();
             out_l[i] += f_l;
             out_r[i] += f_r;
         }
@@ -194,13 +228,12 @@ private:
 // --- Chorus -------------------------------------------------------------
 class Chorus {
 public:
-    static constexpr float base_delay_seconds  = 0.012f;
-    static constexpr float depth_seconds       = 0.003f;
-    static constexpr float default_rate_hz     = 0.6f;
-    static constexpr float max_delay_seconds   = 0.030f;
+    static constexpr float base_delay_seconds = 0.012f;
+    static constexpr float depth_seconds      = 0.003f;
+    static constexpr float default_rate_hz    = 0.6f;
+    static constexpr float max_delay_seconds  = 0.030f;
 
-    Chorus()
-        : left_(capacity(), 0.0f), right_(capacity(), 0.0f) {}
+    Chorus() : left_(capacity(), 0.0f), right_(capacity(), 0.0f) {}
 
     void set_rate(float hz) {
         rate_ = hz;

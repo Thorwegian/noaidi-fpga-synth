@@ -54,9 +54,20 @@ working that hard.
   is on only while a charger is in it.
 - **The TDM bus:** `tdm` prints the frames read from the FPGA, the failed
   reads, the last frame's words on both lines, what the return carries and
-  its delay; `tdm echo send1|send2|off|probe` names what the return line
-  carries back (`probe`: two fixed words to read the path's alignment) and
-  `tdm delay <ms>` (0 to 1000) how much later it goes.
+  its delay; `tdm echo effects|send1|send2|off|probe` names what the return
+  line carries back (`effects` is the normal path, the sends through the
+  scene's effects; `probe`: two fixed words to read the path's alignment)
+  and `tdm delay <ms>` (0 to 1000) how much later the echo modes go.
+- **The tempo clock:** `tempo` shows the tempo in use, which source drives
+  it (the internal BPM, or MIDI clock from any input, falling back to the
+  internal BPM after 1.5 s of silence) and running or stopped;
+  `tempo <bpm>` (20 to 300) sets the internal tempo, `tempo internal` or
+  `tempo external` picks the source.
+- **The effects:** `effects` shows each send's effect and parameters;
+  `effects <1|2> <off|delay|reverb|chorus>` selects the send's effect (its
+  defaults load with it); `effects <1|2> <param 0..7> <value 0..127>` sets
+  a parameter (Delay: 0 time left, 1 time right, 2 feedback; Chorus: 0
+  rate).
 - **Paths:** absolute from the storage root (`/Presets/User`) or
   relative to the working folder in the prompt, with `.` and `..`,
   taken literally (extensions included). Quote names with spaces, or let

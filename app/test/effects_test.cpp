@@ -62,10 +62,10 @@ int main() {
     d.set_feedback(0.35f);
     // 2.2 s: enough for two 500 ms repeats
     const std::size_t count = 105600;
-    std::vector<float> in_l(count, 0.0f), in_r(count, 0.0f),
-            out_l(count, 0.0f), out_r(count, 0.0f);
-    in_l[0]  = 1.0f;
-    in_r[0]  = 1.0f;
+    std::vector<float> in_l(count, 0.0f), in_r(count, 0.0f), out_l(count, 0.0f),
+            out_r(count, 0.0f);
+    in_l[0] = 1.0f;
+    in_r[0] = 1.0f;
     d.process(in_l.data(), in_r.data(), out_l.data(), out_r.data(), count);
     check(near(peak(out_l, 24000, 24010), 1.0f, 0.1f),
           "the impulse returns on the left 500 ms later");
@@ -92,12 +92,14 @@ int main() {
         std::vector<float> sin_l(n), sin_r(n), lo_l(n, 0.0f), lo_r(n, 0.0f),
                 hi_l(n, 0.0f), hi_r(n, 0.0f);
         for (std::size_t i = 0; i < n; i++) {
-            sin_l[i] = std::sin(2.0f * effects::pi * 50.0f * i / effects::sample_rate);
+            sin_l[i] = std::sin(2.0f * effects::pi * 50.0f * i
+                                / effects::sample_rate);
             sin_r[i] = sin_l[i];
         }
         low.process(sin_l.data(), sin_r.data(), lo_l.data(), lo_r.data(), n);
         for (std::size_t i = 0; i < n; i++) {
-            sin_l[i] = std::sin(2.0f * effects::pi * 1000.0f * i / effects::sample_rate);
+            sin_l[i] = std::sin(2.0f * effects::pi * 1000.0f * i
+                                / effects::sample_rate);
             sin_r[i] = sin_l[i];
         }
         high.process(sin_l.data(), sin_r.data(), hi_l.data(), hi_r.data(), n);
@@ -118,9 +120,9 @@ int main() {
         in_l[0] = 1.0f;
         in_r[0] = 1.0f;
         c.process(in_l.data(), in_r.data(), out_l.data(), out_r.data(), 4800);
-        const float left = peak(out_l, 0, 4800);
+        const float left  = peak(out_l, 0, 4800);
         const float right = peak(out_r, 0, 4800);
-        std::size_t at = 0;
+        std::size_t at    = 0;
         for (std::size_t i = 0; i < 4800; i++) {
             if (std::fabs(out_l[i]) > 0.5f) {
                 at = i;

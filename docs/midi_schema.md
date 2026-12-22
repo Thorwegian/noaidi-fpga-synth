@@ -180,8 +180,8 @@ the way a hardware synth's panel does.
 
 ## SysEx
 
-The frame and the state request are implemented; the raw ops are
-decided, not implemented.
+The frame, the state request and the effect ops (0x20, 0x21) are
+implemented; the raw ops are decided, not implemented.
 
 Frame: `F0 7D 4E 4F <op> <payload…> F7` — `7D` is the
 educational/non-commercial manufacturer ID, `4E 4F` = "NO" as a
@@ -197,6 +197,8 @@ engine link can do, addressable from a sequencer):
 | 0x02 | register, w32 | register or sink-word write (queued, applied at the swap) |
 | 0x03 | pc, w36 | CSP program word write (while the CSP is held) |
 | 0x10 | — | **state request** (implemented): the synth sends the whole preset as CCs to every output, the asker's included ("Parameter feedback" above); the O.S.C. runner sends it after it links, the panel's SYNC button too |
+| 0x20 | send (1..2), effect (0..3) | **effect select**: the send's slot runs the effect — 0 off, 1 delay, 2 reverb, 3 chorus; selecting loads the effect's defaults (Delay: 1/4 left, 1/8 right, feedback 0.35; Chorus: 0.60 Hz) |
+| 0x21 | send (1..2), param (0..7), value (0..127) | **effect parameter**: Delay 0 time left, 1 time right (division index 0..9), 2 feedback (0..127 → 0..0.95); Chorus 0 rate (0..127 → 0.05..2.0 Hz) |
 | 0x7F | — | identity request → reply with the firmware build name (branch@commit, the boot banner's string) |
 
 The raw ops reach everything the engine link can write. Structured

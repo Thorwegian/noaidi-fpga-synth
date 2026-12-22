@@ -104,6 +104,8 @@ MIDI_CLOCK_TEST = $(HOST_DIR)/midi_clock_test
 MIDI_CLOCK_TEST_CXX = app/test/midi_clock_test.cpp
 EFFECTS_TEST = $(HOST_DIR)/effects_test
 EFFECTS_TEST_CXX = app/test/effects_test.cpp
+EFFECTS_ENGINE_TEST = $(HOST_DIR)/effects_engine_test
+EFFECTS_ENGINE_TEST_CXX = app/test/effects_engine_test.cpp
 CC_MAP_TEST = $(HOST_DIR)/cc_map_test
 CC_MAP_TEST_CXX = app/test/cc_map_test.cpp app/main/cc_map.cpp app/main/preset.cpp app/main/preset_units.cpp app/main/preset_file.cpp app/main/safe_file.cpp
 # The graph model's own test: a host model of the diagram and its bounds,
@@ -204,6 +206,8 @@ fw-test: format-check $(FW_TEST_C) $(FW_TEST_CXX)
 	$(MIDI_CLOCK_TEST)
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(EFFECTS_TEST) $(EFFECTS_TEST_CXX)
 	$(EFFECTS_TEST)
+	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(EFFECTS_ENGINE_TEST) $(EFFECTS_ENGINE_TEST_CXX)
+	$(EFFECTS_ENGINE_TEST)
 
 # The format check: one script, which the ESP-IDF build runs too
 # (app/main/CMakeLists.txt), so a build outside make cannot skip it.

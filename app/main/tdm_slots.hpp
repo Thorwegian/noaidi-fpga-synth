@@ -37,14 +37,15 @@ constexpr int return_right = 2; // the return
 // output's format (Q18.14 in 32 bits), and the return's format is the
 // same, so a send echoes into the return bit for bit. `probe` is two fixed
 // words for reading the path's alignment: 1.0 left and 0.5 right.
-enum class ReturnSource : uint8_t { off, send1, send2, probe };
+enum class ReturnSource : uint8_t { effects, send1, send2, off, probe };
 
 // The probe's words, Q18.14: 1.0 and 0.5.
 constexpr uint32_t probe_left  = 1u << 14;
 constexpr uint32_t probe_right = 1u << 13;
 
 // The return chunk for a chunk of line 0 and line 1: the named send's left
-// and right words in the return's slots, every other slot zero.
+// and right words in the return's slots, every other slot zero. `effects`
+// leaves the return's slots zero for effects.cpp to fill.
 template <std::size_t N>
 void build_return(const std::array<uint32_t, N> &line0,
                   const std::array<uint32_t, N> &line1,
