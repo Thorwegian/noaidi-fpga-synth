@@ -1,5 +1,9 @@
 ## The USB device stack on the chip's USB-OTG controller: TinyUSB, wrapped by
 ## Espressif for ESP-IDF (esp_tinyusb). The MIDI class comes from TinyUSB
 ## itself; esp_tinyusb supplies the driver install, the task and the PHY.
+##
+## Espressif's DSP library (esp-dsp) supplies the fixed-point (16-bit) FFT
+## the reverb's convolution runs on (dsps_fft2r_sc16).
 dependencies:
   esp_tinyusb: "~3.0.0"
+  espressif/esp-dsp: "^1.5.0"

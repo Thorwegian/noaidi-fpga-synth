@@ -35,8 +35,9 @@ public:
 
     // Takes the scene and the tempo; the Delay's times follow in seconds.
     void configure(const Scene &scene, float bpm) {
-        scene_ = scene;
-        bpm_   = bpm > 0.0f ? bpm : 120.0f;
+        scene_           = scene;
+        bpm_             = bpm > 0.0f ? bpm : 120.0f;
+        bool reverb_used = false;
         for (int s = 0; s < sends; s++) {
             const SendState &slot = scene_.send[s];
             switch (slot.effect) {
@@ -57,16 +58,28 @@ public:
                         chorus_rate_from_param(slot.param[chorus_param_rate]));
                 break;
             case Id::reverb:
-                reverb_[s].build(
-                        reverb_decay_from_param(slot.param[reverb_param_decay]),
-                        reverb_taps_from_param(slot.param[reverb_param_taps]));
-                reverb_[s].set_tone(Reverb::default_highpass,
-                                    Reverb::default_lowpass);
+                // One plate for the rack: built once from the first send
+                // that selects it; the second send's numbers do not reach it.
+                if (!reverb_used) {
+                    reverb_used       = true;
+                    const float decay = reverb_decay_from_param(
+                            slot.param[reverb_param_decay]);
+                    const int taps = reverb_taps_from_param(
+                            slot.param[reverb_param_taps]);
+                    if (decay != reverb_decay_ || taps != reverb_taps_) {
+                        reverb_.build(decay, taps);
+                        reverb_decay_ = decay;
+                        reverb_taps_  = taps;
+                    }
+                    reverb_.set_tone(Reverb::default_highpass,
+                                     Reverb::default_lowpass);
+                }
                 break;
             default:
                 break;
             }
         }
+        reverb_used_ = reverb_used;
     }
 
     const Scene &scene() const {
@@ -97,13 +110,24 @@ public:
                 chorus_[s].process(in_l[s].data(), in_r[s].data(), wet_l.data(),
                                    wet_r.data(), frames_48);
                 break;
-            case Id::reverb:
-                reverb_[s].process(in_l[s].data(), in_r[s].data(), wet_l.data(),
-                                   wet_r.data(), frames_48);
-                break;
             default:
                 break;
             }
+        }
+        if (reverb_used_) {
+            // The sends that chose the Reverb sum into the one plate.
+            std::array<float, frames_48> rv_l{}, rv_r{};
+            for (int s = 0; s < sends; s++) {
+                if (scene_.send[s].effect != Id::reverb) {
+                    continue;
+                }
+                for (std::size_t i = 0; i < frames_48; i++) {
+                    rv_l[i] += in_l[s][i];
+                    rv_r[i] += in_r[s][i];
+                }
+            }
+            reverb_.process(rv_l.data(), rv_r.data(), wet_l.data(),
+                            wet_r.data(), frames_48);
         }
         for (std::size_t i = 0; i < frames_48; i++) {
             wet_left[2 * i]  = wet_l[i];
@@ -121,10 +145,10 @@ public:
         for (int s = 0; s < sends; s++) {
             delay_[s].reset();
             chorus_[s].reset();
-            reverb_[s].reset();
             down_l_[s].reset();
             down_r_[s].reset();
         }
+        reverb_.reset();
         prev_l_ = 0.0f;
         prev_r_ = 0.0f;
     }
@@ -147,7 +171,10 @@ private:
     float bpm_ = 120.0f;
     Delay delay_[sends];
     Chorus chorus_[sends];
-    Reverb reverb_[sends];
+    Reverb reverb_;
+    bool reverb_used_   = false;
+    float reverb_decay_ = 0.0f;
+    int reverb_taps_    = 0;
     Biquad down_l_[sends], down_r_[sends];
     float prev_l_ = 0.0f;
     float prev_r_ = 0.0f;

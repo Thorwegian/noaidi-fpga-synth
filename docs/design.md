@@ -455,7 +455,10 @@ subtract = linear scaling) and just gains a sensitivity amount.
   return out) and I2S1 receiving line 1, four 32-bit slots in Philips TDM.
   The return carries the effects' wet sum (`effects.cpp`): the two sends
   through the scene's effects at 48 kHz, decimated from 96 kHz and
-  interpolated back. The bring-up sources still answer to the console:
+  interpolated back. The Reverb is an impulse convolution: uniform
+  partitioned overlap-add FFT (esp-dsp), blocks of 2048, the partitions'
+  spectra stored 16-bit in the PSRAM (one response table, one history a
+  channel), the generated plate as its default impulse response. The bring-up sources still answer to the console:
   `tdm echo send1|send2|off|probe`, delayed by `tdm delay <ms>` (0 to
   1000).
 - **Output low-pass** (`output_lpf.sv`): a one-pole 6 dB/oct lowpass on the mix,

@@ -1,20 +1,21 @@
-// reverb_test.cpp — the plate reverb on the host: the tap set, its decay
-// and its tone
+// reverb_test.cpp — the FFT-convolution plate reverb on the host
 //
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-//   1. the tap set: sorted, inside the window, unit energy
-//   2. the envelope: the early taps carry more energy than the late ones
-//   3. an impulse comes out at the taps' delays and dies away
+//   1. the generated plate: 400 taps over the window, unit energy, decaying
+//   2. the impulse response: the convolution's output is the direct
+//      convolution with the generated IR (one block of latency)
+//   3. load_ir: a loaded impulse response convolves like the generated one
 //   4. the input's band: 50 Hz mostly gone, 1 kHz through
+//   5. silence in, silence out
 //------------------------------------------------------------------------
 #include <cmath>
 #include <cstdio>
 #include <vector>
 
+#include "effects_core.hpp"
 #include "reverb_core.hpp"
-#include "effects_state.hpp"
 
 namespace {
 
@@ -32,71 +33,136 @@ void check(bool ok, const char *what) {
 } // namespace
 
 int main() {
-    effects::Reverb rv;
-    const float window = effects::Reverb::default_decay * effects::sample_rate;
-
-    // 1. the tap set
-    check(rv.tap_count() == effects::Reverb::default_taps,
-          "the default build draws 400 taps");
-    bool sorted  = true;
-    bool inside  = true;
-    float energy = 0.0f;
-    float early  = 0.0f;
-    float late   = 0.0f;
-    for (int t = 0; t < rv.tap_count(); t++) {
-        const effects::Tap &tap = rv.tap(t);
-        if (t > 0 && tap.delay < rv.tap(t - 1).delay) {
-            sorted = false;
-        }
-        if (tap.delay == 0 || tap.delay >= static_cast<uint32_t>(window)) {
-            inside = false;
-        }
-        energy += tap.gain * tap.gain;
-        if (tap.delay < static_cast<uint32_t>(window / 4)) {
-            early += tap.gain * tap.gain;
-        } else if (tap.delay >= static_cast<uint32_t>(window * 3 / 4)) {
-            late += tap.gain * tap.gain;
-        }
-    }
-    check(sorted, "the taps are sorted by delay");
-    check(inside, "every tap is inside the decay window");
-    check(std::fabs(energy - 1.0f) < 1e-3f,
-          "the taps' energy is normalised to one");
-    check(early > 4.0f * late,
-          "the early quarter carries more energy than the late quarter");
-
-    // 3. an impulse at sample 0: the wet is the impulse response
+    // 1. the generated plate
     {
-        effects::Reverb wide;
-        wide.build(0.5f, 100);
-        wide.set_tone(1.0f, 24000.0f);
-        std::vector<float> in_l(48000, 0.0f), in_r(48000, 0.0f),
-                out_l(48000, 0.0f), out_r(48000, 0.0f);
-        in_l[0] = 1.0f;
-        in_r[0] = 1.0f;
-        wide.process(in_l.data(), in_r.data(), out_l.data(), out_r.data(),
-                     48000);
-        const effects::Tap &first = wide.tap(0);
-        float early_energy = 0.0f, late_energy = 0.0f;
-        for (std::size_t i = 0; i < 48000; i++) {
-            if (i < 12000) {
-                early_energy += out_l[i] * out_l[i];
-            } else {
-                late_energy += out_l[i] * out_l[i];
+        const float decay     = 1.5f;
+        const int taps        = 400;
+        std::vector<float> ir = effects::make_plate_ir(decay, taps);
+        const std::size_t window =
+                static_cast<std::size_t>(decay * effects::sample_rate);
+        check(ir.size() == window, "the IR is as long as the decay window");
+        float energy = 0.0f, early = 0.0f, late = 0.0f;
+        int nonzero = 0;
+        for (std::size_t i = 0; i < ir.size(); i++) {
+            energy += ir[i] * ir[i];
+            if (ir[i] != 0.0f) {
+                nonzero++;
+            }
+            if (i < window / 4) {
+                early += ir[i] * ir[i];
+            } else if (i >= window * 3 / 4) {
+                late += ir[i] * ir[i];
             }
         }
-        std::printf("  first tap at %u, gain %.4f; out there %.4f\n",
-                    first.delay, first.gain, out_l[first.delay]);
-        check(std::fabs(out_l[first.delay]) > 0.0f,
-              "the impulse comes out at the first tap's delay");
-        check(early_energy > 4.0f * late_energy,
-              "the impulse response dies away");
-        check(out_r == out_l, "both channels carry the same impulse response");
+        check(nonzero <= taps && nonzero > taps / 2,
+              "the IR is made of the taps placed in the window");
+        // the taps' squares sum to one; the dense IR may lose a little
+        // when two taps land on the same sample
+        std::printf("  generated IR energy %.4f\n", energy);
+        check(std::fabs(energy - 1.0f) < 0.02f,
+              "the IR's energy is normalised to one");
+        check(early > 4.0f * late,
+              "the early quarter carries more energy than the late quarter");
+    }
+
+    // 2. the convolution equals the direct convolution with the generated IR
+    {
+        const float decay = 0.5f;
+        const int taps    = 100;
+        effects::Reverb rv;
+        rv.set_tone(1.0f, 24000.0f);
+        rv.build(decay, taps);
+        const std::size_t ir_len =
+                static_cast<std::size_t>(decay * effects::sample_rate);
+        check(rv.decay() == decay && rv.tap_count() == taps,
+              "build keeps the decay and the tap count");
+        check(rv.partitions()
+                      == (ir_len + effects::Reverb::block - 1)
+                                 / effects::Reverb::block,
+              "the IR is partitioned into blocks of the FFT's block size");
+
+        const std::vector<float> ir = effects::make_plate_ir(decay, taps);
+        // The filtered impulse, as the Reverb's input filters make it.
+        const std::size_t n = 6 * effects::Reverb::block; // 12288 samples
+        std::vector<float> x(n, 0.0f);
+        x[0] = 1.0f;
+        effects::HighPass hp;
+        effects::LowPass lp;
+        hp.set_corner(1.0f);
+        lp.set_corner(24000.0f);
+        for (auto &v : x) {
+            v = lp.process(hp.process(v));
+        }
+        // Direct convolution: reference = filtered impulse * IR.
+        std::vector<float> ref(n, 0.0f);
+        for (std::size_t i = 0; i < n; i++) {
+            float sum = 0.0f;
+            for (std::size_t j = 0; j < ir.size() && j <= i; j++) {
+                sum += ir[j] * x[i - j];
+            }
+            ref[i] = sum;
+        }
+
+        std::vector<float> in_l(n, 0.0f), in_r(n, 0.0f), out_l(n, 0.0f),
+                out_r(n, 0.0f);
+        in_l[0] = 1.0f; // the raw impulse; the Reverb filters it itself
+        rv.process(in_l.data(), in_r.data(), out_l.data(), out_r.data(), n);
+
+        const std::size_t latency = effects::Reverb::block;
+        float peak = 0.0f, worst = 0.0f;
+        bool quiet_before = true;
+        for (std::size_t i = 0; i < n; i++) {
+            const float want = i >= latency ? ref[i - latency] : 0.0f;
+            peak             = std::fmax(peak, std::fabs(want));
+            worst            = std::fmax(worst, std::fabs(out_l[i] - want));
+            if (i < latency && out_l[i] != 0.0f) {
+                quiet_before = false;
+            }
+        }
+        std::printf("  impulse response: peak %.4f, worst error %.5f "
+                    "(%.1f dB of peak)\n",
+                    peak, worst, 20.0f * std::log10(worst / peak + 1e-12f));
+        check(quiet_before, "the wet is silent until the first block is due");
+        check(worst < 0.02f * peak,
+              "the wet equals the direct convolution with the IR");
+        float right = 0.0f;
+        for (float v : out_r) {
+            right = std::fmax(right, std::fabs(v));
+        }
+        check(right == 0.0f, "a silent right channel gives a silent wet");
+    }
+
+    // 3. load_ir: a loaded impulse response (a one at sample 100)
+    {
+        effects::Reverb rv;
+        rv.set_tone(1.0f, 24000.0f);
+        std::vector<float> ir(512, 0.0f);
+        ir[100] = 1.0f;
+        rv.load_ir(ir.data(), ir.size());
+        check(rv.partitions() == 1, "a 512-sample IR is one partition");
+        const std::size_t n = 4 * effects::Reverb::block;
+        std::vector<float> in_l(n, 0.0f), in_r(n, 0.0f), out_l(n, 0.0f),
+                out_r(n, 0.0f);
+        in_l[0] = 1.0f;
+        rv.process(in_l.data(), in_r.data(), out_l.data(), out_r.data(), n);
+        const std::size_t want_at = effects::Reverb::block + 100;
+        std::size_t at            = 0;
+        float peak                = 0.0f;
+        for (std::size_t i = 0; i < n; i++) {
+            if (std::fabs(out_l[i]) > peak) {
+                peak = std::fabs(out_l[i]);
+                at   = i;
+            }
+        }
+        std::printf("  loaded IR: peak %.4f at %zu (want %zu)\n", peak, at,
+                    want_at);
+        check(at == want_at && peak > 0.8f,
+              "the loaded response comes out at its offset plus one block");
     }
 
     // 4. the input's band: a 50 Hz tone vs a 1 kHz tone
     {
-        const std::size_t n = 48000 * 2;
+        const std::size_t n = 48000; // a second
         float lo = 0.0f, hi = 0.0f;
         for (int pass = 0; pass < 2; pass++) {
             effects::Reverb band;
@@ -108,11 +174,12 @@ int main() {
                                  / effects::sample_rate);
             }
             band.process(in.data(), in.data(), out_l.data(), out_r.data(), n);
-            double sum = 0.0;
-            for (std::size_t i = n - 4800; i < n; i++) {
+            const std::size_t from = n / 2;
+            double sum             = 0.0;
+            for (std::size_t i = from; i < n; i++) {
                 sum += static_cast<double>(out_l[i]) * out_l[i];
             }
-            const float rms = static_cast<float>(std::sqrt(sum / 4800.0));
+            const float rms = static_cast<float>(std::sqrt(sum / (n - from)));
             if (pass == 0) {
                 lo = rms;
             } else {
@@ -127,10 +194,10 @@ int main() {
     // 5. silence in, silence out
     {
         effects::Reverb idle;
-        std::vector<float> zeros(1024, 0.0f);
-        std::vector<float> out_l(1024, 0.0f), out_r(1024, 0.0f);
+        std::vector<float> zeros(4096, 0.0f);
+        std::vector<float> out_l(4096, 0.0f), out_r(4096, 0.0f);
         idle.process(zeros.data(), zeros.data(), out_l.data(), out_r.data(),
-                     1024);
+                     4096);
         bool silent = true;
         for (float v : out_l) {
             silent = silent && v == 0.0f;

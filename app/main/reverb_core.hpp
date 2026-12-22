@@ -1,16 +1,21 @@
-// reverb_core.hpp — the plate reverb: a sparse random-tap impulse response
+// reverb_core.hpp — the plate reverb: an impulse response convolved by FFT
 //
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-// The plate (Thor, 22 December 2026: "hundreds of decaying taps at random
-// intervals ... sounded very smooth") is a finite impulse response of a
-// few hundred taps: positions drawn uniformly across the decay window,
-// exponential envelope falling 60 dB across it, random signs, the sum of
-// the squares normalised to one. The input passes a one-pole high-pass
-// (default 350 Hz) and low-pass (14 kHz) first, so the wet has little bass
-// and stays bright. The taps are sparse, so the work is N multiply-adds a
-// sample a channel (N ~ 400 by default) and the line has no block latency.
+// The plate's impulse response is the generated one (Thor, 22 December
+// 2026: "hundreds of decaying taps at random intervals") or a dense one
+// loaded later (a WAV): the convolution takes an impulse response, whatever
+// made it. The convolution is uniform-partitioned overlap-add: blocks of
+// `block` samples, an FFT of `fft_size` complex points, the response cut
+// into partitions of one block each. The partitions' spectra and the
+// input history are stored as 16-bit pairs (the memory saving: 4 bytes a
+// bin, not 8; one table for the response, one a channel for the history,
+// all in the PSRAM); the multiply-accumulate and the transforms are float
+// (esp-dsp's FFT). The wet is one block late (43 ms at block 2048).
+//
+// The input passes a one-pole high-pass (default 350 Hz) and low-pass
+// (14 kHz) first, so the wet has little bass and stays bright.
 #pragma once
 
 #include <algorithm>
@@ -18,38 +23,122 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 #include "effects_core.hpp"
+#include "fft_complex.hpp"
 
 namespace effects {
 
-struct Tap {
-    uint32_t delay; // in samples
+// A generated plate tap: a position in the decay window and its gain.
+struct PlateTap {
+    uint32_t pos;
     float gain;
 };
 
+// The generated plate: `taps` decaying taps at random positions across
+// the decay window (the envelope falling 60 dB across it), random signs,
+// the sum of the squares normalised to one. Sorted by position; returns
+// how many (taps is clamped to 1..1000).
+inline int make_plate_taps(float decay_seconds, int taps, PlateTap *out) {
+    if (decay_seconds < 0.3f) {
+        decay_seconds = 0.3f;
+    }
+    if (decay_seconds > 6.0f) {
+        decay_seconds = 6.0f;
+    }
+    taps = taps < 1 ? 1 : (taps > 1000 ? 1000 : taps);
+    const std::size_t window =
+            static_cast<std::size_t>(decay_seconds * sample_rate);
+    uint32_t state    = 0x9E3779B9u;
+    const auto random = [&state]() {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        return state;
+    };
+    float energy = 0.0f;
+    for (int t = 0; t < taps; t++) {
+        const uint32_t pos = random() % window;
+        const float env    = std::exp(-6.9078f * static_cast<float>(pos)
+                                      / static_cast<float>(window));
+        const float sign   = (random() & 1u) ? -1.0f : 1.0f;
+        const float magnitude =
+                0.25f
+                + 0.75f * static_cast<float>(random() & 0xFFFFu) / 65535.0f;
+        out[t].pos  = pos;
+        out[t].gain = sign * env * magnitude;
+        energy += out[t].gain * out[t].gain;
+    }
+    if (energy > 0.0f) {
+        const float scale = 1.0f / std::sqrt(energy);
+        for (int t = 0; t < taps; t++) {
+            out[t].gain *= scale;
+        }
+    }
+    std::sort(out, out + taps, [](const PlateTap &a, const PlateTap &b) {
+        return a.pos < b.pos;
+    });
+    return taps;
+}
+
+// The same plate as a dense impulse response (the tests' reference; the
+// firmware builds the partitions straight from the taps).
+inline std::vector<float> make_plate_ir(float decay_seconds, int taps) {
+    if (decay_seconds < 0.3f) {
+        decay_seconds = 0.3f;
+    }
+    if (decay_seconds > 6.0f) {
+        decay_seconds = 6.0f;
+    }
+    PlateTap points[1000];
+    const int n = make_plate_taps(decay_seconds, taps, points);
+    const std::size_t window =
+            static_cast<std::size_t>(decay_seconds * sample_rate);
+    std::vector<float> ir(window, 0.0f);
+    for (int i = 0; i < n; i++) {
+        ir[points[i].pos] += points[i].gain;
+    }
+    return ir;
+}
+
 class Reverb {
 public:
-    static constexpr int max_taps            = 1024;
-    static constexpr float max_decay_seconds = 2.0f;
+    static constexpr std::size_t block = 2048; // 48 kHz samples a block
+    static constexpr std::size_t fft_size =
+            4096; // complex points: twice the block
+    static constexpr std::size_t bins = fft_size / 2 + 1; // 2049
+    static constexpr std::size_t row =
+            bins * 2; // int16 in a partition's spectrum
+    static constexpr float max_decay_seconds = 6.0f;
     static constexpr float min_decay_seconds = 0.3f;
-    static constexpr std::size_t ring_size   = 1u
-                                             << 17; // 131072: 2.73 s at 48 kHz
-    // (a power of two, so the read index is a mask, not a remainder)
-    static constexpr float default_decay    = 1.5f;
-    static constexpr int default_taps       = 400;
-    static constexpr float default_highpass = 350.0f;
-    static constexpr float default_lowpass  = 14000.0f;
-    static constexpr uint32_t default_seed  = 0x9E3779B9u;
+    static constexpr int max_taps            = 1000;
+    static constexpr int default_taps        = 400;
+    static constexpr float default_decay     = 1.5f;
+    static constexpr float default_highpass  = 350.0f;
+    static constexpr float default_lowpass   = 14000.0f;
+    static constexpr std::size_t max_partitions =
+            (static_cast<std::size_t>(max_decay_seconds * sample_rate) + block
+             - 1)
+            / block;
 
-    Reverb() : left_(ring_size, 0.0f), right_(ring_size, 0.0f) {
+    Reverb()
+        : h_(max_partitions * row, 0), fftw_(2 * fft_size, 0.0f),
+          acc_(2 * fft_size, 0.0f) {
+        for (int ch = 0; ch < 2; ch++) {
+            hist_[ch].assign(max_partitions * row, 0);
+            hist_inv_gain_[ch].assign(max_partitions, 0.0f);
+            in_[ch].assign(block, 0.0f);
+            out_[ch].assign(block, 0.0f);
+            tail_[ch].assign(block, 0.0f);
+        }
         set_tone(default_highpass, default_lowpass);
         build(default_decay, default_taps);
     }
 
-    // Draws the impulse response: `taps` taps at random positions across
-    // `decay_seconds`, the envelope falling 60 dB across the window.
+    // The generated plate's impulse response, partitioned straight from
+    // the taps (no dense copy: the build runs with the TDM task's heap).
     void build(float decay_seconds, int taps) {
         if (decay_seconds < min_decay_seconds) {
             decay_seconds = min_decay_seconds;
@@ -57,40 +146,27 @@ public:
         if (decay_seconds > max_decay_seconds) {
             decay_seconds = max_decay_seconds;
         }
-        taps       = taps < 1 ? 1 : (taps > max_taps ? max_taps : taps);
-        decay_     = decay_seconds;
-        tap_count_ = taps;
-        const uint32_t window =
-                static_cast<uint32_t>(decay_seconds * sample_rate);
-        uint32_t state    = default_seed;
-        const auto random = [&state]() {
-            state ^= state << 13;
-            state ^= state >> 17;
-            state ^= state << 5;
-            return state;
-        };
-        float energy = 0.0f;
-        for (int t = 0; t < taps; t++) {
-            const uint32_t position = random() % window;
-            const float env =
-                    std::exp(-6.9078f * static_cast<float>(position) / window);
-            const float sign = (random() & 1u) ? -1.0f : 1.0f;
-            const float magnitude =
-                    0.25f
-                    + 0.75f * static_cast<float>(random() & 0xFFFFu) / 65535.0f;
-            const uint32_t delay = position == 0 ? 1 : position;
-            taps_[t]             = Tap{delay, sign * env * magnitude};
-            energy += taps_[t].gain * taps_[t].gain;
+        taps   = taps < 1 ? 1 : (taps > max_taps ? max_taps : taps);
+        decay_ = decay_seconds;
+        tap_   = taps;
+        const std::size_t window =
+                static_cast<std::size_t>(decay_seconds * sample_rate);
+        partitions_ = (window + block - 1) / block;
+        if (partitions_ == 0) {
+            partitions_ = 1;
         }
-        std::sort(taps_.begin(), taps_.begin() + tap_count_,
-                  [](const Tap &a, const Tap &b) {
-                      return a.delay < b.delay;
-                  });
-        // Normalise so white noise in and the wet have the same power.
-        const float scale = energy > 0.0f ? 1.0f / std::sqrt(energy) : 0.0f;
-        for (int t = 0; t < tap_count_; t++) {
-            taps_[t].gain *= scale;
+        PlateTap points[max_taps];
+        const int n = make_plate_taps(decay_seconds, taps, points);
+        partition(points, n);
+    }
+
+    // A dense impulse response instead (a WAV, later): up to the maximum tail.
+    void load_ir(const float *ir, std::size_t length) {
+        const std::size_t limit = max_partitions * block;
+        if (length > limit) {
+            length = limit;
         }
+        partition(ir, length);
     }
 
     void set_tone(float highpass_hz, float lowpass_hz) {
@@ -104,38 +180,42 @@ public:
         return decay_;
     }
     int tap_count() const {
-        return tap_count_;
+        return tap_;
     }
-    const Tap &tap(int index) const {
-        return taps_[index];
+    std::size_t partitions() const {
+        return partitions_;
     }
 
-    // Adds the wet signal to out_l/out_r and advances the lines.
+    // Adds the wet signal to out_l/out_r and advances the block buffers.
     void process(const float *in_l, const float *in_r, float *out_l,
                  float *out_r, std::size_t frames) {
-        constexpr std::size_t mask = ring_size - 1;
         for (std::size_t i = 0; i < frames; i++) {
-            const float l  = lp_l_.process(hp_l_.process(in_l[i]));
-            const float r  = lp_r_.process(hp_r_.process(in_r[i]));
-            left_[write_]  = l;
-            right_[write_] = r;
-            float acc_l    = 0.0f;
-            float acc_r    = 0.0f;
-            for (int t = 0; t < tap_count_; t++) {
-                const std::size_t at = (write_ - taps_[t].delay) & mask;
-                acc_l += taps_[t].gain * left_[at];
-                acc_r += taps_[t].gain * right_[at];
+            out_l[i] += out_[0][read_];
+            out_r[i] += out_[1][read_];
+            in_[0][fill_] = lp_l_.process(hp_l_.process(in_l[i]));
+            in_[1][fill_] = lp_r_.process(hp_r_.process(in_r[i]));
+            fill_++;
+            read_++;
+            if (fill_ == block) {
+                finalize();
+                fill_ = 0;
+                read_ = 0;
             }
-            out_l[i] += acc_l;
-            out_r[i] += acc_r;
-            write_ = (write_ + 1) & mask;
         }
     }
 
     void reset() {
-        std::fill(left_.begin(), left_.end(), 0.0f);
-        std::fill(right_.begin(), right_.end(), 0.0f);
-        write_ = 0;
+        for (int ch = 0; ch < 2; ch++) {
+            std::fill(hist_[ch].begin(), hist_[ch].end(), int16_t{0});
+            std::fill(hist_inv_gain_[ch].begin(), hist_inv_gain_[ch].end(),
+                      0.0f);
+            std::fill(in_[ch].begin(), in_[ch].end(), 0.0f);
+            std::fill(out_[ch].begin(), out_[ch].end(), 0.0f);
+            std::fill(tail_[ch].begin(), tail_[ch].end(), 0.0f);
+        }
+        fill_      = 0;
+        read_      = 0;
+        hist_head_ = 0;
         hp_l_.reset();
         hp_r_.reset();
         lp_l_.reset();
@@ -143,11 +223,176 @@ public:
     }
 
 private:
-    std::array<Tap, max_taps> taps_{};
-    int tap_count_ = 0;
-    float decay_   = default_decay;
-    std::vector<float> left_, right_;
-    std::size_t write_ = 0;
+    static int16_t to_i16(float v) {
+        if (v >= 32767.0f) {
+            return 32767;
+        }
+        if (v <= -32768.0f) {
+            return -32768;
+        }
+        return static_cast<int16_t>(std::lrintf(v));
+    }
+
+    // Partition a dense impulse response; `length` samples.
+    void partition(const float *ir, std::size_t length) {
+        partitions_ = (length + block - 1) / block;
+        if (partitions_ == 0) {
+            partitions_ = 1;
+        }
+        float peak = 0.0f;
+        for (std::size_t i = 0; i < length; i++) {
+            peak = std::max(peak, std::fabs(ir[i]));
+        }
+        ir_gain_      = peak > 0.0f ? 32767.0f / peak : 1.0f;
+        float max_bin = 0.0f;
+        for (int pass = 0; pass < 2; pass++) {
+            if (pass == 1) {
+                finish_partition_scale(max_bin);
+            }
+            for (std::size_t p = 0; p < partitions_; p++) {
+                std::fill(fftw_.begin(), fftw_.end(), 0.0f);
+                for (std::size_t i = 0; i < block; i++) {
+                    const std::size_t at = p * block + i;
+                    if (at < length && ir[at] != 0.0f) {
+                        fftw_[2 * i] = ir[at] * ir_gain_;
+                    }
+                }
+                fft_complex(fftw_.data(), static_cast<int>(fft_size));
+                store_partition(p, pass == 0, max_bin);
+            }
+        }
+        reset();
+    }
+
+    // Partition the generated taps: a tap list sorted by position.
+    void partition(const PlateTap *points, int count) {
+        float peak = 0.0f;
+        for (int i = 0; i < count; i++) {
+            peak = std::max(peak, std::fabs(points[i].gain));
+        }
+        ir_gain_      = peak > 0.0f ? 32767.0f / peak : 1.0f;
+        float max_bin = 0.0f;
+        for (int pass = 0; pass < 2; pass++) {
+            if (pass == 1) {
+                finish_partition_scale(max_bin);
+            }
+            std::size_t next = 0;
+            for (std::size_t p = 0; p < partitions_; p++) {
+                std::fill(fftw_.begin(), fftw_.end(), 0.0f);
+                while (next < static_cast<std::size_t>(count)
+                       && points[next].pos / block == p) {
+                    fftw_[2 * (points[next].pos - p * block)] +=
+                            points[next].gain * ir_gain_;
+                    next++;
+                }
+                fft_complex(fftw_.data(), static_cast<int>(fft_size));
+                store_partition(p, pass == 0, max_bin);
+            }
+        }
+        reset();
+    }
+
+    // After the first pass has found the largest bin, the response's
+    // table gets its scale and the output its factor.
+    void finish_partition_scale(float max_bin) {
+        g_h_         = max_bin > 0.0f ? 32767.0f / max_bin : 1.0f;
+        output_gain_ = 1.0f / (g_h_ * ir_gain_ * input_gain);
+    }
+
+    void store_partition(std::size_t p, bool first_pass, float &max_bin) {
+        int16_t *dst = &h_[p * row];
+        for (std::size_t k = 0; k < bins; k++) {
+            if (first_pass) {
+                max_bin = std::max(max_bin, std::fabs(fftw_[2 * k]));
+                max_bin = std::max(max_bin, std::fabs(fftw_[2 * k + 1]));
+            } else {
+                dst[2 * k]     = to_i16(fftw_[2 * k] * g_h_);
+                dst[2 * k + 1] = to_i16(fftw_[2 * k + 1] * g_h_);
+            }
+        }
+    }
+
+    // One block of input is complete: convolve both channels and fill the
+    // output block for the next one.
+    void finalize() {
+        hist_head_ = (hist_head_ + 1) % partitions_;
+        for (int ch = 0; ch < 2; ch++) {
+            // The input block's spectrum into the history ring.
+            std::fill(fftw_.begin(), fftw_.end(), 0.0f);
+            for (std::size_t i = 0; i < block; i++) {
+                fftw_[2 * i] = in_[ch][i] * input_gain;
+            }
+            fft_complex(fftw_.data(), static_cast<int>(fft_size));
+            // Block floating point: this block's spectrum is scaled so its
+            // largest bin fills int16; the row keeps the inverse scale.
+            float max_bin = 0.0f;
+            for (std::size_t k = 0; k < bins; k++) {
+                max_bin = std::max(max_bin, std::fabs(fftw_[2 * k]));
+                max_bin = std::max(max_bin, std::fabs(fftw_[2 * k + 1]));
+            }
+            const float row_gain = max_bin > 0.0f ? 32767.0f / max_bin : 1.0f;
+            hist_inv_gain_[ch][hist_head_] = 1.0f / row_gain;
+            int16_t *xrow                  = &hist_[ch][hist_head_ * row];
+            for (std::size_t k = 0; k < bins; k++) {
+                xrow[2 * k]     = to_i16(fftw_[2 * k] * row_gain);
+                xrow[2 * k + 1] = to_i16(fftw_[2 * k + 1] * row_gain);
+            }
+
+            // Every partition against the history row that many blocks back.
+            std::fill(acc_.begin(), acc_.end(), 0.0f);
+            for (std::size_t p = 0; p < partitions_; p++) {
+                const int16_t *hr = &h_[p * row];
+                const std::size_t back =
+                        (hist_head_ + partitions_ - p) % partitions_;
+                const int16_t *xr = &hist_[ch][back * row];
+                const float sx    = hist_inv_gain_[ch][back];
+                for (std::size_t k = 0; k < bins; k++) {
+                    const float hr_re = static_cast<float>(hr[2 * k]);
+                    const float hr_im = static_cast<float>(hr[2 * k + 1]);
+                    const float xr_re = static_cast<float>(xr[2 * k]);
+                    const float xr_im = static_cast<float>(xr[2 * k + 1]);
+                    acc_[2 * k] += sx * (hr_re * xr_re - hr_im * xr_im);
+                    acc_[2 * k + 1] += sx * (hr_re * xr_im + hr_im * xr_re);
+                }
+            }
+
+            // The conjugate half, then the inverse FFT by conjugation.
+            for (std::size_t k = bins; k < fft_size; k++) {
+                acc_[2 * k]     = acc_[2 * (fft_size - k)];
+                acc_[2 * k + 1] = -acc_[2 * (fft_size - k) + 1];
+            }
+            for (std::size_t k = 0; k < fft_size; k++) {
+                acc_[2 * k + 1] = -acc_[2 * k + 1];
+            }
+            fft_complex(acc_.data(), static_cast<int>(fft_size));
+            const float scale = output_gain_ / static_cast<float>(fft_size);
+            for (std::size_t i = 0; i < block; i++) {
+                out_[ch][i]  = tail_[ch][i] + acc_[2 * i] * scale;
+                tail_[ch][i] = acc_[2 * (block + i)] * scale;
+            }
+        }
+    }
+
+    // input_gain maps the sends' +/- 8.0 to +/- 32768; g_h_ scales the
+    // response's table to its own largest bin, and each history row its
+    // own (hist_inv_gain_ is the inverse of that row's scale).
+    static constexpr float input_gain = 4096.0f;
+    float g_h_                        = 1.0f;
+    float ir_gain_                    = 1.0f;
+    float output_gain_                = 1.0f;
+
+    std::vector<int16_t> h_;
+    std::vector<int16_t> hist_[2];
+    std::vector<float> hist_inv_gain_[2];
+    std::vector<float> fftw_;
+    std::vector<float> acc_;
+    std::vector<float> in_[2], out_[2], tail_[2];
+    std::size_t partitions_ = 0;
+    std::size_t hist_head_  = 0;
+    std::size_t fill_       = 0;
+    std::size_t read_       = 0;
+    float decay_            = default_decay;
+    int tap_                = default_taps;
     HighPass hp_l_, hp_r_;
     LowPass lp_l_, lp_r_;
 };

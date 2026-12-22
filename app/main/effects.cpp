@@ -189,6 +189,7 @@ int32_t float_to_word(float x) {
 } // namespace
 
 extern "C" void effects_init(void) {
+    fft_complex_init(static_cast<int>(effects::Reverb::fft_size));
     {
         ExternalHeap external;
         engine = std::make_unique<effects::Engine>();

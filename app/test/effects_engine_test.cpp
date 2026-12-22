@@ -137,17 +137,19 @@ int main() {
     {
         effects::Scene plate;
         effects::select_effect(plate.send[1], effects::Id::reverb);
-        check(plate.send[1].param[effects::reverb_param_decay] == 90
+        check(plate.send[1].param[effects::reverb_param_decay] == 27
                       && plate.send[1].param[effects::reverb_param_taps] == 47,
               "selecting the Reverb loads decay 1.50 s, 402 taps");
         effects::Engine engine;
         engine.configure(plate, 120.0f);
-        const Wet wet = run(engine, 40, 1);
+        // the Reverb's wet is one block late (2048 samples at 48 kHz,
+        // 64 samples at the engine's chunk of 16): 160 chunks reach it
+        const Wet wet = run(engine, 160, 1);
         float peak    = 0.0f;
         for (float v : wet.left) {
             peak = std::fmax(peak, std::fabs(v));
         }
-        std::printf("  reverb: wet peak over 40 chunks %.4f\n", peak);
+        std::printf("  reverb: wet peak over 160 chunks %.4f\n", peak);
         check(peak > 0.01f, "a send through the Reverb comes back in the wet");
     }
 
