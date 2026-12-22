@@ -3,44 +3,45 @@
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-// The chip uses espressif/esp-dsp's optimised float radix-2 FFT
-// (dsps_fft2r_fc32, unscaled: output = the DFT). The host test builds run
-// the small double-precision reference below, unscaled the same way.
-// The array is 2N floats: Re[0], Im[0], ... Re[N-1], Im[N-1], natural
-// order on entry and exit.
+// A plain radix-2 Cooley-Tukey in float, unscaled: output = the DFT of
+// the input, complex interleaved (Re[0], Im[0], ... Re[N-1], Im[N-1]),
+// natural order in and out. Written here rather than esp-dsp's fc32: on
+// the chip that one was given a correctly sized table and 16-byte-aligned
+// buffers and still returned inf and corrupted memory on a plain cosine,
+// so the convolution it fed was garbage (the metallic tail).
 #pragma once
 
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 
-#if defined(ESP_PLATFORM)
-#include "dsps_fft2r.h"
-#else
-#include <cmath>
-#include <vector>
-#endif
+namespace fft_detail {
 
-#if defined(ESP_PLATFORM)
-// Once, for the largest N that will be used. esp-dsp's table must be
-// sized to the configured maximum (CONFIG_DSP_MAX_FFT_SIZE), not to the
-// transform actually used: a table sized to N=2048 is read past its end
-// by the N=2048 transform, and the garbage twiddles gave a metallic tail.
-inline void fft_complex_init(int n) {
-    (void) n;
-    dsps_fft2r_init_fc32(nullptr, CONFIG_DSP_MAX_FFT_SIZE);
-}
-inline void fft_complex(float *data, int n) {
-    dsps_fft2r_fc32(data, n);
-    dsps_bit_rev_fc32(data, n);
-}
-#else
-inline void fft_complex_init(int) {}
-inline void fft_complex(float *data, int n) {
-    // Radix-2 DIT in double precision; the result is the unscaled DFT.
-    std::vector<double> re(n), im(n);
-    for (int i = 0; i < n; i++) {
-        re[i] = data[2 * i];
-        im[i] = data[2 * i + 1];
+// The twiddle table, built once for the largest transform used (N/2
+// complex entries: e^(−2πik/N)).
+inline void fft_twiddles(int n, float *re, float *im) {
+    static constexpr float two_pi = 6.283185307179586f;
+    for (int k = 0; k < n / 2; k++) {
+        const float a = -two_pi * static_cast<float>(k) / static_cast<float>(n);
+        re[k]         = std::cos(a);
+        im[k]         = std::sin(a);
     }
+}
+
+} // namespace fft_detail
+
+inline void fft_complex_init(int) {}
+
+inline void fft_complex(float *data, int n) {
+    static constexpr int max_n = 4096;
+    static float tw_re[max_n / 2];
+    static float tw_im[max_n / 2];
+    static int tw_n = 0;
+    if (n > tw_n) {
+        fft_detail::fft_twiddles(n, tw_re, tw_im);
+        tw_n = n;
+    }
+    // Bit-reversal permutation.
     for (int i = 1, j = 0; i < n; i++) {
         int bit = n >> 1;
         for (; j & bit; bit >>= 1) {
@@ -48,30 +49,31 @@ inline void fft_complex(float *data, int n) {
         }
         j ^= bit;
         if (i < j) {
-            std::swap(re[i], re[j]);
-            std::swap(im[i], im[j]);
+            const float tr  = data[2 * i];
+            const float ti  = data[2 * i + 1];
+            data[2 * i]     = data[2 * j];
+            data[2 * i + 1] = data[2 * j + 1];
+            data[2 * j]     = tr;
+            data[2 * j + 1] = ti;
         }
     }
+    // Butterflies.
     for (int len = 2; len <= n; len <<= 1) {
-        const double angle = -2.0 * 3.14159265358979323846 / len;
+        const int half = len / 2;
+        const int step = n / len;
         for (int start = 0; start < n; start += len) {
-            for (int k = 0; k < len / 2; k++) {
-                const double wr = std::cos(angle * k);
-                const double wi = std::sin(angle * k);
-                const int a     = start + k;
-                const int b     = a + len / 2;
-                const double xr = re[b] * wr - im[b] * wi;
-                const double xi = re[b] * wi + im[b] * wr;
-                re[b]           = re[a] - xr;
-                im[b]           = im[a] - xi;
-                re[a] += xr;
-                im[a] += xi;
+            for (int k = 0; k < half; k++) {
+                const float wr = tw_re[k * step];
+                const float wi = tw_im[k * step];
+                const int a    = 2 * (start + k);
+                const int b    = a + 2 * half;
+                const float xr = data[b] * wr - data[b + 1] * wi;
+                const float xi = data[b] * wi + data[b + 1] * wr;
+                data[b]        = data[a] - xr;
+                data[b + 1]    = data[a + 1] - xi;
+                data[a] += xr;
+                data[a + 1] += xi;
             }
         }
     }
-    for (int i = 0; i < n; i++) {
-        data[2 * i]     = static_cast<float>(re[i]);
-        data[2 * i + 1] = static_cast<float>(im[i]);
-    }
 }
-#endif
