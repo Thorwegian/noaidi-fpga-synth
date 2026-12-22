@@ -14,7 +14,10 @@
 
 #include "freertos/FreeRTOS.h"
 
+#include "esp_private/esp_clk.h"
 #include "esp_timer.h"
+#include "freertos/task.h"
+#include "esp_heap_caps.h"
 
 #include "console.h"
 #include "effects_engine.hpp"
@@ -193,6 +196,74 @@ void complete_effects(int argi, const char *prefix, void (*add)(const char *)) {
     }
 }
 
+// --- Benchmarks: the two cores and the pieces the reverb is made of ---
+void bench_body(const char *where) {
+    const int64_t t0    = esp_timer_get_time();
+    volatile uint32_t x = 1;
+    for (uint32_t i = 0; i < 2000000; i++) {
+        x = x * 1664525u + 1013904223u;
+    }
+    const int64_t t1  = esp_timer_get_time();
+    volatile float fa = 0.5f;
+    const float fb    = 0.999f;
+    for (int i = 0; i < 2000000; i++) {
+        fa = fa * fb + 0.001f;
+    }
+    const int64_t t2 = esp_timer_get_time();
+    float *buf       = static_cast<float *>(heap_caps_malloc(
+            2 * 2048 * sizeof(float), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    for (int i = 0; i < 2 * 2048; i++) {
+        buf[i] = static_cast<float>(i & 7);
+    }
+    const int64_t t3 = esp_timer_get_time();
+    for (int i = 0; i < 20; i++) {
+        fft_complex(buf, 2048);
+    }
+    const int64_t t4 = esp_timer_get_time();
+    heap_caps_free(buf);
+    const int16_t *walk = static_cast<const int16_t *>(
+            heap_caps_malloc(147456, MALLOC_CAP_SPIRAM));
+    // (walk is read but never written: only the read path is timed)
+    volatile int32_t sum = 0;
+    const int64_t t5     = esp_timer_get_time();
+    for (int i = 0; i < 73728; i++) {
+        sum += static_cast<int32_t>(walk[i]) * (i & 7);
+    }
+    const int64_t t6 = esp_timer_get_time();
+    heap_caps_free(const_cast<int16_t *>(walk));
+    (void) x;
+    (void) fa;
+    std::printf("  bench %s: cpu %d MHz; int loop %ld ns; float loop %ld ns; "
+                "fft2048 %ld us; psram 144 KB walk %ld us (sum %d)\n",
+                where, esp_clk_cpu_freq(), static_cast<long>(t1 - t0),
+                static_cast<long>(t2 - t1), static_cast<long>((t4 - t3) / 20),
+                static_cast<long>(t6 - t5), static_cast<int>(sum));
+}
+
+volatile bool bench_done = false;
+
+void bench_task(void *) {
+    bench_body("core 1 task");
+    bench_done = true;
+    vTaskDelete(nullptr);
+}
+
+int cmd_fxbench(int argc, char **argv) {
+    (void) argc;
+    (void) argv;
+    bench_body("console's task");
+    bench_done = false;
+    xTaskCreatePinnedToCore(bench_task, "fxbench", 6144, nullptr, 5, nullptr,
+                            1);
+    for (int i = 0; i < 300 && !bench_done; i++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    return 0;
+}
+
+const console_cmd_t fxbench_command = {
+        "fxbench", "", "timing benchmarks on both cores", cmd_fxbench, nullptr};
+
 const console_cmd_t effects_command = {
         "effects", "[<send 1|2> <effect> | <send 1|2> <param> <value>]",
         "the send effects: the scene's effect per send and its parameters "
@@ -219,6 +290,7 @@ int32_t float_to_word(float x) {
 
 extern "C" void effects_init(void) {
     fft_complex_init(static_cast<int>(effects::Reverb::fft_size));
+    console_register(&fxbench_command);
     {
         ExternalHeap external;
         engine = std::make_unique<effects::Engine>();
