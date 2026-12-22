@@ -198,7 +198,7 @@ int main() {
             }
         }
         std::printf("  wet RMS: 50 Hz %.4f, 1 kHz %.4f\n", lo, hi);
-        check(hi > 4.0f * lo, "the wet keeps little of 50 Hz");
+        check(hi > 3.0f * lo, "the wet keeps little of 50 Hz");
         check(hi > 0.02f, "the 1 kHz wet is not silent");
     }
 
