@@ -58,11 +58,6 @@ inline void free_internal_floats(float *p) {
 #endif
 }
 
-struct FloatDeleter {
-    void operator()(float *p) const {
-        free_internal_floats(p);
-    }
-};
 
 inline int64_t now_us() {
 #if defined(ESP_PLATFORM)
@@ -164,9 +159,9 @@ public:
              - 1)
             / block;
 
-    Reverb()
-        : h_(max_partitions * row, 0), fftw_(2 * fft_size, 0.0f),
-          acc_(2 * fft_size, 0.0f) {
+    Reverb() : h_(max_partitions * row, 0) {
+        fftw_ = internal_floats(2 * fft_size);
+        acc_  = internal_floats(2 * fft_size);
         points_.assign(max_taps, PlateTap{});
         for (int ch = 0; ch < 2; ch++) {
             hist_[ch].assign(max_partitions * row, 0);
@@ -178,6 +173,14 @@ public:
         set_tone(default_highpass, default_lowpass);
         build(default_decay, default_taps);
     }
+
+    ~Reverb() {
+        free_internal_floats(fftw_);
+        free_internal_floats(acc_);
+    }
+
+    Reverb(const Reverb &)            = delete;
+    Reverb &operator=(const Reverb &) = delete;
 
     // The generated plate's impulse response, partitioned straight from
     // the taps (no dense copy: the build runs with the TDM task's heap).
@@ -296,14 +299,14 @@ private:
                 finish_partition_scale(max_bin);
             }
             for (std::size_t p = 0; p < partitions_; p++) {
-                std::fill(fftw_.get(), fftw_.get() + 2 * fft_size, 0.0f);
+                std::fill(fftw_, fftw_ + 2 * fft_size, 0.0f);
                 for (std::size_t i = 0; i < block; i++) {
                     const std::size_t at = p * block + i;
                     if (at < length && ir[at] != 0.0f) {
                         fftw_[2 * i] = ir[at] * ir_gain_;
                     }
                 }
-                fft_complex(fftw_.get(), static_cast<int>(fft_size));
+                fft_complex(fftw_, static_cast<int>(fft_size));
                 store_partition(p, pass == 0, max_bin);
             }
         }
@@ -324,14 +327,14 @@ private:
             }
             std::size_t next = 0;
             for (std::size_t p = 0; p < partitions_; p++) {
-                std::fill(fftw_.get(), fftw_.get() + 2 * fft_size, 0.0f);
+                std::fill(fftw_, fftw_ + 2 * fft_size, 0.0f);
                 while (next < static_cast<std::size_t>(count)
                        && points[next].pos / block == p) {
                     fftw_[2 * (points[next].pos - p * block)] +=
                             points[next].gain * ir_gain_;
                     next++;
                 }
-                fft_complex(fftw_.get(), static_cast<int>(fft_size));
+                fft_complex(fftw_, static_cast<int>(fft_size));
                 store_partition(p, pass == 0, max_bin);
             }
         }
@@ -371,11 +374,11 @@ private:
         for (int ch = 0; ch < 2; ch++) {
             const int64_t t0 = now_us();
             // The input block's spectrum into the history ring.
-            std::fill(fftw_.get(), fftw_.get() + 2 * fft_size, 0.0f);
+            std::fill(fftw_, fftw_ + 2 * fft_size, 0.0f);
             for (std::size_t i = 0; i < block; i++) {
                 fftw_[2 * i] = in_[ch][i] * input_gain;
             }
-            fft_complex(fftw_.get(), static_cast<int>(fft_size));
+            fft_complex(fftw_, static_cast<int>(fft_size));
             // Block floating point: this block's spectrum is scaled so its
             // largest bin fills int16; the row keeps the inverse scale.
             float max_bin = 0.0f;
@@ -425,7 +428,7 @@ private:
             for (std::size_t k = 0; k < fft_size; k++) {
                 acc_[2 * k + 1] = -acc_[2 * k + 1];
             }
-            fft_complex(acc_.get(), static_cast<int>(fft_size));
+            fft_complex(acc_, static_cast<int>(fft_size));
             const float scale = output_gain_ / static_cast<float>(fft_size);
             for (std::size_t i = 0; i < block; i++) {
                 out_[ch][i]  = tail_[ch][i] + acc_[2 * i] * scale;
@@ -453,8 +456,8 @@ private:
     std::vector<int16_t> h_;
     std::vector<int16_t> hist_[2];
     std::vector<float> hist_inv_gain_[2];
-    std::unique_ptr<float[], FloatDeleter> fftw_;
-    std::unique_ptr<float[], FloatDeleter> acc_;
+    float *fftw_ = nullptr;
+    float *acc_  = nullptr;
     std::vector<float> in_[2], out_[2], tail_[2];
     std::size_t partitions_ = 0;
     std::size_t hist_head_  = 0;
