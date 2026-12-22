@@ -116,6 +116,8 @@ struct Status {
     std::atomic<uint32_t> frames{0};
     std::atomic<uint32_t> gaps{0};
     std::atomic<uint32_t> wet_misses{0};
+    std::atomic<uint32_t> sends_dropped{0};
+    std::atomic<uint32_t> wet_in{0};
     std::atomic<tdm::ReturnSource> source{tdm::ReturnSource::effects};
     std::array<std::atomic<uint32_t>, tdm::slots_per_frame * 2> words{};
 };
@@ -217,7 +219,9 @@ void tdm_task(void *) {
             sc.right[1][i] =
                     static_cast<int32_t>(line1[frame + tdm::send2_right]);
         }
-        xQueueSend(send_queue, &sc, 0);
+        if (xQueueSend(send_queue, &sc, 0) != pdTRUE) {
+            status.sends_dropped.fetch_add(1, std::memory_order_relaxed);
+        }
         // Any finished wet chunks go into the ring at their sequence.
         WetChunk wc;
         while (xQueueReceive(wet_queue, &wc, 0) == pdTRUE) {
@@ -328,10 +332,13 @@ int cmd_tdm(int argc, char **argv) {
     const unsigned long gaps   = status.gaps.load(std::memory_order_relaxed);
     const unsigned long misses =
             status.wet_misses.load(std::memory_order_relaxed);
+    const unsigned long dropped =
+            status.sends_dropped.load(std::memory_order_relaxed);
+    const unsigned long wet_in = status.wet_in.load(std::memory_order_relaxed);
     std::printf(
-            "tdm: %lu frames, %lu gaps, %lu wet misses; the return echoes %s, "
-            "%lu ms delayed\n",
-            frames, gaps, misses,
+            "tdm: %lu frames, %lu gaps, %lu wet misses, %lu wet in, %lu sends "
+            "dropped; the return echoes %s, %lu ms delayed\n",
+            frames, gaps, misses, wet_in, dropped,
             source_name(status.source.load(std::memory_order_relaxed)),
             static_cast<unsigned long>(delay_line->delay() / frames_per_ms));
     const auto word = [](int index) {
