@@ -8,10 +8,13 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <atomic>
 #include <cstring>
 #include <memory>
 
 #include "freertos/FreeRTOS.h"
+
+#include "esp_timer.h"
 
 #include "console.h"
 #include "effects_engine.hpp"
@@ -29,6 +32,12 @@ portMUX_TYPE scene_mux = portMUX_INITIALIZER_UNLOCKED;
 std::unique_ptr<effects::Engine> engine;
 effects::Scene engine_scene; // what the engine was last configured with
 float engine_bpm = 0.0f;
+
+// Timing of the effects task's chunks (the console shows them: how much of
+// the 333 us a chunk the effects take).
+std::atomic<uint32_t> chunks_done{0};
+std::atomic<uint64_t> chunks_us{0};
+std::atomic<uint32_t> chunk_worst_us{0};
 
 bool same(const effects::Scene &a, const effects::Scene &b) {
     for (int s = 0; s < effects::sends; s++) {
@@ -77,6 +86,15 @@ void print_scene() {
     portENTER_CRITICAL(&scene_mux);
     snapshot = scene;
     portEXIT_CRITICAL(&scene_mux);
+    const uint32_t done = chunks_done.load(std::memory_order_relaxed);
+    if (done > 0) {
+        std::printf(
+                "  chunks %u, mean %lu us, worst %u us (a chunk is 333 us)\n",
+                done,
+                static_cast<unsigned long>(
+                        chunks_us.load(std::memory_order_relaxed) / done),
+                chunk_worst_us.load(std::memory_order_relaxed));
+    }
     for (int s = 0; s < effects::sends; s++) {
         const effects::SendState &slot = snapshot.send[s];
         std::printf("  send %d: %s", s + 1, effects::id_name(slot.effect));
@@ -263,7 +281,14 @@ extern "C" void effects_process_chunk(const int32_t *const send_left[2],
     }
     float out_l[n];
     float out_r[n];
+    const int64_t started = esp_timer_get_time();
     engine->process(left, right, out_l, out_r);
+    const uint32_t took = static_cast<uint32_t>(esp_timer_get_time() - started);
+    chunks_done.fetch_add(1, std::memory_order_relaxed);
+    chunks_us.fetch_add(took, std::memory_order_relaxed);
+    uint32_t worst = chunk_worst_us.load(std::memory_order_relaxed);
+    while (took > worst && !chunk_worst_us.compare_exchange_weak(worst, took)) {
+    }
     for (std::size_t i = 0; i < n; i++) {
         wet_left[i]  = float_to_word(out_l[i]);
         wet_right[i] = float_to_word(out_r[i]);
