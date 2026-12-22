@@ -299,15 +299,18 @@ private:
         output_gain_ = 1.0f / (g_h_ * ir_gain_ * input_gain);
     }
 
+    // The tables are bin-major: for a bin k all the partitions' complex
+    // values sit next to each other (2 * max_partitions int16 a bin), so
+    // the multiply-accumulate walks memory in order once a bin.
     void store_partition(std::size_t p, bool first_pass, float &max_bin) {
-        int16_t *dst = &h_[p * row];
         for (std::size_t k = 0; k < bins; k++) {
             if (first_pass) {
                 max_bin = std::max(max_bin, std::fabs(fftw_[2 * k]));
                 max_bin = std::max(max_bin, std::fabs(fftw_[2 * k + 1]));
             } else {
-                dst[2 * k]     = to_i16(fftw_[2 * k] * g_h_);
-                dst[2 * k + 1] = to_i16(fftw_[2 * k + 1] * g_h_);
+                int16_t *dst = &h_[(k * max_partitions + p) * 2];
+                dst[0]       = to_i16(fftw_[2 * k] * g_h_);
+                dst[1]       = to_i16(fftw_[2 * k + 1] * g_h_);
             }
         }
     }
@@ -332,28 +335,33 @@ private:
             }
             const float row_gain = max_bin > 0.0f ? 32767.0f / max_bin : 1.0f;
             hist_inv_gain_[ch][hist_head_] = 1.0f / row_gain;
-            int16_t *xrow                  = &hist_[ch][hist_head_ * row];
             for (std::size_t k = 0; k < bins; k++) {
-                xrow[2 * k]     = to_i16(fftw_[2 * k] * row_gain);
-                xrow[2 * k + 1] = to_i16(fftw_[2 * k + 1] * row_gain);
+                int16_t *dst =
+                        &hist_[ch][(k * max_partitions + hist_head_) * 2];
+                dst[0] = to_i16(fftw_[2 * k] * row_gain);
+                dst[1] = to_i16(fftw_[2 * k + 1] * row_gain);
             }
 
-            // Every partition against the history row that many blocks back.
-            std::fill(acc_.begin(), acc_.end(), 0.0f);
-            for (std::size_t p = 0; p < partitions_; p++) {
-                const int16_t *hr = &h_[p * row];
-                const std::size_t back =
-                        (hist_head_ + partitions_ - p) % partitions_;
-                const int16_t *xr = &hist_[ch][back * row];
-                const float sx    = hist_inv_gain_[ch][back];
-                for (std::size_t k = 0; k < bins; k++) {
-                    const float hr_re = static_cast<float>(hr[2 * k]);
-                    const float hr_im = static_cast<float>(hr[2 * k + 1]);
-                    const float xr_re = static_cast<float>(xr[2 * k]);
-                    const float xr_im = static_cast<float>(xr[2 * k + 1]);
-                    acc_[2 * k] += sx * (hr_re * xr_re - hr_im * xr_im);
-                    acc_[2 * k + 1] += sx * (hr_re * xr_im + hr_im * xr_re);
+            // Bin by bin: every partition against the history row that many
+            // blocks back, in one walk of that bin's slice of both tables.
+            for (std::size_t k = 0; k < bins; k++) {
+                float ar            = 0.0f;
+                float ai            = 0.0f;
+                const int16_t *hbin = &h_[k * max_partitions * 2];
+                const int16_t *xbin = &hist_[ch][k * max_partitions * 2];
+                for (std::size_t p = 0; p < partitions_; p++) {
+                    const std::size_t back =
+                            (hist_head_ + partitions_ - p) % partitions_;
+                    const float sx    = hist_inv_gain_[ch][back];
+                    const float hr_re = static_cast<float>(hbin[2 * p]);
+                    const float hr_im = static_cast<float>(hbin[2 * p + 1]);
+                    const float xr_re = static_cast<float>(xbin[2 * back]);
+                    const float xr_im = static_cast<float>(xbin[2 * back + 1]);
+                    ar += sx * (hr_re * xr_re - hr_im * xr_im);
+                    ai += sx * (hr_re * xr_im + hr_im * xr_re);
                 }
+                acc_[2 * k]     = ar;
+                acc_[2 * k + 1] = ai;
             }
 
             // The conjugate half, then the inverse FFT by conjugation.
