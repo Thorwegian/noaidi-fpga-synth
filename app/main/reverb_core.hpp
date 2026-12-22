@@ -397,19 +397,28 @@ private:
             const int64_t t1 = now_us();
             // Bin by bin: every partition against the history row that many
             // blocks back, in one walk of that bin's slice of both tables.
+            // The history row for partition p and its inverse gain are the
+            // same for every bin: worked out once, not per bin (the chip
+            // has no divider and the remainder cost the loop its time).
+            std::size_t back_of[sends == 2 ? max_partitions : max_partitions];
+            float sx_of[max_partitions];
+            for (std::size_t p = 0; p < partitions_; p++) {
+                back_of[p] = (hist_head_ + partitions_ - p) % partitions_;
+                sx_of[p]   = hist_inv_gain_[ch][back_of[p]];
+            }
             for (std::size_t k = 0; k < bins; k++) {
                 float ar            = 0.0f;
                 float ai            = 0.0f;
                 const int16_t *hbin = &h_[k * max_partitions * 2];
                 const int16_t *xbin = &hist_[ch][k * max_partitions * 2];
                 for (std::size_t p = 0; p < partitions_; p++) {
-                    const std::size_t back =
-                            (hist_head_ + partitions_ - p) % partitions_;
-                    const float sx    = hist_inv_gain_[ch][back];
-                    const float hr_re = static_cast<float>(hbin[2 * p]);
-                    const float hr_im = static_cast<float>(hbin[2 * p + 1]);
-                    const float xr_re = static_cast<float>(xbin[2 * back]);
-                    const float xr_im = static_cast<float>(xbin[2 * back + 1]);
+                    const int16_t *hp = hbin + 2 * p;
+                    const int16_t *xp = xbin + 2 * back_of[p];
+                    const float sx    = sx_of[p];
+                    const float hr_re = static_cast<float>(hp[0]);
+                    const float hr_im = static_cast<float>(hp[1]);
+                    const float xr_re = static_cast<float>(xp[0]);
+                    const float xr_im = static_cast<float>(xp[1]);
                     ar += sx * (hr_re * xr_re - hr_im * xr_im);
                     ai += sx * (hr_re * xr_im + hr_im * xr_re);
                 }
