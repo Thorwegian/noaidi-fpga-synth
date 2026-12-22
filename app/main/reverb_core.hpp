@@ -400,7 +400,7 @@ private:
             // The history row for partition p and its inverse gain are the
             // same for every bin: worked out once, not per bin (the chip
             // has no divider and the remainder cost the loop its time).
-            std::size_t back_of[sends == 2 ? max_partitions : max_partitions];
+            std::size_t back_of[max_partitions];
             float sx_of[max_partitions];
             for (std::size_t p = 0; p < partitions_; p++) {
                 back_of[p] = (hist_head_ + partitions_ - p) % partitions_;
