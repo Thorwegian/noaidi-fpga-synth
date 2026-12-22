@@ -34,7 +34,9 @@
 
 #include "driver/i2s_tdm.h"
 #include "esp_err.h"
+#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
@@ -86,11 +88,13 @@ std::unique_ptr<tdm::DelayLine> delay_line;
 // The effects run on the second core, off this I2S task: each chunk's
 // sends go over `send_queue`, the wet comes back over `wet_queue`, and
 // the TDM task places it in a jitter ring `return_lag` chunks ahead, so
-// the wet is sample-exact and a reverb block's finalise (a few ms on
-// core 1) never stalls the bus feed. A chunk is 32 frames at 96 kHz,
-// 0.333 ms: the ring is 32 ms of bus.
-constexpr int return_lag  = 96;
-constexpr int queue_depth = 24;
+// the wet is sample-exact. The reverb's finalise is one long burst (~27 ms
+// = ~81 chunks) at block boundaries: the 160-deep queues (in the PSRAM)
+// take the sends while it runs, and the 128-chunk ring (42.7 ms) still
+// leaves the wet time to arrive before it is due. A chunk is 32 frames at
+// 96 kHz, 0.333 ms.
+constexpr int return_lag  = 128;
+constexpr int queue_depth = 160;
 
 struct SendChunk {
     uint32_t seq;
@@ -416,8 +420,10 @@ void tdm_link_init(void) {
     ESP_ERROR_CHECK(i2s_channel_enable(rx0_handle));
     ESP_ERROR_CHECK(i2s_channel_enable(rx1_handle));
 
-    send_queue = xQueueCreate(queue_depth, sizeof(SendChunk));
-    wet_queue  = xQueueCreate(queue_depth, sizeof(WetChunk));
+    send_queue = xQueueCreateWithCaps(queue_depth, sizeof(SendChunk),
+                                      MALLOC_CAP_SPIRAM);
+    wet_queue  = xQueueCreateWithCaps(queue_depth, sizeof(WetChunk),
+                                      MALLOC_CAP_SPIRAM);
     if (send_queue == nullptr || wet_queue == nullptr) {
         ESP_ERROR_CHECK(ESP_ERR_NO_MEM);
     }
