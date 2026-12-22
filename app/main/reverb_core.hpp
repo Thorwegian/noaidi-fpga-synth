@@ -91,6 +91,24 @@ inline void free_internal_i16(int16_t *p) {
 #endif
 }
 
+inline float *aligned_floats(std::size_t n) {
+#if defined(ESP_PLATFORM)
+    return static_cast<float *>(
+            heap_caps_aligned_calloc(16, n, sizeof(float), MALLOC_CAP_SPIRAM));
+#else
+    return new float[n]();
+#endif
+}
+
+inline void free_aligned_floats(float *p, std::size_t n) {
+#if defined(ESP_PLATFORM)
+    heap_caps_free(p);
+    (void) n;
+#else
+    delete[] p;
+#endif
+}
+
 inline int64_t now_us() {
 #if defined(ESP_PLATFORM)
     return esp_timer_get_time();
@@ -253,6 +271,7 @@ public:
     }
 
     ~Reverb() {
+        release_tables();
         free_internal_floats(z_);
         free_internal_floats(rf_);
         free_internal_i16(q_);
@@ -279,6 +298,7 @@ public:
         if (partitions_ == 0) {
             partitions_ = 1;
         }
+        pad_        = (partitions_ + 3) & ~static_cast<std::size_t>(3);
         const int n = make_plate_taps(decay_seconds, taps, points_.data());
         partition(points_.data(), n);
     }
@@ -352,8 +372,10 @@ public:
 
     void reset() {
         for (int ch = 0; ch < 2; ch++) {
-            std::fill(hist_re_[ch].begin(), hist_re_[ch].end(), 0.0f);
-            std::fill(hist_im_[ch].begin(), hist_im_[ch].end(), 0.0f);
+            if (hist_re_[ch] != nullptr) {
+                std::fill(hist_re_[ch], hist_re_[ch] + table_floats_, 0.0f);
+                std::fill(hist_im_[ch], hist_im_[ch] + table_floats_, 0.0f);
+            }
             std::fill(in_[ch].begin(), in_[ch].end(), 0.0f);
             std::fill(out_[ch].begin(), out_[ch].end(), 0.0f);
             std::fill(pending_[ch].begin(), pending_[ch].end(), 0.0f);
@@ -518,24 +540,41 @@ private:
         return clamp16(static_cast<int32_t>(std::lrintf(v * scale)));
     }
 
-    // Allocate the spectral tables for `partitions_` partitions.
+    // Allocate the spectral tables: the partition count is padded to a
+    // multiple of 4 (the vector dot product's length condition) and every
+    // table is 16-byte aligned (its pointer condition).
     void allocate_tables() {
-        const std::size_t n = bins * partitions_;
-        hfr_.assign(n, 0.0f);
-        hfi_.assign(n, 0.0f);
+        const std::size_t n = bins * pad_;
+        release_tables();
+        hfr_ = aligned_floats(n);
+        hfi_ = aligned_floats(n);
         for (int ch = 0; ch < 2; ch++) {
-            hist_re_[ch].assign(n, 0.0f);
-            hist_im_[ch].assign(n, 0.0f);
+            hist_re_[ch] = aligned_floats(n);
+            hist_im_[ch] = aligned_floats(n);
+        }
+        table_floats_ = n;
+    }
+
+    void release_tables() {
+        if (hfr_ != nullptr) {
+            free_aligned_floats(hfr_, table_floats_);
+            free_aligned_floats(hfi_, table_floats_);
+            for (int ch = 0; ch < 2; ch++) {
+                free_aligned_floats(hist_re_[ch], table_floats_);
+                free_aligned_floats(hist_im_[ch], table_floats_);
+            }
+            hfr_ = hfi_ = nullptr;
+            hist_re_[0] = hist_re_[1] = nullptr;
+            hist_im_[0] = hist_im_[1] = nullptr;
         }
     }
 
-    // Store partition p's spectrum: column q = partitions_ - 1 - p is the
-    // order the history window is read in (oldest partition first).
+    // Store partition p's spectrum (column p: age p, the same column the
+    // history window uses for the block p blocks back).
     void store_partition(std::size_t p) {
-        const std::size_t col = partitions_ - 1 - p;
         for (std::size_t k = 0; k < bins; k++) {
-            hfr_[k * partitions_ + col] = xr_[k];
-            hfi_[k * partitions_ + col] = xi_[k];
+            hfr_[k * pad_ + p] = xr_[k];
+            hfi_[k * pad_ + p] = xi_[k];
         }
     }
 
@@ -545,6 +584,7 @@ private:
         if (partitions_ == 0) {
             partitions_ = 1;
         }
+        pad_       = (partitions_ + 3) & ~static_cast<std::size_t>(3);
         float peak = 0.0f;
         for (std::size_t i = 0; i < length; i++) {
             peak = std::max(peak, std::fabs(ir[i]));
@@ -616,34 +656,33 @@ private:
             const int64_t t0 = now_us();
             quantise(in_[ch].data());
             forward();
+            // Slide the history window down one slot: column 0 is the
+            // newest block, column p the block p blocks back.
             for (std::size_t k = 0; k < bins; k++) {
-                hist_re_[ch][k * partitions_ + hist_head_] = xr_[k];
-                hist_im_[ch][k * partitions_ + hist_head_] = xi_[k];
+                float *rr = &hist_re_[ch][k * pad_];
+                float *ii = &hist_im_[ch][k * pad_];
+                for (std::size_t a = partitions_ - 1; a > 0; a--) {
+                    rr[a] = rr[a - 1];
+                    ii[a] = ii[a - 1];
+                }
+                rr[0] = xr_[k];
+                ii[0] = xi_[k];
             }
             const int64_t t1 = now_us();
 
-            // The window: oldest partition first, starting at the slot
-            // after hist_head_ (two linear segments of the ring).
-            const std::size_t start = (hist_head_ + 1) % partitions_;
-            const int len1          = static_cast<int>(partitions_ - start);
-            const int len2          = static_cast<int>(start);
+            // The dot products run over the padded row (a multiple of 4,
+            // 16-byte aligned): every call takes the vector path.
             for (std::size_t k = 0; k < bins; k++) {
-                const float *hr  = &hfr_[k * partitions_];
-                const float *hi  = &hfi_[k * partitions_];
-                const float *xrb = &hist_re_[ch][k * partitions_];
-                const float *xib = &hist_im_[ch][k * partitions_];
-                float d_rr       = dot_f32(hr, xrb + start, len1);
-                float d_ri       = dot_f32(hr, xib + start, len1);
-                float d_ir       = dot_f32(hi, xrb + start, len1);
-                float d_ii       = dot_f32(hi, xib + start, len1);
-                if (len2 > 0) {
-                    d_rr += dot_f32(hr + len1, xrb, len2);
-                    d_ri += dot_f32(hr + len1, xib, len2);
-                    d_ir += dot_f32(hi + len1, xrb, len2);
-                    d_ii += dot_f32(hi + len1, xib, len2);
-                }
-                xr_[k] = d_rr - d_ii;
-                xi_[k] = d_ri + d_ir;
+                const float *hr  = &hfr_[k * pad_];
+                const float *hi  = &hfi_[k * pad_];
+                const float *xrb = &hist_re_[ch][k * pad_];
+                const float *xib = &hist_im_[ch][k * pad_];
+                const float d_rr = dot_f32(hr, xrb, static_cast<int>(pad_));
+                const float d_ri = dot_f32(hr, xib, static_cast<int>(pad_));
+                const float d_ir = dot_f32(hi, xrb, static_cast<int>(pad_));
+                const float d_ii = dot_f32(hi, xib, static_cast<int>(pad_));
+                xr_[k]           = d_rr - d_ii;
+                xi_[k]           = d_ri + d_ir;
             }
             const int64_t t2 = now_us();
             mac_us += static_cast<uint64_t>(t2 - t1);
@@ -682,10 +721,13 @@ private:
     }
 
     std::vector<PlateTap> points_;
-    std::vector<float> hfr_, hfi_;               // H spectra: bin-major, planar
-    std::vector<float> hist_re_[2], hist_im_[2]; // history ring, bin-major
-    std::vector<float> xr_, xi_;                 // work: spectrum (bins)
-    std::vector<int16_t> spec_; // int16 spectrum for the inverse
+    float *hfr_        = nullptr; // H spectra: bin-major, planar, pad_ a row
+    float *hfi_        = nullptr;
+    float *hist_re_[2] = {nullptr, nullptr}; // history window, bin-major
+    float *hist_im_[2] = {nullptr, nullptr};
+    std::size_t table_floats_ = 0;
+    std::vector<float> xr_, xi_; // work: spectrum (bins)
+    std::vector<int16_t> spec_;  // int16 spectrum for the inverse
     float *z_         = nullptr;
     float *rf_        = nullptr;
     int16_t *q_       = nullptr;
@@ -699,6 +741,7 @@ private:
     int half_                               = 0;
     static constexpr float decimator_corner = 10000.0f;
     std::size_t partitions_                 = 0;
+    std::size_t pad_                        = 0;
     std::size_t hist_head_                  = 0;
     std::size_t fill_                       = 0;
     std::size_t read_                       = 0;
