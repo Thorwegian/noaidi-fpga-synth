@@ -121,7 +121,6 @@ struct Status {
     std::atomic<uint32_t> gaps{0};
     std::atomic<uint32_t> wet_misses{0};
     std::atomic<uint32_t> sends_dropped{0};
-    std::atomic<uint32_t> wet_in{0};
     std::atomic<tdm::ReturnSource> source{tdm::ReturnSource::effects};
     std::array<std::atomic<uint32_t>, tdm::slots_per_frame * 2> words{};
 };
@@ -338,11 +337,10 @@ int cmd_tdm(int argc, char **argv) {
             status.wet_misses.load(std::memory_order_relaxed);
     const unsigned long dropped =
             status.sends_dropped.load(std::memory_order_relaxed);
-    const unsigned long wet_in = status.wet_in.load(std::memory_order_relaxed);
     std::printf(
-            "tdm: %lu frames, %lu gaps, %lu wet misses, %lu wet in, %lu sends "
-            "dropped; the return echoes %s, %lu ms delayed\n",
-            frames, gaps, misses, wet_in, dropped,
+            "tdm: %lu frames, %lu gaps, %lu wet misses, %lu sends dropped; "
+            "the return echoes %s, %lu ms delayed\n",
+            frames, gaps, misses, dropped,
             source_name(status.source.load(std::memory_order_relaxed)),
             static_cast<unsigned long>(delay_line->delay() / frames_per_ms));
     const auto word = [](int index) {
