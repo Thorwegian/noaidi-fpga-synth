@@ -253,7 +253,9 @@ int cmd_fxbench(int argc, char **argv) {
     (void) argv;
     bench_body("console's task");
     bench_done = false;
-    xTaskCreatePinnedToCore(bench_task, "fxbench", 6144, nullptr, 5, nullptr,
+    // Priority 20: above every other task, so the numbers are this core's
+    // own speed and not a time slice shared with the effects task.
+    xTaskCreatePinnedToCore(bench_task, "fxbench", 6144, nullptr, 20, nullptr,
                             1);
     for (int i = 0; i < 300 && !bench_done; i++) {
         vTaskDelay(pdMS_TO_TICKS(10));
