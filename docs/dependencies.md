@@ -40,9 +40,12 @@ not fetch them.
   `IDE/simlib/gw2a/prim_sim.v` from Gowin EDA, pointed to by `GOWIN_SIM`
   (default `/opt/gowin-eda/IDE/simlib/gw2a/prim_sim.v`)
 - **ESP-IDF v6** for the ESP32-S3 firmware
-- **Python 3** for the LUT/boot-image generators (`scripts/`); the lab
-  tools (`tools/lab`) also need **NumPy**, **Matplotlib**, **pySerial**
-  and, for the audio checks, **Essentia**
+- **Python 3** with **NumPy** for the LUT/boot-image generators
+  (`scripts/`); the lab tools (`tools/lab`) also need **Matplotlib**,
+  **pySerial**, for the BLE checks and the O.S.C. runner **alsa-midi**
+  (`pip install alsa-midi`), and, for the audio checks, **Essentia**
+  (those in a virtual environment of your own; the tools are run with that
+  environment's Python)
 - **clang-format 18**, installed system-wide: `apt install clang-format-18`
   (Ubuntu 24.04 and 26.04 both carry it). `make fw`, `fw-test` and
   `csp-test` run `make format-check` first, and it fails the build on any

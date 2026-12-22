@@ -23,7 +23,7 @@ receiver locks and the path is digital end to end:
 PASS = tone on bin 32 at better than -6 dBFS. The off-bin floor and
 the silence capture are printed for the record.
 
-    ~/.noaidi-blenv/bin/python3 tools/lab/ble/spdif48_first_light.py
+    python3 tools/lab/ble/spdif48_first_light.py
 
 Lock-probe mode (no Bluetooth, no tone): the S/PDIF carrier runs
 continuously whatever the audio content, and the CM106 returns
@@ -32,7 +32,7 @@ lock - so a short capture that RETURNS DATA is itself the lock proof.
 Polls until lock or the deadline; meant to run while the LED is being
 seated and adjusted in the optical port:
 
-    ~/.noaidi-blenv/bin/python3 tools/lab/ble/spdif48_first_light.py --lock-probe 600
+    python3 tools/lab/ble/spdif48_first_light.py --lock-probe 600
 """
 import subprocess
 import sys
@@ -42,7 +42,7 @@ import wave
 import numpy as np
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
-from ble_midi_fuzz import bt, wait_for_alsa_port, open_midi_out, NOAIDI_MAC
+from ble_midi_fuzz import bt, wait_for_alsa_port, open_midi_out, board_mac
 
 AUDIO_DEV = "hw:1,0"
 RATE = 48000
@@ -161,8 +161,8 @@ def main():
                              stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, text=True)
     try:
-        print(f"[ble] connecting {NOAIDI_MAC} ...")
-        bt(f"connect {NOAIDI_MAC}", btctl)
+        print(f"[ble] connecting {board_mac()} ...")
+        bt(f"connect {board_mac()}", btctl)
         if not wait_for_alsa_port():
             print("FAIL: BLE ALSA port never appeared")
             return 2
@@ -184,17 +184,17 @@ def main():
         client.close()
     finally:
         try:
-            bt(f"disconnect {NOAIDI_MAC}", btctl)
+            bt(f"disconnect {board_mac()}", btctl)
             time.sleep(1.5)
-            bt(f"untrust {NOAIDI_MAC}", btctl)
+            bt(f"untrust {board_mac()}", btctl)
             time.sleep(0.5)
             btctl.stdin.close()
         except Exception:
             pass
         btctl.terminate()
-        subprocess.run(["bluetoothctl", "disconnect", NOAIDI_MAC],
+        subprocess.run(["bluetoothctl", "disconnect", board_mac()],
                        capture_output=True, timeout=10)
-        subprocess.run(["bluetoothctl", "untrust", NOAIDI_MAC],
+        subprocess.run(["bluetoothctl", "untrust", board_mac()],
                        capture_output=True, timeout=10)
         set_capture(2, True)                # IEC958 stays the default
         print("[ble] disconnected + untrusted; capture source IEC958")

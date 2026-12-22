@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 # License: CERN-OHL-S v2
-"""What `make sim` covers, checked rather than assumed (issue #376).
+"""What `make sim` covers, checked rather than assumed.
 
 Reads the commands `make -n -B` prints for the bench targets on stdin (the
 verilator lines, one per bench, with their source lists) and checks three

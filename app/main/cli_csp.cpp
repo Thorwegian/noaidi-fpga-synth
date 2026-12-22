@@ -115,7 +115,7 @@ int op_diag(int, char **) {
     return 0;
 }
 
-// The voice table, live (#238): the firmware's view of each sounding voice —
+// The voice table, live: the firmware's view of each sounding voice —
 // a stuck note shows as HELD (or sustained) that the player has let go. Read
 // alongside `csp verify` and `csp peek` of the voice's stage words to see
 // whether the release never issued (firmware bug) or issued but did not land
@@ -175,7 +175,7 @@ int op_hold(int, char **) {
     vTaskDelay(pdMS_TO_TICKS(10));
     // every program row, not the last: that is the fetch's park row while
     // the CSP is held, and a write would meet the fetch on it (the row rule;
-    // a program ends with END and never reaches it, #271)
+    // a program ends with END and never reaches it)
     for (size_t pc = 0; pc + 1 < fpga_map::program_rows; ++pc) {
         const uint64_t row[2] = {0, 0};
         engine_link_raw_write_burst(fpga_map::program_base
@@ -402,7 +402,7 @@ const Op ops[] = {
          "read every register the image knows back and count the differences",
          op_verify},
         {"voices", "",
-         "the firmware's voice table, live (a stuck note shows as HELD, #238)",
+         "the firmware's voice table, live (a stuck note shows as HELD)",
          op_voices},
         {"peek", "<register> [count]",
          "read CSP registers (even-aligned pairs)", op_peek},

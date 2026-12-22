@@ -24,12 +24,14 @@ BLE when done; disables the tone unless --keep-tone.
 import argparse
 import cmath
 import math
+import os
 import struct
 import subprocess
 import sys
 import time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ble_midi_fuzz import board_mac  # noqa: E402
 
-NOAIDI_MAC = "44:BD:8D:6C:87:5E"
 RATE = 48000
 N = 1024                 # FFT size: 1500 Hz -> bin 32 exactly
 FUND_BIN = 32
@@ -143,7 +145,7 @@ def main():
                              stderr=subprocess.DEVNULL, text=True)
     ok = False
     try:
-        btctl.stdin.write(f"connect {NOAIDI_MAC}\n"); btctl.stdin.flush()
+        btctl.stdin.write(f"connect {board_mac()}\n"); btctl.stdin.flush()
         t0 = time.time()
         while time.time() - t0 < 20:
             out = subprocess.run(["aconnect", "-l"], capture_output=True,
@@ -166,14 +168,14 @@ def main():
             send_cc119(0)
     finally:
         try:
-            btctl.stdin.write(f"disconnect {NOAIDI_MAC}\nuntrust {NOAIDI_MAC}\n")
+            btctl.stdin.write(f"disconnect {board_mac()}\nuntrust {board_mac()}\n")
             btctl.stdin.flush(); time.sleep(1.5); btctl.stdin.close()
         except Exception:
             pass
         btctl.terminate()
-        subprocess.run(["bluetoothctl", "disconnect", NOAIDI_MAC],
+        subprocess.run(["bluetoothctl", "disconnect", board_mac()],
                        capture_output=True, timeout=10)
-        subprocess.run(["bluetoothctl", "untrust", NOAIDI_MAC],
+        subprocess.run(["bluetoothctl", "untrust", board_mac()],
                        capture_output=True, timeout=10)
 
     print(f"\nRESULT audio_purity_check: {'PASS' if ok else 'FAIL'}")

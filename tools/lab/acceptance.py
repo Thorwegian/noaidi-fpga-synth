@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 # License: CERN-OHL-S v2
-"""The three acceptances of a bitstream on the board, as one run (#238):
+"""The three acceptances of a bitstream on the board, as one run:
 
   1. the boot's self-test: the chip does what the model says;
   2. `csp verify`: every register the firmware wrote, read back through the
@@ -25,7 +25,7 @@ board's storage has to hold the Tests folder and its bank (tools/lab/README.md).
 While a sequence records, DIAG_LIMITER (docs/memory_map.md, 0x00A: the
 master limiter's applied gain, linear, UQ0.18) is polled over the
 console about four times a second, so the take says how much the limiter
-worked during the triad (#355): the maximum and the mean over the triad's
+worked during the triad: the maximum and the mean over the triad's
 window and the take's maximum with its time, the series as
 <label>.<baseline>.limiter.csv. It is a reading, not a check: a borderline triad level
 has its explanation in the same output.
@@ -44,8 +44,8 @@ recording, the tables, the plot and the limiter series; the exit
 status is 0 when all three pass. The channel's bank is put back to 0 at the
 end. Run it with the interpreter Essentia is installed in.
 
-The `csp verify` is asked twice before a run is said to have got no answer
-(#514): a chip that answered nothing and a chip whose registers differ are
+The `csp verify` is asked twice before a run is said to have got no answer:
+a chip that answered nothing and a chip whose registers differ are
 different faults. The console's whole reply is kept as <label>.verify.txt and
 in verdict.json, so a missed answer can be read afterwards.
 """
@@ -140,7 +140,7 @@ def verify_csp(port, attempts=VERIFY_ATTEMPTS, window=VERIFY_WINDOW_S):
     """`csp verify`, asked until it answers: (differing, attempts, reply).
 
     `differing` is None when no attempt answered, which is a third outcome
-    beside passing and differing (#514): a chip that answered nothing and a
+    beside passing and differing: a chip that answered nothing and a
     chip whose registers differ are different faults, and only one of them is
     about the design. The reply is every attempt's console text, kept whole,
     because a missed answer is investigated from what the console did send.

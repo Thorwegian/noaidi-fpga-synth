@@ -22,7 +22,7 @@
 //                 sample_tick by construction; this module really is the
 //                 sole timebase, output stages included.
 //   slot        : current time slot (scheduling / debug).
-//   sample_tick24 : the sample tick at QUARTER rate, the CSP's pass (#268):
+//   sample_tick24 : the sample tick at QUARTER rate, the CSP's pass:
 //                 one pass every four samples, 3072 cycles.
 //   sample_tick48 / cell_tick48 : the same pair at HALF rate for the
 //                 48 kHz S/PDIF output, the lab's: sample boundary
@@ -97,7 +97,7 @@ module timebase #(
     end
 
     // ── 24 kHz derivation: one more half toggle, on the 48 kHz tick ──
-    // The CSP's pass (#268): every fourth sample. odd_sample24 is which
+    // The CSP's pass: every fourth sample. odd_sample24 is which
     // 48 kHz period of the 24 kHz frame this is (0 = first).
     logic odd_sample24;
 

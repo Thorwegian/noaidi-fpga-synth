@@ -26,7 +26,7 @@ import wave
 import numpy as np
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
-from ble_midi_fuzz import bt, wait_for_alsa_port, open_midi_out, NOAIDI_MAC
+from ble_midi_fuzz import bt, wait_for_alsa_port, open_midi_out, board_mac
 
 RATE, DEV, NOTE = 48000, "hw:1,0", 60
 VELS = (1, 24, 48, 72, 100, 127)
@@ -64,7 +64,7 @@ def main():
     client = None
     rc = 0
     try:
-        bt(f"connect {NOAIDI_MAC}", btctl)
+        bt(f"connect {board_mac()}", btctl)
         if not wait_for_alsa_port():
             print("FAIL: no BLE port"); return 2
         client, port = open_midi_out()
@@ -139,14 +139,14 @@ def main():
         except Exception:
             pass
         try:
-            bt(f"disconnect {NOAIDI_MAC}", btctl); time.sleep(1.5)
-            bt(f"untrust {NOAIDI_MAC}", btctl); time.sleep(0.5)
+            bt(f"disconnect {board_mac()}", btctl); time.sleep(1.5)
+            bt(f"untrust {board_mac()}", btctl); time.sleep(0.5)
             btctl.stdin.close()
         except Exception:
             pass
         btctl.terminate()
         for c_ in ("disconnect", "untrust"):
-            subprocess.run(["bluetoothctl", c_, NOAIDI_MAC], capture_output=True, timeout=10)
+            subprocess.run(["bluetoothctl", c_, board_mac()], capture_output=True, timeout=10)
     return rc
 
 

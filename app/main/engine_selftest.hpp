@@ -8,7 +8,7 @@
 // counter), lets it run, and reads its registers back through the probe
 // (docs/memory_map.md): does the chip do what the model says? The firmware
 // runs it on the board at boot and logs what it finds; the co-simulation
-// (#235) runs the same program on the simulated chip.
+// runs the same program on the simulated chip.
 
 #pragma once
 

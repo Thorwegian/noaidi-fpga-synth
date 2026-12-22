@@ -47,7 +47,7 @@ constexpr dword_t monitor_mask   = 3; // CTRL[8:7]
 // toggle alternating so that a second note on one voice is a different word.
 // The partial pipeline takes a change of the word as one note-on and clears
 // the struck voice's filter states and its limiter's gain, for that voice's
-// slots and no other's (#624, #623).
+// slots and no other's.
 constexpr uint32_t note_stroke      = 0x00001;
 constexpr dword_t stroke_voice_mask = 0x1F;
 constexpr int stroke_toggle_shift   = 5;
@@ -61,7 +61,7 @@ constexpr dword_t stroke_word(int voice, bool toggle) {
 constexpr uint32_t scratch_first = 0x00003;
 constexpr uint32_t scratch_last  = 0x00006;
 
-// The write trap (#238): written, the CSP register a write of the core's
+// The write trap: written, the CSP register a write of the core's
 // or the pass's is caught on (bit 11 set: a sink word, by index; 0: none);
 // read, what it caught — {hits[5:0], by the pass, cycle[10:0], word[17:0]}.
 constexpr uint32_t trap           = 0x00007;
@@ -78,7 +78,7 @@ constexpr uint32_t diag_dropped = 0x0000B;
 constexpr int diag_words        = 4;
 constexpr uint32_t diag_stream  = 0x0000F;
 
-// The gateware's own name (#596): the synthesis's time, seconds since the
+// The gateware's own name: the synthesis's time, seconds since the
 // epoch UTC, and the low 32 bits of the source commit it read — zero when
 // the sources were modified, since the commit no longer describes what was
 // built. The firmware's banner names a different file.
@@ -123,7 +123,7 @@ constexpr dword_t fifo_dword(int address, uint32_t raw) {
 // be lost), as IMEM's last row, where the fetch parks, lies past the program's.
 constexpr uint32_t program_base = 0x08000;
 constexpr size_t program_rows =
-        1024; // IMEM's rows; a program sends only its own, END included (#271)
+        1024; // IMEM's rows; a program sends only its own, END included
 constexpr uint32_t rom_base = 0x09000;
 constexpr size_t rom_rows   = 256;
 

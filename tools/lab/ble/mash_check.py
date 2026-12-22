@@ -28,7 +28,7 @@ CCs excluded from randomization - each would MASK a stuck voice:
   7 (volume could land at 0), 119 (test tone replaces the mix),
   120 (all sound off), 123 (all notes off).
 
-    ~/.noaidi-blenv/bin/python3 tools/lab/ble/mash_check.py [--mash SECS]
+    python3 tools/lab/ble/mash_check.py [--mash SECS]
         [--settle SECS] [--seed N] [--skip-reset]
 """
 import argparse
@@ -43,7 +43,7 @@ import wave
 import numpy as np
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
-from ble_midi_fuzz import bt, wait_for_alsa_port, open_midi_out, NOAIDI_MAC
+from ble_midi_fuzz import bt, wait_for_alsa_port, open_midi_out, board_mac
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/lab/ble -> the repo
 AUDIO_DEV = "hw:1,0"
@@ -210,8 +210,8 @@ def main():
                              stderr=subprocess.DEVNULL, text=True)
     held = set()
     try:
-        print(f"[ble] connecting {NOAIDI_MAC} ...")
-        bt(f"connect {NOAIDI_MAC}", btctl)
+        print(f"[ble] connecting {board_mac()} ...")
+        bt(f"connect {board_mac()}", btctl)
         if not wait_for_alsa_port():
             print("FAIL: BLE ALSA port never appeared")
             return 2
@@ -255,17 +255,17 @@ def main():
         client.close()
     finally:
         try:
-            bt(f"disconnect {NOAIDI_MAC}", btctl)
+            bt(f"disconnect {board_mac()}", btctl)
             time.sleep(1.5)
-            bt(f"untrust {NOAIDI_MAC}", btctl)
+            bt(f"untrust {board_mac()}", btctl)
             time.sleep(0.5)
             btctl.stdin.close()
         except Exception:
             pass
         btctl.terminate()
-        subprocess.run(["bluetoothctl", "disconnect", NOAIDI_MAC],
+        subprocess.run(["bluetoothctl", "disconnect", board_mac()],
                        capture_output=True, timeout=10)
-        subprocess.run(["bluetoothctl", "untrust", NOAIDI_MAC],
+        subprocess.run(["bluetoothctl", "untrust", board_mac()],
                        capture_output=True, timeout=10)
         print("[ble] disconnected + untrusted")
 

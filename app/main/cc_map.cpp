@@ -182,7 +182,7 @@ float fall_of(int value) {
     return csp::fall_time_constants * time_constant_of_rung(rung_of(value));
 }
 // The amp envelope's decay and release start 25 rungs up the ladder, three
-// times faster than the attack's law: the gain is linear (#176), a fall is a
+// times faster than the attack's law: the gain is linear, a fall is a
 // straight line in dB over 6.9 time constants where the old dB decode's ran
 // through the audible band in about two, so the knob keeps its sound.
 constexpr int amp_fall_rungs = 25;
@@ -236,7 +236,7 @@ float lfo_delay_of(int value) {
 // the destination's: on either pitch a semitone, four Coarse steps each
 // (vibrato lives on Fine, intervals and effects on Coarse); on the cutoff an
 // octave, sixteen Coarse steps each, so a span reaches eight octaves, as far
-// as the cutoff knob itself (#256). The span is from the low end to the
+// as the cutoff knob itself. The span is from the low end to the
 // high one and the preset's depth is the peak, half of it. On the pulse
 // width and the amplitude, which an LFO moves to one side only, the depth is
 // the span itself: 25/128 of a percentage point of pulse width a Coarse

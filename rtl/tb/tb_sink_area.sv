@@ -2,7 +2,7 @@
 // License: CERN-OHL-S v2
 //
 //------------------------------------------------------------------------
-// tb_sink_area.sv — the sink area's pages flip with the pass (#236)
+// tb_sink_area.sv — the sink area's pages flip with the pass
 //
 // The core writes words during a pass; until the next pass starts every
 // read port still answers with what the pass before published, and from
@@ -11,7 +11,7 @@
 // The word nobody writes (1023) reads zero.
 //
 // A write takes the even ports of the page it lands in for one clock
-// (#358: a pair of blocks serves two ports, port A of each the write's):
+// (a pair of blocks serves two ports, port A of each the write's):
 // the core's words take the shadow page's, which every port reads
 // through; the firmware's words (both pages) take the active page's too,
 // so the chip parks every port on the zero word for them, and the model

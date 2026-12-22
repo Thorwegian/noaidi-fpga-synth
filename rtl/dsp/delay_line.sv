@@ -1,5 +1,5 @@
 //------------------------------------------------------------------------
-// delay_line.sv — a fixed delay of DELAY clocks in the shadow SRAM (#309)
+// delay_line.sv — a fixed delay of DELAY clocks in the shadow SRAM
 //
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
@@ -16,11 +16,11 @@
 //
 // The pointers are shared: one pair per group of up to MAX_SINKS cells,
 // so a pointer bit feeds at most ten cells' address pins (the global
-// router takes nets over that onto its locked long wires, #336). Until
-// #343 every cell had a pair of its own, after one boot (#309, 28 Oct):
+// router takes nets over that onto its locked long wires). Until
+// every cell had a pair of its own, after one boot (28 Oct):
 // with one pair for all 23 cells of a line, the chip's CSP did not run a
 // single pass. That build predates the project's nextpnr fork and the
-// #450 control-line fix, and on the current toolchain this file, one pair
+// control-line fix, and on the current toolchain this file, one pair
 // per ten cells, booted nine of nine and passed the acceptance
 // (docs/gowin_oss_notes.md, the retired rule): the chip never refused a
 // shared pointer. The
@@ -52,7 +52,7 @@ module delay_line #(
     end
 
     // One lane a RAM16SDP4, 4 bits wide; one pointer pair per group of up to
-    // MAX_SINKS lanes (#343; #336 for the bound).
+    // MAX_SINKS lanes (the fan-out bound).
     // (* keep *) on the block stops yosys merging the groups' identical
     // copies into one register for all.
     localparam int LANES = (WIDTH + 3) / 4;

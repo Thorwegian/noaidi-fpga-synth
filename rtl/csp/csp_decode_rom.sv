@@ -9,7 +9,7 @@
 // with the program, and reads them back for its verify. Port B is the
 // decode on the system clock: the control word is in the block's output
 // register the clock after the `op` field addresses it (bypass mode; the
-// second port for the next word's row is the core's question, #235).
+// second port for the next word's row is the core's question).
 //
 // The two ports never meet on a row (UG285-1.4E p6, note 1): the load
 // happens while the CSP is held, and the caller parks the decode on the last

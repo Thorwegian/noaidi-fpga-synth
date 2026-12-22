@@ -4,7 +4,7 @@
 // License: CERN-OHL-S v2
 //
 // The LFO (sound_engine.cpp) adds a dword step to a dword phase once a pass
-// (24 kHz, #268); a cycle is the phase's whole 36-bit range. A voice's fade
+// (24 kHz); a cycle is the phase's whole 36-bit range. A voice's fade
 // for an LFO rises by a dword step a pass, from nothing at its note on to
 // 1.0 when the LFO's delay has passed; the voice takes the LFO by its
 // square.

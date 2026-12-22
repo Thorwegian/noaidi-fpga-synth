@@ -1,4 +1,4 @@
-; vloop.s -- the vector loop alone, for the chip check (#235)
+; vloop.s -- the vector loop alone, for the chip check
 ;
 ; Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 ; License: CERN-OHL-S v2

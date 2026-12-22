@@ -2,7 +2,7 @@
 # Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 # License: CERN-OHL-S v2
 """Where the chip's resources go: the primitives each module of the design
-holds, against the GW2AR-18's ceilings (#309).
+holds, against the GW2AR-18's ceilings.
 
 usage: utilisation.py STAT.json [--placed PNR.log] [--min-share PCT]
 
@@ -27,7 +27,7 @@ The kinds are the ones a design is fitted to:
              a short fixed delay or a small table;
   DSP        the DSP primitives (MULT*, ALU54D, PADD*), counted as cells;
   MULT       the same primitives weighed by the 18 x 18 multipliers each one
-             occupies, so the DSP pool reads as one number out of 48 (#428).
+             occupies, so the DSP pool reads as one number out of 48.
 
 The chip's DSP is 12 blocks of two macros, a macro two 18 x 18 multipliers
 with a 54-bit ALU behind them (UG287 section 3; the capacities in nextpnr's

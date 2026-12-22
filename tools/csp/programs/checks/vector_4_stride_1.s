@@ -1,4 +1,4 @@
-; vector_4_stride_1.s -- four elements, stride 1, one row (#236)
+; vector_4_stride_1.s -- four elements, stride 1, one row
 ; Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 ; License: CERN-OHL-S v2
         .reg A_, 0x060

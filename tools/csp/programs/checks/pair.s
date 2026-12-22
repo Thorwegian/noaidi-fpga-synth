@@ -1,4 +1,4 @@
-; pair.s -- the dword's write and read alone, for the chip check (#235)
+; pair.s -- the dword's write and read alone, for the chip check
 ;
 ; Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 ; License: CERN-OHL-S v2

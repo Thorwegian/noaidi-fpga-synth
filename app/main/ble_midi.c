@@ -10,7 +10,7 @@
 // MIDI support — macOS Audio MIDI Setup, Android 13+, iOS, BlueZ —
 // discover "Noaidi" and treat it like any wired MIDI port, both ways:
 // their writes are the synth's input, its notifications their input
-// (parameter feedback, #279; midi_out.cpp frames them).
+// (parameter feedback; midi_out.cpp frames them).
 //
 // Packet format: two header bytes holding a 13-bit millisecond
 // timestamp; bit 7 of the second header byte set means a status byte
@@ -125,7 +125,7 @@ static void ble_msg_to_bus(const midi_message_t *m, void *user) {
 // case it is the status it stamps. The parser gets the MIDI bytes only;
 // the timestamps are discarded (nothing here is scheduled). This holds
 // for several messages in one packet and for a SysEx frame, whose F7
-// carries its own timestamp (#287).
+// carries its own timestamp.
 static void process_ble_midi_pkt(const uint8_t *pkt, uint16_t n) {
     bool after_timestamp = false;
     for (int idx = 1; idx < n; idx++) {
@@ -245,8 +245,8 @@ static const struct ble_gatt_svc_def gatt_svr_svcs[] = {
 static int ble_midi_gap_event(struct ble_gap_event *event, void *arg);
 
 // Log the parameters actually in effect on a connection — the
-// supervision timeout is what a reason-520 (0x08) drop hinges on
-//. Units per HCI: interval 1.25 ms, timeout 10 ms.
+// supervision timeout is what a reason-520 (0x08) drop hinges on.
+// Units per HCI: interval 1.25 ms, timeout 10 ms.
 static void log_conn_params(uint16_t conn_handle) {
     struct ble_gap_conn_desc d;
     if (ble_gap_conn_find(conn_handle, &d) != 0) {
@@ -393,7 +393,7 @@ static int ble_midi_gap_event(struct ble_gap_event *event, void *arg) {
     }
 }
 
-// ── The output direction (#279) ─────────────────────────────────────
+// ── The output direction ─────────────────────────────────────
 // NimBLE's calls are safe from any task; a notification is a copy into
 // an mbuf the host task sends on the next connection event.
 

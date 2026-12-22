@@ -5,7 +5,7 @@
 //
 // info, mem, tasks, uptime, df, log and reboot: what ESP-IDF and FreeRTOS
 // can report about the running firmware, and with it the gateware's own
-// name, which the FPGA answers (#596). tasks needs
+// name, which the FPGA answers. tasks needs
 // CONFIG_FREERTOS_USE_TRACE_FACILITY and CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS.
 
 #include "cli.h"

@@ -2,7 +2,7 @@
 # Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 # License: CERN-OHL-S v2
 """The S/PDIF output as a data pipe: capture it on the dev box and say whether
-the receiver gives us the board's samples bit for bit (issue #233).
+the receiver gives us the board's samples bit for bit.
 
 The receiver is a USB sound card (16-bit stereo at 48 kHz, `hw:1,0`), and a
 capture through it can be one of three things: every sample exact (the card
@@ -89,7 +89,7 @@ def tone_sequences():
     """The two candidate 32-sample sequences at 48 kHz.
 
     The 48 kHz transmitter sends the half-band decimator's output
-    (rtl/dsp/halfband_decimator.sv, #308): for each 48 kHz sample the 63 taps
+    (rtl/dsp/halfband_decimator.sv): for each 48 kHz sample the 63 taps
     over the top 18 bits of the 96 kHz samples back from the newest, rounded
     half up to 24 bits and saturated, as the hardware does it; the card keeps
     the top 16. Which 96 kHz sample is the newest at the 48 kHz tick is either

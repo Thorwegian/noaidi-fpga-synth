@@ -33,7 +33,7 @@
 //  11. the probe: the data stream's sink word, read in the last port's
 //      idle clocks between the partials, follows the probe's address and
 //      the page it names
-//  12. the note-on stroke (#624): a stroke names a voice, and at the next
+//  12. the note-on stroke: a stroke names a voice, and at the next
 //      visit of each of that voice's slots its filter states are zero and
 //      its limiter is at unity, and no other voice's are touched; a
 //      repeated value does nothing; the toggle makes a re-strike of the
@@ -256,7 +256,7 @@ module tb_partial_pipeline;
     function automatic integer send_amount(input integer p, input integer send);
         send_amount = sign_extend18(sink_model[pointer_of_partial(p, synth_pkg::POINTER_SENDS) + send]);
     endfunction
-    // the voice's gain word as the pipeline takes it (#176): the linear gain
+    // the voice's gain word as the pipeline takes it: the linear gain
     // itself, silent at zero and below, clamped at unity
     function automatic integer exp_voice_gain(input integer p);
         integer w;
@@ -328,7 +328,7 @@ module tb_partial_pipeline;
 
     // The struck voice's eight slots at a sample's end, when every
     // writeback has landed: cleared, the limiter at unity and the phase
-    // carried on (the stroke is not #518's), or not cleared at all.
+    // carried on (the stroke is not the phase reset's), or not cleared at all.
     task automatic check_struck(input bit expect_clear, input integer samples_on, input string what);
         integer p;
         for (int slot_in_voice = 0; slot_in_voice < synth_pkg::UNISON; slot_in_voice++) begin

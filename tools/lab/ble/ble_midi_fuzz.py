@@ -33,7 +33,42 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from console_port import find_console  # noqa: E402
 
-NOAIDI_MAC = "44:BD:8D:6C:87:5E"
+NOAIDI_NAME = "Noaidi"  # what every board advertises as (app/main/ble_midi.c)
+
+
+def find_noaidi_mac(scan_seconds=5):
+    """The address of the one Noaidi a scan hears. Every board advertises as
+    "Noaidi"; BlueZ gives a signal strength only for a device a scan has just
+    heard, so a board it remembers from before is not chosen."""
+    subprocess.run(["bluetoothctl", "--timeout", str(scan_seconds), "scan", "on"],
+                   capture_output=True, text=True, timeout=scan_seconds + 20)
+    heard = []
+    for line in subprocess.run(["bluetoothctl", "devices"], capture_output=True,
+                               text=True, timeout=10).stdout.splitlines():
+        parts = line.split(maxsplit=2)  # "Device <address> <name>"
+        if len(parts) == 3 and parts[2] == NOAIDI_NAME:
+            info = subprocess.run(["bluetoothctl", "info", parts[1]],
+                                  capture_output=True, text=True, timeout=10).stdout
+            if "RSSI:" in info:
+                heard.append(parts[1])
+    if len(heard) == 1:
+        return heard[0]
+    state = ("no Noaidi on the air" if not heard else
+             f"{len(heard)} Noaidis on the air ({', '.join(heard)})")
+    raise SystemExit(f"board_mac: {state}; name one with NOAIDI_MAC "
+                     "(its boot log prints `BLE_INIT: Bluetooth MAC`)")
+
+
+_board_mac = None
+
+
+def board_mac():
+    """The board's Bluetooth address: $NOAIDI_MAC if set, otherwise the one
+    Noaidi a scan hears. Found once."""
+    global _board_mac
+    if _board_mac is None:
+        _board_mac = os.environ.get("NOAIDI_MAC") or find_noaidi_mac()
+    return _board_mac
 
 CRASH_KEYS = ("wdt", "panic", "Guru", "abort", "Backtrace", "assert",
               "Rebooting", "rst:", "StoreProhibited", "LoadProhibited",
@@ -155,8 +190,8 @@ def main():
                              stderr=subprocess.DEVNULL, text=True)
     rc = 0
     try:
-        print(f"[ble] connecting {NOAIDI_MAC} ...")
-        bt(f"connect {NOAIDI_MAC}", btctl)
+        print(f"[ble] connecting {board_mac()} ...")
+        bt(f"connect {board_mac()}", btctl)
         if not wait_for_alsa_port():
             print("[ble] ALSA port never appeared -- is the Noaidi on/advertising?")
             return 2
@@ -169,17 +204,17 @@ def main():
         # ALWAYS free the Noaidi's single connection, and untrust so
         # BlueZ does not auto-grab it away from the phone.
         try:
-            bt(f"disconnect {NOAIDI_MAC}", btctl)
+            bt(f"disconnect {board_mac()}", btctl)
             time.sleep(1.5)
-            bt(f"untrust {NOAIDI_MAC}", btctl)
+            bt(f"untrust {board_mac()}", btctl)
             time.sleep(0.5)
             btctl.stdin.close()
         except Exception:
             pass
         btctl.terminate()
-        subprocess.run(["bluetoothctl", "disconnect", NOAIDI_MAC],
+        subprocess.run(["bluetoothctl", "disconnect", board_mac()],
                        capture_output=True, timeout=10)
-        subprocess.run(["bluetoothctl", "untrust", NOAIDI_MAC],
+        subprocess.run(["bluetoothctl", "untrust", board_mac()],
                        capture_output=True, timeout=10)
         print("[ble] disconnected + untrusted (cleanup)")
 

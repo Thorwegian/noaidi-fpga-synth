@@ -111,7 +111,7 @@ module tb_spdif_stream;
             else return;
         end
         received[position] = w;
-        // carries_in_two (#395): the flag the dump's sweep steps on, sampled before tick
+        // carries_in_two: the flag the dump's sweep steps on, sampled before tick
         // t, says whether the word issued at t + 2 is a payload word. The frame started
         // at `tick` carries the word issued at tick - 1, so the flag at tick - 3 spoke of it.
         if (tick >= 3 && carries_at[tick - 3] !== (position != 0 && position != 1 && position != 63)) begin

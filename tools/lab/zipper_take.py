@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 # License: CERN-OHL-S v2
-"""A take that shows control stepping, if there is any to show (#268).
+"""A take that shows control stepping, if there is any to show.
 
 usage: zipper_take.py <out.wav> [--program N] [--port CLIENT:PORT] [--device hw:1,0]
 

@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-# The 48 kHz path's decimator: a half-band FIR, 96 -> 48 kHz (#308).
+# The 48 kHz path's decimator: a half-band FIR, 96 -> 48 kHz.
 #
 #   Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 #   License: CERN-OHL-S v2

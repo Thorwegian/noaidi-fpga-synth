@@ -7,7 +7,7 @@
 // The deterministic bench (tb_csp_write_fifo.sv) writes, swaps with a
 // fixed settle, then pops, never overlapping them and never varying the
 // sclk/clk phase, so it hits one timing regime. A real MIDI stream never
-// repeats its timing (#237), and a lost write is alignment-dependent, so
+// repeats its timing, and a lost write is alignment-dependent, so
 // this bench drives writes, swaps and windowed pop-bursts at random,
 // interleaved times across two incommensurate free-running clocks, and
 // checks that every ACCEPTED-and-committed dword is popped exactly once,
@@ -70,7 +70,7 @@ module tb_csp_write_fifo_random;
     // Realistic, jittered SPI timing: a tick sends a batch of spaced dwords (one
     // every few dozen sclk, as SPI dwords arrive µs apart — far longer than the
     // synchronisers), ends with a swap, then idles a long inter-tick gap. The
-    // batch size, the dword spacing and the gap are all jittered (#237: the
+    // batch size, the dword spacing and the gap are all jittered (the
     // firmware's stream is never precisely timed), while the sclk/clk phase
     // drifts on its own. This stays inside the FIFO's design regime, unlike a
     // dword every cycle, which over-runs the handshake and is not a real case.

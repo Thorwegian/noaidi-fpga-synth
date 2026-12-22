@@ -19,7 +19,7 @@ Every event on the bus carries its **source** (`din1` or `din2`, the two
 DIN inputs; `ble`; or the firmware itself). The synth model sends a CC that edited
 the preset back out through `midi_out` to every surface but the one it
 came from, so a knob moved on one surface moves on the others and none
-hears itself (#284, the transport; #279, the whole preset on a Program
+hears itself (the transport; the whole preset on a Program
 Change). Notes are never sent on: no THRU.
 
 ## midi_in
@@ -32,7 +32,7 @@ Active Sensing (FE), 500 ms without a byte — the standard's 300 plus 200 of
 tolerance — is a broken link, so that port's notes come off through the
 CC 123 path, its running status is cancelled, and silence is harmless
 again until the next FE. A source that never sends FE is never judged by
-silence, and the UART is never flushed (#276: a flush dropped the first
+silence, and the UART is never flushed (a flush dropped the first
 message after a pause). BLE MIDI has its own parser and no silence rule;
 the link's disconnect is its equivalent.
 
@@ -95,7 +95,7 @@ CSP's memory or holds a voice number.
   envelopes, moves the voice's wire to its channel, points its partials at
   that channel's sinks, and strokes the note-on into the pipeline
   (`STROKE`, memory_map.md) so the voice starts with no filter or limiter
-  state of the last note it carried (#623).
+  state of the last note it carried.
 - **Wiring.** The engine builds the DSP graph (`csp/dsp_graph.hpp`) with
   loops, and the synth's sizes are its: 16 channels, 32 voices of 8
   partials. A graph is wired for a set of paths (`Wiring::Paths`: what a
@@ -185,9 +185,9 @@ different facts:
 
 - **Allocation preference** (note-on): least-recently-used idle →
   the releasing voice whose key came up earliest → steal oldest held.
-- **Tail end**: the firmware does not estimate it (#264). The sound's
+- **Tail end**: the firmware does not estimate it. The sound's
   end is the pipeline's: the voice's gain word is the envelope's level,
-  a linear gain (#176) that falls at a constant number of dB a second
+  a linear gain that falls at a constant number of dB a second
   and is silent at zero and below. A released voice is simply ranked by
   the order of its key-up, a fact; when all 32 are in use the one
   released longest ago is reused, and its new attack starts from
@@ -196,7 +196,7 @@ different facts:
   that note on that channel. A stolen voice carries a new note and is
   skipped; its orphaned note-off finds nothing, unless the same key is
   held again by then, whose voice it releases.
-- **The envelopes' stages are the firmware's** (#267): a note-on writes
+- **The envelopes' stages are the firmware's**: a note-on writes
   attack to both of a voice's envelopes, a note-off writes release, and
   the CSP owns only the attack's end at full scale. There is no
   level-sensitive gate, so a voice stolen while held gets a new attack
@@ -211,7 +211,7 @@ read, write and save preset files ([storage_format.md](storage_format.md)).
 `banks` maps Bank Select and Program Change onto preset files through
 `banks.toml`; `voice_alloc` keeps each channel's bank and loads the
 program at Program Change. The two storage reads a Program Change needs run on
-the **preset loader** task (#247), not the voice task: the voice task posts
+the **preset loader** task, not the voice task: the voice task posts
 `{bank, program}` to a short queue and goes on to the next event; the loader
 reads banks.toml and the preset file (tens of milliseconds from SPI flash),
 coalesces a storm of changes to the last one, and hands the finished preset
@@ -242,11 +242,11 @@ column per 0.375 dB of the master limiter's gain reduction.
 
 **The UARTs.** UART0 is the console's and the flashing path's: the
 module's CH343 on GPIO43 and GPIO44, the socket marked `COM`, where the
-ROM prints its boot lines (#515). UART1 receives MIDI in 1 (`U1RXD`,
+ROM prints its boot lines. UART1 receives MIDI in 1 (`U1RXD`,
 GPIO18) and UART2 the panel port's input, both receive-only through an
 optocoupler. The carrier's J12 header carries `PANEL_UART_TX` and
 `PANEL_UART_RX` on GPIO15 and GPIO16 for the front panel board
-(noaidi-fpga-synth-kicad #147); a controller's receive half is one pin,
+(noaidi-fpga-synth-kicad); a controller's receive half is one pin,
 so a two-way link there means the panel port's optocoupler no longer
 drives UART2's.
 

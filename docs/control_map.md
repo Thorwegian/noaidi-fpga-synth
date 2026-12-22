@@ -103,7 +103,7 @@ The list fits the engine as built:
   64–127 the MOD-env / fan-out MAC pairs — 98 of the 256-entry
   instruction table. The channel LFOs are the control program's own rows
   and not the table's: the thirty-two cost 480 cycles a pass for their four
-  shapes and 192 for the pick among them (#519).
+  shapes and 192 for the pick among them.
 - Arp/sequencer, bend range, key tracking, pedals, aftertouch: pure
   firmware (event bus → synth model → register writes), as the
   architecture intends.

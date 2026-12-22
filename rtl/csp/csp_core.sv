@@ -27,7 +27,7 @@
 //              multiply-add's operands formed into registers, the logic unit's
 //              result; an IDX's index written — the sum
 //              registered one stage (index_sum_q), into the index registers and
-//              the element copies, so a flop drives the LUT-RAM pins (#238)
+//              the element copies, so a flop drives the LUT-RAM pins
 //   E2  +5     the multiply-add's own input registers sample those operand registers
 //              (nothing between them: the logic before a block's pin is untimed)
 //   E3  +6     the multiply-add computes (the block's own output register holds it)
@@ -176,7 +176,7 @@ module csp_core (
     // then the registers' (which an IDX or CMP from before the loop may still be writing)
     // LUT-RAM cells (RAM16SDP4), whose data pins take the IDX's sum from a register (index_sum_q,
     // written in E1b) and no longer straight from the adder: the adder's path now ends at a flop
-    // the tool times, and only the trivial flop->DI net stays untimed (the pin audit, #238; the
+    // the tool times, and only the trivial flop->DI net stays untimed (the pin audit; the
     // board's clock sweep found the old adder->DI route the Fmax limiter). The register costs the
     // IDX one cycle — index_latency 4->5 — which the assembler's schedule follows.
     logic [11:0]        other_copy [16];
@@ -231,12 +231,12 @@ module csp_core (
     // running is the hold as sampled at the pass start: a pass that started runs its rows to the
     // end whatever the hold does meanwhile, so that a pass is atomic and a frozen chip's registers
     // are a whole number of passes (the chip check, tools/lab/chip_check.py)
-    // The program ends at its END row (#271): when it reaches A the counter
+    // The program ends at its END row: when it reaches A the counter
     // is redirected to the park row, the four rows behind it are discarded
     // as a loop's repeat discards them, and program_done keeps the fetch off
     // until the next pass starts — so whatever IMEM holds past the image (an
     // earlier, longer program) never runs, and a pass longer than the image
-    // (#268) idles instead of wrapping the counter and running it again.
+    // idles instead of wrapping the counter and running it again.
     logic program_done;
     wire fetch_valid = running && !program_done && cycle < csp_pkg::CYCLE_W'(csp_pkg::RUN_END);
 
@@ -253,7 +253,7 @@ module csp_core (
     // laid them (the body's last row in imm, the count's first round from its high bits, the row
     // after this one registered at D1), the round's last element kept instead of its size, and the
     // scalar loops' repeat out of its head — a repeat has its priority at the program counter's mux
-    // and keeps the state from the row it kills (#238: this path was the chip's longest, 11 levels).
+    // and keeps the state from the row it kills (this path was the chip's longest, 11 levels).
     wire        v_detect_row   = rom_valid
                                  && (rom_row[71:64] == csp_pkg::OP_LOOP_VI || rom_row[71:64] == csp_pkg::OP_LOOP_VJ);
     wire        v_detect       = v_detect_row && !redirect; // the row stands
@@ -433,7 +433,7 @@ module csp_core (
         end
     end
 
-    // The loop's end is decided from registered bits (#360: the decision, the program
+    // The loop's end is decided from registered bits (the decision, the program
     // counter's mux and the trip to IMEM's address copies were one path of 11 LUT
     // levels): whether the row at A is the body's last row was compared a stage earlier,
     // against the last row the register will hold then (a LOOP row at A writes it the same
@@ -714,10 +714,10 @@ module csp_core (
     wire signed [53:0] e1b_y_value = e1b_wide_y ? wide_to_accumulator(e1b_y) : word_to_accumulator(e1b_y[17:0]);
 
     // ADD3: A + Y, saturated to the accumulator. (The distance a program needs, target - level,
-    // is a CMP, so INTERP's fused subtract is gone, #238.)
+    // is a CMP, so INTERP's fused subtract is gone.)
     wire signed [54:0] sum_full        = 55'(e1b_a_value) + 55'(e1b_y_value);
     // Saturated by the bits above the result: a value fits when they are all its sign. No
-    // comparator chain behind the adder's (#238: with the comparators and the operand's zero test,
+    // comparator chain behind the adder's (with the comparators and the operand's zero test,
     // this was the chip's longest path once the front end's was cut).
     wire sum_fits = sum_full[54] == sum_full[53];
     wire signed [53:0] sum_saturated = sum_fits ? sum_full[53:0] : (sum_full[54] ? ACCUMULATOR_MIN : ACCUMULATOR_MAX);
@@ -775,7 +775,7 @@ module csp_core (
     // IDX: the sum of X and Y, twelve bits, registered one stage into E1b so the adder sits in a
     // timed flop->adder->flop span and the element-copy LUT-RAM (RAM16SDP4) data pins and the index
     // registers are driven by a flop, not the raw adder — the untimed route nextpnr cannot see, the
-    // Fmax limiter the board's clock sweep found (#238). The extra cycle is index_latency 4->5
+    // Fmax limiter the board's clock sweep found. The extra cycle is index_latency 4->5
     // (csp.hpp, csp_pkg::INDEX_LATENCY); the assembler's schedule and the model's scoreboard read
     // that constant, so they follow.
     wire [11:0] index_sum = e1_x[11:0] + e1_y[11:0];
@@ -944,7 +944,7 @@ module csp_core (
     wire signed [53:0] product_saturated = e5_sum_wrapped ? (e5_ma_flags[0] ? ACCUMULATOR_MIN : ACCUMULATOR_MAX) : e5_product;
 
     // The result in the destination's format, saturated to its width by the bits above it: a
-    // value fits when they are all its sign (no comparator chain, #238: E5's was the chip's longest
+    // value fits when they are all its sign (no comparator chain: E5's was the chip's longest
     // path once E1b's was cut).
     logic [35:0] arithmetic_result;
     logic        arithmetic_saturated;
@@ -994,7 +994,7 @@ module csp_core (
 
     // ---- E6: the flags, a cycle after the result ---------------------------------------------------------
     // The result's zero detect and the copies' element decode, behind E5's saturation and result
-    // mux, were the longest fabric path of the core (#330, 12 levels into result_zero and
+    // mux, were the longest fabric path of the core (12 levels into result_zero and
     // copy_zero); the result is registered here and the flags are taken from the
     // register, which costs the flags one cycle (STATE_LATENCY 5 -> 6). The write to DMEM still
     // takes E5's result.
@@ -1083,7 +1083,7 @@ module csp_core (
     // ---- W: the write pins ---------------------------------------------------------------------------------
     // The register file's write: the next values, which every block of every copy registers for
     // itself beside its pins (csp_dmem_block.sv) — one register driving six blocks' pins across the chip
-    // dropped an address bit on some boots (#238, as in the first revision).
+    // dropped an address bit on some boots (as in the first revision).
     always_comb begin
         for (int block = 0; block < csp_pkg::DMEM_BLOCKS; block++) begin
             write_even_enable[block] = bank_even_enable && write_address[11] == csp_pkg::DMEM_BLOCK_W'(block);

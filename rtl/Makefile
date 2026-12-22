@@ -17,7 +17,7 @@ PACK_SUITE ?= $(firstword $(wildcard $(abspath ../.tools/oss-cad-suite-pack)) $(
 # (scripts/nextpnr.sh): it times the DSP cells, the block RAM's port B
 # address and the LUT1..3 cells the suite's nextpnr leaves untimed, so its
 # report is the one the gate reads, and its DSP packing does not let two
-# multipliers share a macro (the router failures of #162). Without it, the
+# multipliers share a macro (the router failures). Without it, the
 # suite's (NEXTPNR=...).
 NEXTPNR ?= $(firstword $(wildcard $(abspath ../.tools/nextpnr/bin/nextpnr-himbaechel)) nextpnr-himbaechel)
 export CAD_SUITE
@@ -28,11 +28,11 @@ export PATH := $(CAD_SUITE)/bin:$(PATH)
 SHELL := /bin/bash
 
 # The second revision's top (docs/csp2_architecture.md): the link and the
-# pipe (#233), the CSP (#234, #235), and the sink area with the partial
-# pipeline and the output from the first revision (#236).
+# pipe, the CSP, and the sink area with the partial
+# pipeline and the output from the first revision.
 TOP = top
 PKG = synth_pkg.sv
-# The build's own name (#596), passed into top.sv: the synthesis's time and
+# The build's own name, passed into top.sv: the synthesis's time and
 # the commit the sources are. Sources modified at synthesis make the hash
 # zero, since the commit no longer describes what was built; the time still
 # names the build. A bench passes the same two, so it can check the slots.
@@ -102,14 +102,14 @@ dsp/halfband_lut.hex: ../scripts/gen_halfband.py
 WIDELUT ?= -nowidelut
 yosys.json: $(SRC) $(LUTS) Makefile
 	set -o pipefail; yosys -p 'read_verilog -sv $(BUILD_DEFINES) $(PKG) $(MOD); synth_gowin -family gw2a -top $(TOP) $(WIDELUT) -json $@' 2>&1 | tee yosys.log
-	# every block's pins from a flip-flop of their own, none shared: the untimed routes (#238).
+	# every block's pins from a flip-flop of their own, none shared: the untimed routes.
 	# The verdict is printed; the build goes on while the partial pipeline's own pins (its LUT
 	# ROMs' addresses, the sink area's read addresses, the pointer blocks' writes) are on the list.
-	python3 ../tools/netlist/pin_audit.py $@ || echo "PIN AUDIT: findings above (#238)"
+	python3 ../tools/netlist/pin_audit.py $@ || echo "PIN AUDIT: findings above"
 
 # No placement seed: the build takes nextpnr's default. A design that only
 # meets the clock on a chosen seed is at the fabric's edge, and the answer is
-# the path (#330), not the seed. Seeds exist here only as a diagnostic of the
+# the path, not the seed. Seeds exist here only as a diagnostic of the
 # tool: `make timing-sweep` places on several and reports each.
 
 # TIMING HEADROOM GATE. nextpnr reporting PASS is not enough: PASS means
@@ -131,10 +131,10 @@ PLACER_BETA ?= 0.75
 # pipefail here too: without it a failed place-and-route (the router giving
 # up, the timing verdict) exits 0 through tee, and a script that trusts make
 # goes on with no pnr.json or a stale one.
-# A CPU-time limit on nextpnr (#440): a placement that ends has taken 2 to 8
-# CPU-minutes (the lab box's logs, 100 to 453 s with four at once; main on
-# the cloud box 487 s, 13 Nov 2026); a legaliser that thrashes at this
-# occupancy (#343) runs 35 before the tool gives up. At 12 the kill is the verdict:
+# A CPU-time limit on nextpnr: a placement that ends has taken 2 to 8
+# CPU-minutes (100 to 453 s with four at once, 487 s alone on a slower
+# machine, 13 Nov 2026); a legaliser that thrashes at this
+# occupancy runs 35 before the tool gives up. At 12 the kill is the verdict:
 # the soft limit's SIGXCPU (exit 152; the hard limit a minute above would be
 # a bare SIGKILL), with no core dump of a 400 MB process. Raise it on
 # purpose for a run that is meant to be long.
@@ -148,7 +148,7 @@ pnr.json: yosys.json
 		--placer-heap-beta $(PLACER_BETA) \
 		--report pnr_report.json \
 		--freq 73.728 2>&1 | tee pnr.log \
-		|| { rc=$$?; [ $$rc -eq 152 ] && echo "pnr: nextpnr gave up after $$(($(PNR_CPU_SECONDS) / 60)) CPU-minutes: the placer is choking (#343), not slow" >&2; exit $$rc; }
+		|| { rc=$$?; [ $$rc -eq 152 ] && echo "pnr: nextpnr gave up after $$(($(PNR_CPU_SECONDS) / 60)) CPU-minutes: the placer is choking, not slow" >&2; exit $$rc; }
 
 pack.fs: pnr.json
 	$(PACK_SUITE)/bin/gowin_pack -d GW2A-18C -o $@ $<
@@ -159,7 +159,7 @@ pack.fs: pnr.json
 report: pnr.json utilisation
 	python3 ../tools/netlist/synth_report.py pnr_report.json --paths 6
 
-# Where the resources go (#309): a second synthesis that keeps the
+# Where the resources go: a second synthesis that keeps the
 # hierarchy (-noflatten; the bitstream's stays flat), counted per module by
 # tools/netlist/utilisation.py against the placed totals and the chip's
 # capacity in pnr.log. Fit a block to the primitives before writing it.
@@ -187,7 +187,7 @@ timing-sweep: yosys.json
 			--vopt cst=constraints.cst --placer-heap-beta $(PLACER_BETA) \
 			--report obj_dir/sweep/report_$$s.json \
 			--freq 73.728 --seed $$s) > obj_dir/sweep/pnr_$$s.log 2>&1; rc=$$?; \
-		[ $$rc -eq 152 ] && echo "seed $$s: gave up after $$(($(PNR_CPU_SECONDS) / 60)) CPU-minutes (the placer choking, #343; obj_dir/sweep/pnr_$$s.log)"; \
+		[ $$rc -eq 152 ] && echo "seed $$s: gave up after $$(($(PNR_CPU_SECONDS) / 60)) CPU-minutes (the placer choking; obj_dir/sweep/pnr_$$s.log)"; \
 		[ $$rc -ne 0 ] && [ $$rc -ne 152 ] && echo "seed $$s: place and route failed (obj_dir/sweep/pnr_$$s.log)"; \
 	done; true
 	@reports=$$(ls $(addprefix obj_dir/sweep/report_,$(addsuffix .json,$(SEEDS))) 2>/dev/null); \
@@ -217,7 +217,7 @@ flash: pack.fs
 # a `timescale, the RTL does not), MULTIDRIVEN (initial values in
 # spi_bus.sv) and ZERODLY (tb_spi_bus's variable delays). PINMISSING is
 # lint but stays fatal: a bench that leaves an input off an instance
-# reads the run's random there (#373, tb_pulse_dc after osc_core grew
+# reads the run's random there (tb_pulse_dc after osc_core grew
 # three inputs), and the failures then change with SIM_SEED.
 VL_FLAGS = --binary --timing -O3 --x-assign unique --x-initial unique -I. \
            -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTIDRIVEN -Wno-ZERODLY -Wno-SELRANGE \
@@ -241,7 +241,7 @@ obj_dir/tb_csp_write_fifo/sim: csp/csp_pkg.sv csp/csp_write_fifo.sv tb/tb_csp_wr
 sim-fifo: obj_dir/tb_csp_write_fifo/sim
 	$(call run_sim,$<,tb/sim-fifo.out)
 
-# The same FIFO under randomised input timing (#237): writes, swaps and
+# The same FIFO under randomised input timing: writes, swaps and
 # windowed pop-bursts interleaved at every sclk/clk alignment, checking no
 # committed write is silently lost. Run many seeds with SIM_SEED=<n>.
 obj_dir/tb_csp_write_fifo_random/sim: csp/csp_pkg.sv csp/csp_write_fifo.sv tb/tb_csp_write_fifo_random.sv Makefile
@@ -299,7 +299,7 @@ obj_dir/tb_partial_pipeline/sim: $(PKG) csp/csp_pkg.sv $(SINK) $(AUDIO) dsp/osc_
 sim-partial: obj_dir/tb_partial_pipeline/sim
 	$(call run_sim,$<,tb/sim-partial.out)
 
-# The filter at its corners (#380): the saw through the pipeline at the
+# The filter at its corners: the saw through the pipeline at the
 # cutoff clamp with the heaviest damping and with q1 = 1, and in
 # self-oscillation, judged by the autocorrelation at the saw's period;
 # the muted channel must stay silent. About ten seconds.
@@ -334,7 +334,7 @@ obj_dir/tb_spdif48_block/sim: $(PKG) dsp/timebase.sv spdif/spdif_tx.sv tb/tb_spd
 sim-spdif48: obj_dir/tb_spdif48_block/sim
 	$(call run_sim,$<,tb/sim-spdif48.out)
 
-# The I2S output (#377), decoded as a receiver decodes it, with the timebase's
+# The I2S output, decoded as a receiver decodes it, with the timebase's
 # tick as top.sv wires it: the bit clock's period, 32 bit clocks a channel, the
 # MSB one clock after the word select, 24 bits and 8 of padding, each word the
 # one the last tick latched and both channels of a frame from the same tick.
@@ -364,7 +364,7 @@ obj_dir/tb_tdm_transceiver/sim: $(PKG) dsp/timebase.sv tdm/tdm_transceiver.sv i2
 sim-tdm: obj_dir/tb_tdm_transceiver/sim
 	$(call run_sim,$<,tb/sim-tdm.out)
 
-# The chip's wiring (#378): top itself through its pins, the SPI master of
+# The chip's wiring: top itself through its pins, the SPI master of
 # tb_spi_bus on the bus and the receivers of tb_i2s_tx and tb_spdif_block on
 # the outputs: the memories and the pointers through the real blocks, every
 # status slot against the signal it packs, silence, the test tone on all three
@@ -372,7 +372,7 @@ sim-tdm: obj_dir/tb_tdm_transceiver/sim
 obj_dir/tb_top/sim: $(PKG) $(MOD) tb/tb_top.sv $(LUTS) Makefile
 	$(VERILATE) $(BUILD_DEFINES) $(PKG) $(MOD) tb/tb_top.sv
 
-# The boot self-test's image for tb_top (#378), built by the host tool as
+# The boot self-test's image for tb_top, built by the host tool as
 # the firmware builds it: the rows and the decode ROM as hex for $readmemh (a
 # count, then the words), loaded over the bus the way the firmware loads them.
 CSP_TOOL     = ../app/build/host/csp
@@ -409,7 +409,7 @@ obj_dir/tb_output_lpf/sim: dsp/output_lpf.sv tb/tb_output_lpf.sv Makefile
 sim-output-lpf: obj_dir/tb_output_lpf/sim
 	$(call run_sim,$<,tb/sim-output-lpf.out)
 
-# The 48 kHz decimator (#308): the impulse response is the table at both parities, 1.5 kHz
+# The 48 kHz decimator: the impulse response is the table at both parities, 1.5 kHz
 # passes within 0.02 dB, 30 kHz is 75 dB down, DC and full scale come through, both channels.
 obj_dir/tb_halfband/sim: dsp/shadow_ram.sv dsp/halfband_decimator.sv tb/tb_halfband.sv dsp/halfband_lut.hex Makefile
 	$(VERILATE) dsp/shadow_ram.sv dsp/halfband_decimator.sv tb/tb_halfband.sv
@@ -426,7 +426,7 @@ obj_dir/tb_master_limiter/sim: dsp/master_limiter.sv tb/tb_master_limiter.sv Mak
 sim-master-limiter: obj_dir/tb_master_limiter/sim
 	$(call run_sim,$<,tb/sim-master-limiter.out)
 
-# The resonance limiter (#427): partial 0's saw through the filter with the
+# The resonance limiter: partial 0's saw through the filter with the
 # cutoff on one of its harmonics and the resonance high; after the
 # transient the output is held at the threshold and the gain does not
 # pump, the loop is idle without resonance, the release is the RC. The
@@ -442,12 +442,12 @@ sim-resonance-limiter: obj_dir/tb_resonance_limiter/sim
 
 # The benches `make sim` runs, one list: each `sim-<name>` target writes
 # tb/sim-<name>.out through run_sim, and the gate's log list is derived
-# from the same names, so a bench cannot be run without being read (#381:
+# from the same names, so a bench cannot be run without being read (
 # sim-partial was in `sim` for weeks with its log in nobody's grep).
 BENCHES = sim-bus sim-fifo sim-fifo-random sim-memories sim-csp-cosim sim-sink sim-partial sim-svf-stability sim-stream sim-spdif sim-spdif48 sim-i2s sim-i2s-rx sim-tdm sim-top \
           sim-pulse-dc sim-noise sim-output-lpf sim-master-limiter sim-resonance-limiter sim-halfband
 
-# What the benches cover, checked rather than assumed (#376): every RTL
+# What the benches cover, checked rather than assumed: every RTL
 # source outside tb/ verilated by some bench, every file under tb/ built by
 # some target, every output of a module a bench instantiates read by some
 # bench. tools/netlist/bench_coverage.py takes the benches' commands from a

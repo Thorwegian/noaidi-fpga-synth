@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 # License: CERN-OHL-S v2
-"""A take of a re-struck voice at the top of the resonance knob (#623).
+"""A take of a re-struck voice at the top of the resonance knob.
 
 usage: restrike_take.py <out.wav> [--program N] [--port CLIENT:PORT] [--device hw:1,0]
 
@@ -65,7 +65,7 @@ def main():
 
     threading.Thread(target=keepalive, daemon=True).start()
     # The kernel opens a USB MIDI port's device only while some client is
-    # subscribed to it (#337): hold a subscription for the run.
+    # subscribed to it: hold a subscription for the run.
     subprocess.run(["aconnect", "14:0", args.port], capture_output=True)
     try:
         take(args, midi)

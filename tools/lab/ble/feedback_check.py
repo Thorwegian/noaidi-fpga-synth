@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Parameter feedback (#279): a Program Change moves the surface's knobs.
+"""Parameter feedback: a Program Change moves the surface's knobs.
 
     Copyright © 2026 Thor H. Linløkken <thj@thj.no>
     License: CERN-OHL-S v2
@@ -19,7 +19,7 @@ Bluetooth"), with the CH345 into a DIN input as the keyboard's side:
 The dump's CC list below is cc_map::dump()'s order; the test reports what is
 missing or doubled by number.
 
-    ~/.noaidi-blenv/bin/python3 tools/lab/ble/feedback_check.py [--program 1] [--toml app/storage/Presets/Factory/Pads/Galaxy.toml]
+    python3 tools/lab/ble/feedback_check.py [--program 1] [--toml app/storage/Presets/Factory/Pads/Galaxy.toml]
 """
 import argparse
 import os
@@ -29,7 +29,7 @@ import time
 import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ble_midi_fuzz import NOAIDI_MAC, bt  # noqa: E402
+from ble_midi_fuzz import board_mac, bt  # noqa: E402
 from midi_tx_check import CONNECT_SECONDS, Console, describe, open_ports, received  # noqa: E402
 import os
 import sys
@@ -98,8 +98,8 @@ def main():
     failures = []
     client = None
     try:
-        print(f"[ble] connecting {NOAIDI_MAC}, {CONNECT_SECONDS:.0f} s for BlueZ ...")
-        bt(f"connect {NOAIDI_MAC}", btctl)
+        print(f"[ble] connecting {board_mac()}, {CONNECT_SECONDS:.0f} s for BlueZ ...")
+        bt(f"connect {board_mac()}", btctl)
         time.sleep(CONNECT_SECONDS)
         client, din, out, inp = open_ports()
 
@@ -153,16 +153,16 @@ def main():
         if client is not None:
             client.close()
         try:
-            bt(f"disconnect {NOAIDI_MAC}", btctl)
+            bt(f"disconnect {board_mac()}", btctl)
             time.sleep(1.5)
-            bt(f"untrust {NOAIDI_MAC}", btctl)
+            bt(f"untrust {board_mac()}", btctl)
             time.sleep(0.5)
             btctl.stdin.close()
         except Exception:
             pass
         btctl.terminate()
-        subprocess.run(["bluetoothctl", "disconnect", NOAIDI_MAC], capture_output=True, timeout=10)
-        subprocess.run(["bluetoothctl", "untrust", NOAIDI_MAC], capture_output=True, timeout=10)
+        subprocess.run(["bluetoothctl", "disconnect", board_mac()], capture_output=True, timeout=10)
+        subprocess.run(["bluetoothctl", "untrust", board_mac()], capture_output=True, timeout=10)
         cap.stop()
         print("[ble] disconnected + untrusted (cleanup)")
 

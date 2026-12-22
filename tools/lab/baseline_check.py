@@ -159,14 +159,14 @@ class Analyser:
         # Every cluster is kept: the pitch-class rule folds the octaves, and
         # the detector splits a note between B4, B5 and subharmonics (G3 =
         # B5/5, A3 = B5/4.5), so a list cut to the largest three drops the
-        # octave the rule would fold in (#354: 28 % over the top three, 52 %
+        # octave the rule would fold in (28 % over the top three, 52 %
         # over all). The table prints the largest three.
         clusters = {name: 100 * count // len(pitches) for name, count in clusters.items()}
         strongest = float(spectrum.max()) or 1e-12
         # The valley floor: the level of the valleys between the harmonics,
         # the 20th percentile of the averaged spectrum over 300–8000 Hz in dB
         # below its strongest line. Noise fills the valleys, a clean tone
-        # leaves them deep: the measure of a gritty sound (#222: a
+        # leaves them deep: the measure of a gritty sound (a
         # take with pitch and gain words stale on a sixth of the passes had
         # its valleys 25–34 dB fuller than the benchmark's, and sounded like
         # white noise under the tone).

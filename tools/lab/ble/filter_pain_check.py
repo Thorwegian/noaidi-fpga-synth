@@ -18,7 +18,7 @@ This sweeps CC 71 at both slopes and measures, per step:
   the fraction jumps. DC is removed, and CC 120 goes out between
   steps, per the capture-hygiene rule.
 
-    ~/.noaidi-blenv/bin/python3 tools/lab/ble/filter_pain_check.py [cutoff_cc]
+    python3 tools/lab/ble/filter_pain_check.py [cutoff_cc]
 
 cutoff_cc overrides CC 74 (default 52 = the recipe above, corner ~1
 oct below the fundamental). Run with e.g. 96 to probe the BRIGHT
@@ -36,7 +36,7 @@ import sys
 import time
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
-from ble_midi_fuzz import bt, wait_for_alsa_port, open_midi_out, NOAIDI_MAC
+from ble_midi_fuzz import bt, wait_for_alsa_port, open_midi_out, board_mac
 
 AUDIO_DEV = "hw:1,0"
 RATE = 48000
@@ -84,8 +84,8 @@ def main():
                              stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, text=True)
     try:
-        print(f"[ble] connecting {NOAIDI_MAC} ...")
-        bt(f"connect {NOAIDI_MAC}", btctl)
+        print(f"[ble] connecting {board_mac()} ...")
+        bt(f"connect {board_mac()}", btctl)
         if not wait_for_alsa_port():
             print("FAIL: BLE ALSA port never appeared")
             return 2
@@ -125,17 +125,17 @@ def main():
         client.close()
     finally:
         try:
-            bt(f"disconnect {NOAIDI_MAC}", btctl)
+            bt(f"disconnect {board_mac()}", btctl)
             time.sleep(1.5)
-            bt(f"untrust {NOAIDI_MAC}", btctl)
+            bt(f"untrust {board_mac()}", btctl)
             time.sleep(0.5)
             btctl.stdin.close()
         except Exception:
             pass
         btctl.terminate()
-        subprocess.run(["bluetoothctl", "disconnect", NOAIDI_MAC],
+        subprocess.run(["bluetoothctl", "disconnect", board_mac()],
                        capture_output=True, timeout=10)
-        subprocess.run(["bluetoothctl", "untrust", NOAIDI_MAC],
+        subprocess.run(["bluetoothctl", "untrust", board_mac()],
                        capture_output=True, timeout=10)
         print("[ble] disconnected + untrusted (cleanup)")
     return 0

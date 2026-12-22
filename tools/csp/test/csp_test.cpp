@@ -141,7 +141,7 @@ int cycles_of(const std::string &source) {
     check_equal(report.cycles, m.program.cycles,
                 "the model counts the cycles the assembler scheduled");
     return report.cycles
-           - 1; // the instructions' own cycles: the END row's issue (#271) left out
+           - 1; // the instructions' own cycles: the END row's issue left out
 }
 
 // ---- encoding ---------------------------------------------------------------
@@ -683,7 +683,7 @@ void test_loops() {
 // A loop with a count of 0 whose body was the tail of its outer loop's
 // body: skipping it lands on the outer loop's end, which must still step
 // the outer index register and repeat the outer loop (found by the RTL
-// co-simulation of the first revision, #220).
+// co-simulation of the first revision).
 void test_empty_inner_loop_at_outer_end() {
     Machine m(std::string(registers) + R"(
         LOOP.j outer_end, =#3, =#1      ; outer: 3 passes, j steps by 1
@@ -971,7 +971,7 @@ end:
           "the builder reports reach, and a loop never closed");
 
     // Every element runs the body's one layout, so a count over a round is of
-    // whole rounds (#489): twenty elements would give the last four the
+    // whole rounds: twenty elements would give the last four the
     // short round's spacing, which the layout cannot give them.
     csp::ProgramBuilder whole;
     whole.idx(IndexRegister::i, Source::imm(0x200),
@@ -1198,7 +1198,7 @@ void test_envelope() {
     check(std::abs(sustained - 0.5) < 0.001,
           "decay settles at the sustain level");
 
-    // stolen while held (#267): the firmware writes attack again, and the
+    // stolen while held: the firmware writes attack again, and the
     // level climbs on from where it is, not from zero
     m.processor.write(voice + 2, 0);
     m.processor.swap();
@@ -1277,7 +1277,7 @@ void test_lfo() {
 }
 
 // A segment's time constant as a dword rate for a pass: the fraction of the
-// distance the exponential covers in a pass, a 24 000th of a second (#268).
+// distance the exponential covers in a pass, a 24 000th of a second.
 void test_envelope_rates() {
     const float time_constants[] = {0.0002f, 0.001f, 0.01f, 0.1f,
                                     1.0f,    10.0f,  30.0f};
@@ -1306,8 +1306,7 @@ void test_envelope_rates() {
 // An LFO's cycles a second as a dword step: the phase's 36 bits are a cycle,
 // stepped once a pass.
 void test_lfo_rate() {
-    const double passes_a_second =
-            96000.0 / csp::samples_per_pass; // 24 kHz (#268)
+    const double passes_a_second = 96000.0 / csp::samples_per_pass; // 24 kHz
     for (const float hertz : {0.0029f, 1.0f, 2.861f, 187.0f}) {
         const double exact = static_cast<double>(hertz) / passes_a_second
                              * static_cast<double>(int64_t{1} << 36);

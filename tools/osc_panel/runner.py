@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""runner.py -- keep Open Stage Control linked to the Noaidi across board resets (#287).
+"""runner.py -- keep Open Stage Control linked to the Noaidi across board resets.
 
     Copyright © 2026 Thor H. Linløkken <thj@thj.no>
     License: CERN-OHL-S v2
@@ -26,17 +26,17 @@ the runner owns the synth's side of the link:
     appearing and vanishing: when it appears the runner waits LINK_DELAY
     (BlueZ's plugin subscribes to the synth's notifications about a second after
     the connection, and enumerating the sequencer during that setup leaves it
-    unsubscribed, #284), links both ways and asks the synth for its state
+    unsubscribed), links both ways and asks the synth for its state
     (a SysEx state request, docs/midi_schema.md), so the panel's knobs move to the loaded preset;
   - every reconnect logged with the time it took.
 
-    ~/.noaidi-blenv/bin/python3 tools/osc_panel/runner.py [--mac <address>]
+    python3 tools/osc_panel/runner.py [--mac <address>]
 
 A board's address is in its boot log (`BLE_INIT: Bluetooth MAC`). run.sh hands
 its arguments on to the runner.
 
-Needs alsa_midi (the lab box's ~/.noaidi-blenv) and bluetoothctl. run.sh starts
-it beside O.S.C.
+Needs alsa_midi (pip install alsa-midi) and bluetoothctl. run.sh starts it
+beside O.S.C.
 """
 import argparse
 import subprocess

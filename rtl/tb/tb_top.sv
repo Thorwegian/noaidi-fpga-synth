@@ -8,7 +8,7 @@
 // this one instantiates `top` and drives the SPI pins with the Mode 0
 // master tb_spi_bus uses, so a miswired port, a status slot off by one
 // or an output that never sees the mix shows here, before a placement
-// and a board load (#378). The outputs are decoded as receivers decode
+// and a board load. The outputs are decoded as receivers decode
 // them: the I2S receiver of tb_i2s_tx, the S/PDIF cell decoder of
 // tb_spdif_block, both S/PDIF transmitters.
 //
@@ -39,7 +39,7 @@
 //  10. a note: five sink words through the door and the write queue, a
 //      partial pointed at them over the bus, and the left channel sounds
 //      while the right, at the zero word, stays silent; the dead-core
-//      path (a52de6a, #351) end to end
+//      path (a52de6a) end to end
 //  11. the effects sends: the partial's sends pointer at two amounts, the
 //      first send's sum the mix's and the second's half of it, their
 //      right sides silent; CTRL's monitor puts each on the outputs in the
@@ -563,7 +563,7 @@ module tb_top;
         checkn("the probe's odd slot", value, dut.probe_pair[csp_pkg::WORD_W-1:0]);
         read_status(MAP_DIAG_STREAM, value);
         checkn("the stream slot", value, dut.stream_frames);
-        // The build's own name (#596): the time and hash rtl/Makefile passed.
+        // The build's own name: the time and hash rtl/Makefile passed.
         read_status(MAP_BUILD_TIME, value);
         checkn("the build time slot", value[31:0], `BUILD_TIME);
         read_status(MAP_BUILD_HASH, value);
@@ -575,7 +575,7 @@ module tb_top;
 
         $display("--- 6. silence on every output: every pointer at the zero word ---");
         // the 48 kHz path first flushes the decimator's delay line, which has no reset
-        // (#309) and starts at the run's random: 32 frames for 63 taps
+        // and starts at the run's random: 32 frames for 63 taps
         wait (i2s_nl >= 64 && i2s_nr >= 64 && frames96 >= 64 && frames48 >= 80);
         check_silence("I2S left", i2s_l, 0, 64);
         check_silence("I2S right", i2s_r, 0, 64);

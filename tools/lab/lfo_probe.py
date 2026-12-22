@@ -15,7 +15,7 @@ swing in semitones and the centre against the note's own frequency.
 --all runs every SineLfo<Shape> preset in the Tests folder and prints one table,
 marking each waveform that does not come out as its preset asked: the mapping
 from a preset's name to the wave the program runs is what it tests, and that is
-where #591's fault lived -- a pulse arriving as a ramp, and a saw as a square.
+where's fault lived -- a pulse arriving as a ramp, and a saw as a square.
 
 The note defaults to 96, about two kilohertz in this engine's numbering, because
 a note at 64 Hz cannot be tracked fast enough to see a 7 Hz shape. `--plot`

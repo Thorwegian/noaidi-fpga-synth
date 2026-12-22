@@ -3,9 +3,9 @@
 Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 License: CERN-OHL-S v2
 
-*Draft for issue #231. What a program may write and assume; the machine
-that runs it is `csp2_architecture.md`. The first revision is the branch
-of #222, `feat/222-csp-switchover`, with its own documents; nothing of it
+*Draft. What a program may write and assume; the machine
+that runs it is `csp2_architecture.md`. The first revision is on branch
+`feat/222-csp-switchover`, with its own documents; nothing of it
 is kept here for reference.*
 
 The second revision keeps what the first proved and drops what the chip
@@ -20,24 +20,24 @@ says *because*, the number is there.
 
 ## 0. Decisions
 
-Taken on issue #231; the text below is written to them.
+The decisions below are taken; the text is written to them.
 
 | decided | what | where |
 |---|---|---|
 | 2026-10-18 | the row is a qword (72 bits) | section 2 |
 | 2026-10-18 | no hardware interlock: the window's placement is the guarantee | section 8 |
 | 2026-10-18 | the sink area stays six replicas of two pages, twelve blocks | `csp2_architecture.md` section 2 |
-| 2026-11-13 | the sink area reads on both ports of its blocks: three pairs of pages, six blocks (#358) | `csp2_architecture.md` section 2 |
+| 2026-11-13 | the sink area reads on both ports of its blocks: three pairs of pages, six blocks | `csp2_architecture.md` section 2 |
 | 2026-10-18 | the wire is in nines: a command nonet, an 18-bit address (two nonets), dwords of four nonets | `memory_map.md`, conventions |
 | 2026-12-20 | IMEM holds 1024 rows, a row as four word slices in four blocks | section 2 |
 
 ## 1. A program
 
-- **One pass every fourth sample, 24 kHz** (#268). A pass is 3072
+- **One pass every fourth sample, 24 kHz**. A pass is 3072
   cycles; instructions issue in the first 3008, one per cycle at most,
   from the top of the program every pass to its `END` row — the
-  assembler's last row, where the fetch parks until the next pass
-  (#271): IMEM's 1024 rows hold the program and whatever an earlier one
+  assembler's last row, where the fetch parks until the next pass:
+  IMEM's 1024 rows hold the program and whatever an earlier one
   left past it, and only the program runs. There are no branches:
   conditional work is a select (`SEL`), and every loop has a fixed
   count. Every pass runs the same instructions in the same cycles.
@@ -149,7 +149,7 @@ the operation is the same):
 | min, max, abs | `MIN`, `MAX`, `ABS` | as named |
 | logic | `ANDXOR` | R = (X & Y) ^ A |
 | logic, the flags set | `TST`, with no result | Z and N of X & Y |
-| front end | `LOOP`, `LOOP.v`, `IDX`, `NOP`, `END` | section 5, section 6; `END` closes every image: the assembler's last row, where the pass's instructions stop (#271) |
+| front end | `LOOP`, `LOOP.v`, `IDX`, `NOP`, `END` | section 5, section 6; `END` closes every image: the assembler's last row, where the pass's instructions stop |
 
 The width suffix **`.d`** (dword, as the PDP-11's `MOVB` is to `MOV` in
 reverse) is taken by `MAC`, `MACW` and `ADD3`: R is a dword, so is
@@ -276,7 +276,7 @@ The assembler knows, for every row, how many cycles after issue the
 result is in the file (the multiply-add's, the add's, the index's, the
 flags'), and places each instruction no earlier than its operands allow;
 the index of an `IDX` is in its register five cycles after the `IDX` issues
-(the sum is registered one stage, #238), so a row that uses that index
+(the sum is registered one stage), so a row that uses that index
 register is placed no earlier. Rows that do not use it fill the cycles
 between, a loop row waits for the index, and where nothing can issue the
 assembler lays NOP rows itself (the chip has no stall to wait with). The numbers are the architecture's (`csp2_architecture.md`
@@ -303,5 +303,5 @@ cheaper proof than a check in logic.
 | vector loops | up to 64 elements interleaved | rounds of 16 | a 64-way select on the issue decision was the critical path's end; 16 is two LUT levels from a register, and nine in flight hide the latency |
 | hazards | checked in hardware | scheduled by the assembler | the check and its consumers are the depth the chip cannot afford; the model already knows every latency |
 | immediates | constant registers written at boot | in the row | the constant pool was where the boot image lost its words |
-| conditionality | `SEL` (and, rev 1, a scalar `SKIP`) | `SEL` only | a skip counter per interleaved element would be front-end state again; a signal graph needs no control-flow skip (#238) |
+| conditionality | `SEL` (and, rev 1, a scalar `SKIP`) | `SEL` only | a skip counter per interleaved element would be front-end state again; a signal graph needs no control-flow skip |
 | acceptance | added at the end | in the design | the self-test's changing-operand checks, `csp verify` and the baseline with the valley floor found what the report never showed |

@@ -26,8 +26,8 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE NOAIDI_BUILD="${NOAIDI_BUILD
 
 # The format check runs ahead of this component's compilation, so every path
 # that builds the firmware runs it: `make fw`'s prerequisite is one door in,
-# and tools/esp_idf.sh idf.py build — the lab box's path — is another, with no
-# Makefile in it (#613).
+# and `tools/esp_idf.sh idf.py build` is another, with no
+# Makefile in it.
 add_custom_target(format_check ALL
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/../../tools/format_check.sh
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../..

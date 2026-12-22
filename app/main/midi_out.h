@@ -1,4 +1,4 @@
-// midi_out.h — the synth's MIDI outputs: parameter feedback to the surfaces (#279)
+// midi_out.h — the synth's MIDI outputs: parameter feedback to the surfaces
 //
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2

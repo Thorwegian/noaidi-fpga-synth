@@ -14,7 +14,7 @@ those files, re-record its benchmark in the same commit.
 
 ## Galaxy
 
-The reference every build is judged against (issue #222): `main` at
+The reference every build is judged against: `main` at
 `2b0e591`, the firmware built from it and its gateware as the default seed
 places it, playing the Galaxy preset (two pulse oscillators six semitones
 either side of the note through one cutoff a voice, a two-note arpeggio
@@ -34,7 +34,7 @@ today's): takes of that file pass every row against this benchmark.
 The first benchmark, `main@7c959b4` of 2026-10-17 (the synth before the
 CSP-as-processor work, the reference for the goal of sounding like before),
 is lost: the GitHub pre-release it was put on was deleted and no copy
-survives on either machine (#367). Its RC-less release fell faster, so its
+survives on either machine. Its RC-less release fell faster, so its
 tail no longer matched the instrument anyway.
 
 **What the reference is.** The reference is the JSON and the CSV below:
@@ -45,12 +45,12 @@ were made from is `baseline_galaxy_2b0e591.wav` in this folder (md5
 that day, after he had heard a take of this build. A file is the
 benchmark if `baseline_check.py` on it reproduces this folder's JSON and CSV
 exactly. After a change to the checker, remake the derived files from it
-with the Essentia interpreter (`~/.noaidi-blenv/bin/python` on the lab box)
-and commit them with the checker:
+with a Python that has Essentia installed (a virtual environment) and
+commit them with the checker:
 
 ```
 cd tools/lab/benchmark
-~/.noaidi-blenv/bin/python ../baseline_check.py baseline_galaxy_2b0e591.wav \
+python3 ../baseline_check.py baseline_galaxy_2b0e591.wav \
     --json baseline_galaxy_2b0e591.essentia.json \
     --envelope baseline_galaxy_2b0e591.envelope.csv \
     > baseline_galaxy_2b0e591.essentia.txt
@@ -87,9 +87,9 @@ the free-running LFOs stand when the first note starts decides it. The
 benchmark is the take whose first note sits on the five takes' median
 (take 3). The other four pass every row of the comparison against it
 (envelope correlation 0.996–0.997); the row Galaxy's pitch arpeggio makes
-marginal (#305), the B5 pitch-class share, reads 45 % on it and 48–52 % on
+marginal, the B5 pitch-class share, reads 45 % on it and 48–52 % on
 them against the 33 % the check asks now that the share counts every
-cluster the detector finds (#354: counted over the three largest only, one
+cluster the detector finds (counted over the three largest only, one
 take read 32 %). A re-recording picks its take the same way.
 
 ## SawBass
@@ -122,7 +122,7 @@ remade from it with the transposition the take was played at:
 
 ```
 cd tools/lab/benchmark
-~/.noaidi-blenv/bin/python ../baseline_check.py baseline_sawbass_b158923.wav --transpose -24 \
+python3 ../baseline_check.py baseline_sawbass_b158923.wav --transpose -24 \
     --json baseline_sawbass_b158923.essentia.json \
     --envelope baseline_sawbass_b158923.envelope.csv \
     > baseline_sawbass_b158923.essentia.txt

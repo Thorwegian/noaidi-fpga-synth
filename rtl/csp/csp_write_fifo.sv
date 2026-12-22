@@ -27,7 +27,7 @@
 // cycle a refill makes entries committed the parked address moves onto the
 // head, and only the next cycle may a pop take it. Without the wait that first
 // pop reads the stale parked row and the head is skipped — a committed write
-// silently lost whenever a commit crosses during a pop window (#237).
+// silently lost whenever a commit crosses during a pop window.
 //
 // The crossings are single bits: the commit is a toggle, with the commit
 // pointer stable since before it; the read pointer goes back Gray-coded,
@@ -129,7 +129,7 @@ module csp_write_fifo (
     // read index parks one row behind the head; the cycle `committed` rises it
     // moves onto the head, and only then (`reading`) is a pop allowed to take
     // it. Without the wait that first pop reads the stale parked row and the
-    // head is skipped — a committed write silently lost (#237).
+    // head is skipped — a committed write silently lost.
     wire pointer_step = pop && committed && reading;
 
     always_ff @(posedge clk or negedge reset_n) begin

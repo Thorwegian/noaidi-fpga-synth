@@ -9,7 +9,7 @@ program rewrites some of those words each pass (a sounding voice's envelope
 levels and stages), so after any note they legitimately differ from the value
 the firmware last wrote. Counted raw, that noise buries the fault we are after:
 a FIRMWARE-OWNED word (a phase step, a depth, a pointer) that silently did not
-land (#237, #244).
+land.
 
 The firmware knows whose each word is, from the graph that laid the memory out,
 and says so on every line and in its count. This runs csp verify through

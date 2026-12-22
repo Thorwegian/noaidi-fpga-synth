@@ -12,7 +12,7 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 # is what the gateware's status dword holds (rtl/Makefile), so one commit reads as the same
 # string from both chips; git's own default length depends on the clone. ESP-IDF's default
 # PROJECT_VER is `git describe`, which names whatever tag is nearest in the clone, and the
-# project has no releases (#201). Re-read whenever HEAD or the branch ref moves.
+# project has no releases. Re-read whenever HEAD or the branch ref moves.
 execute_process(COMMAND git rev-parse --abbrev-ref HEAD
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} OUTPUT_VARIABLE GIT_BRANCH
     OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)

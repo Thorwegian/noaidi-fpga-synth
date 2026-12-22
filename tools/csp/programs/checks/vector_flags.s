@@ -1,4 +1,4 @@
-; vector_flags.s -- a vector loop choosing by each element's own flags and index (#236)
+; vector_flags.s -- a vector loop choosing by each element's own flags and index
 ;
 ; Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 ; License: CERN-OHL-S v2

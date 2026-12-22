@@ -11,7 +11,7 @@ time (LEAD_IN + 19 beats, `baseline_check.segments`), so the tail can be
 read off directly: the held level before the release, the level at fixed
 times after it, the slope of the fall, and when the tail has fallen 60 dB.
 
-Two shapes of tail tell two gain laws apart (#176, #255):
+Two shapes of tail tell two gain laws apart:
   - an RC in dB (the voice gain decoded through an exponential): a fast
     first fall that flattens, the last tens of dB crawling, the tail ended
     by a mute rather than by the curve;

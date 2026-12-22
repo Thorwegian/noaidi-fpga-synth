@@ -14,10 +14,10 @@ the same RTL glitched audibly, every build passed STA and the headroom gate
 comfortably, and no simulation reproduced it. The board found it in an
 afternoon.
 
-    ~/.noaidi-blenv/bin/python3 tools/lab/ble/hil.py probe
-    ~/.noaidi-blenv/bin/python3 tools/lab/ble/hil.py probe --load rtl/pack.fs
-    ~/.noaidi-blenv/bin/python3 tools/lab/ble/hil.py seeds 2 3 4 5
-    ~/.noaidi-blenv/bin/python3 tools/lab/ble/hil.py selftest ref_clean.wav ref_bad.wav
+    python3 tools/lab/ble/hil.py probe
+    python3 tools/lab/ble/hil.py probe --load rtl/pack.fs
+    python3 tools/lab/ble/hil.py seeds 2 3 4 5
+    python3 tools/lab/ble/hil.py selftest ref_clean.wav ref_bad.wav
 
 THREE RULES THIS ENCODES, each learned the hard way:
 
@@ -187,9 +187,9 @@ class Synth:
 
     def __init__(self):
         sys.path.insert(0, __file__.rsplit("/", 1)[0])
-        from ble_midi_fuzz import bt, wait_for_alsa_port, open_midi_out, NOAIDI_MAC
+        from ble_midi_fuzz import bt, wait_for_alsa_port, open_midi_out, board_mac
         self._bt, self._wait = bt, wait_for_alsa_port
-        self._open, self._mac = open_midi_out, NOAIDI_MAC
+        self._open, self._mac = open_midi_out, board_mac()
         self.client = None
 
     def __enter__(self):

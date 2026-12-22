@@ -198,7 +198,7 @@ fw-test: format-check $(FW_TEST_C) $(FW_TEST_CXX)
 	$(TDM_SLOTS_TEST)
 
 # The format check: one script, which the ESP-IDF build runs too
-# (app/main/CMakeLists.txt), so a build outside make cannot skip it (#613).
+# (app/main/CMakeLists.txt), so a build outside make cannot skip it.
 # CLANG_FORMAT names the binary; .clang-format is written for version 18.
 format:
 	@tools/format_check.sh --write

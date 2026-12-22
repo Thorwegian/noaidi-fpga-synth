@@ -438,7 +438,7 @@ static void check_saving(void) {
     printf("saving and recovery: %s\n", s_failures ? "see above" : "ok");
 }
 
-// The name a save refuses (storage_format.md "Names", #523).
+// The name a save refuses (storage_format.md "Names").
 static void check_name_refusals(void) {
     const int before = s_failures;
     char dir[]       = "/tmp/noaidi_names_XXXXXX";

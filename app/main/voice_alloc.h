@@ -39,11 +39,11 @@ bool voice_alloc_get_preset(int channel, preset_t *p);
 // task with the preset's path after each Program Change that loads one.
 void voice_alloc_set_preset_listener(void (*listener)(const char *name));
 
-// Send every part's preset to the surfaces as CCs (parameter feedback, #279),
+// Send every part's preset to the surfaces as CCs (parameter feedback),
 // each on its own channel, as a Program Change does; the console's `sync`.
 void voice_alloc_sync(void);
 
-// Diagnostics (#238): a snapshot of the engine's voices for the console, so a
+// Diagnostics: a snapshot of the engine's voices for the console, so a
 // stuck note can be read live without a reboot. A best-effort read across the
 // model's task; a torn field now and then is harmless for a diagnostic.
 #include <stdint.h>

@@ -7,7 +7,7 @@
 // directions: a controller's value into the preset's field, in the field's
 // own unit (apply), and the field back into the value a controller would
 // show (dump). The second
-// direction is parameter feedback (#279): the synth tells the surfaces its
+// direction is parameter feedback: the synth tells the surfaces its
 // state as the CCs they already speak, so a Program Change moves their knobs.
 // Built for the host too: the test round-trips every value of every CC.
 //

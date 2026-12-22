@@ -46,8 +46,8 @@ private:
 
     // The program: its rows into IMEM (two dwords a row, bits 71:36 first),
     // END included, and its control words into the decode ROM. What an
-    // earlier program left past the rows never runs: the fetch parks on END
-    // (#271). The program's constants are immediates in its rows.
+    // earlier program left past the rows never runs: the fetch parks on END.
+    // The program's constants are immediates in its rows.
     void load() {
         port_.write_dword(fpga_map::ctrl, fpga_map::ctrl_hold);
         for (size_t pc = 0; pc < static_cast<size_t>(image_.length); ++pc) {

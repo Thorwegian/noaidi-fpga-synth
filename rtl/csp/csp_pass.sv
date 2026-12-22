@@ -4,7 +4,7 @@
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-// A pass is four 96 kHz samples, 24 kHz, 3072 cycles (#268; the numbers
+// A pass is four 96 kHz samples, 24 kHz, 3072 cycles (the numbers
 // below are csp_pkg's, docs/csp2_architecture.md section 5). This module
 // keeps the cycle count and does the three things a pass does around its
 // program: in the write window (cycles WINDOW_START to WINDOW_END − 1,

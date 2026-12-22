@@ -3,7 +3,7 @@
 Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 License: CERN-OHL-S v2
 
-*Draft for issue #231. How the chip runs the programs `csp2_isa.md`
+*Draft. How the chip runs the programs `csp2_isa.md`
 describes; the rules it is built to are the measured ones of
 `gowin_oss_notes.md` (section 0 grades every claim). The numbers here
 are the GW2AR-18's as this project measured them, not the datasheet's
@@ -22,7 +22,7 @@ the second revision takes them as given.
    (UG287-1.4E p6, table 3-2; p30, table 4-10; the blocks as graphs in
    `gowin_primitives.md`). The logic before a pin
    ends in an ordinary flip-flop, which the nextpnr with the block RAM
-   and DSP timing arcs (#230) times; the silicon takes about 0.82 of what
+   and DSP timing arcs times; the silicon takes about 0.82 of what
    the tool reports for the fabric. Nothing is placed by hand: the first
    revision's fabric registers beside every block were a workaround for
    a tool that timed no pin path, and with the patched tool and no
@@ -92,12 +92,12 @@ cycles below count from there.
 | R1 | 1 | DMEM's three copies sample their pins | the blocks' own |
 | R2 | 2 | the words are in the blocks' output registers; registers take them as they come | the words, captured |
 | E1 | 3 | the words picked (the pair of the address's file, its odd or even half, or the immediate) and formatted | the operands |
-| E1b | 4 | A and Y in the accumulator's format; the multiply-add's operands formed (ADD3's sum saturated here); MIN, MAX, SEL and ANDXOR; an `IDX` written (the sum registered one stage, so a flop drives the element-copy LUT-RAM, #238) | the multiply-add's operand registers; the logic result; the index registers and copies |
+| E1b | 4 | A and Y in the accumulator's format; the multiply-add's operands formed (ADD3's sum saturated here); MIN, MAX, SEL and ANDXOR; an `IDX` written (the sum registered one stage, so a flop drives the element-copy LUT-RAM) | the multiply-add's operand registers; the logic result; the index registers and copies |
 | E2 | 5 | the block's input registers sample the operand registers | the block's own input registers |
 | E3 | 6 | the multiply-add computes | the block's own output register |
 | E4 | 7 | the product is out of the block and captured | the product, captured |
 | E5 | 8 | the sum reduced to its destination, saturated or wrapped; DMEM's write enables, row and words decoded; the result registered for the flags | the write registers; the result, captured |
-| E6 | 9 | negative and zero picked from four bits registered at the end of E5 (the zero of each 18-bit half of the result, the sign at each width); the flags written, and inside a vector loop the element's copies (#330: the zero detect and the copies' element decode on the end of E5's saturation and result mux were the core's longest fabric path, 12 levels; a cycle here, `STATE_LATENCY` 5 to 6, costs the control program 2 cycles a pass) | the flags; the copies |
+| E6 | 9 | negative and zero picked from four bits registered at the end of E5 (the zero of each 18-bit half of the result, the sign at each width); the flags written, and inside a vector loop the element's copies (the zero detect and the copies' element decode on the end of E5's saturation and result mux were the core's longest fabric path, 12 levels; a cycle here, `STATE_LATENCY` 5 to 6, costs the control program 2 cycles a pass) | the flags; the copies |
 | W | 9 | the write registers drive DMEM's write pins (or a sink word's); the write lands at the edge after | the registers on the pins |
 
 The numbers the assembler schedules by follow from the table. A result is
@@ -110,7 +110,7 @@ the assembler takes (rev 1's `SKIP`, reading in R2, needed 7). An
 `IDX` writes its index at the end of its E1b; a row's A reads it **5**
 cycles after the `IDX` issues; the four rows between are rows that do not
 use that index register, or NOPs the assembler lays itself. The sum is registered one stage into E1b so a flop,
-not the raw adder, drives the element-copy LUT-RAM pins (#238). A loop's repeat is decided in A and redirects the
+not the raw adder, drives the element-copy LUT-RAM pins. A loop's repeat is decided in A and redirects the
 program counter: the four rows behind the loop's last, in D3, D2, D1 and F,
 are discarded, so a repeat costs **4** cycles. A vector loop's row is known
 in D2, from the op field captured in D1 (the ROM's rows 1 and 2 are the
@@ -124,7 +124,7 @@ the first round from the count's high bits), the row after the one in D2
 registered a stage before, the round's last element kept rather than its
 size; a scalar loop's repeat is not in the decision's head — it has its
 priority at the program counter's mux and the state keeps nothing from a
-row it kills (#238: with the repeat and the subtractions in the chain this
+row it kills (with the repeat and the subtractions in the chain this
 path was the chip's longest, 11 levels). In A the loop's own index is the element's (the base stepped by the
 stride, by element); the other index and the flags are the element's
 private copies, sixteen of each, written by its own `IDX` (E1b) and `CMP`
@@ -139,7 +139,7 @@ register of their own: the program counter's next value is registered in
 each of IMEM's four slices, DMEM's write in each block of each copy, the
 sink area's write in each of its blocks (`keep`, or yosys merges the copies).
 The tool times no path into a pin, and one register driving six blocks'
-pins across the chip dropped an address bit on some boots (#238: a voice's
+pins across the chip dropped an address bit on some boots (a voice's
 level written 0x400 low; the first revision's fault, met again).
 
 E2 exists so that nothing but a register is in front of the DSP's input pins:
@@ -184,7 +184,7 @@ above, the partial pipeline's fourteen and the test tone's sine table.
 The second revision came in where it aimed. The SVF's ~6000 reset flops
 and the front end's per-element state brought the flip-flops down; the
 decoder's and the hazard check's LUTs and the 16-way selects (not the
-64-way) cut the LUT4, and dropping INTERP, ACC and SKIP (#238) took it
+64-way) cut the LUT4, and dropping INTERP, ACC and SKIP took it
 from 10906 to **9053 (52 % → 44 %)**. **Block RAM is the tightest
 resource at 85 %** — IMEM's four slices, the decode ROM, DMEM's twelve
 blocks, the write FIFO, the sink area's six, the partial pipeline's
@@ -235,7 +235,7 @@ it. The one path it measured as failing without placement, the DSP's
 operands, is where the acceptance looks first.
 
 The flow is the pinned bitstream generator and the nextpnr with the
-block RAM and DSP timing arcs (#230). Synthesis starts *without*
+block RAM and DSP timing arcs. Synthesis starts *without*
 `-nowidelut`: the first revision added it when its netlists, already
 carrying the placed registers and the 64-way selects, hung the
 legaliser on the wide-LUT clusters; whether a simpler netlist places
@@ -244,7 +244,7 @@ hangs — measured, not inherited.
 
 ## 5. The pass
 
-A pass is every fourth 96 kHz sample, 24 kHz, 3072 cycles (#268).
+A pass is every fourth 96 kHz sample, 24 kHz, 3072 cycles.
 
 | cycles | what |
 |---|---|
@@ -312,5 +312,5 @@ compared) and writes the recordings, the tables, the plots, the MP3s and a
 | the FIFO losing a batch's first words | the dumps against the playing consensus | the idle read port was on the row the next write took (rule 2); it idles one row behind, and the decoy write goes |
 | a stale operand on 15 % of passes, the arpeggio 11 % short, noise under the tone | the self-test's changing-operand counts; the valley floor | the front end's depth: a ROM, not a decoder; no hazard check; 16 not 64 |
 | a store landing with address bits dropped | the five-word test | the write from a registered word |
-| the report's frequency sorting nothing | the seed table | the report is the fabric's; the silicon is 0.82 of it; the pin arcs come from the patched tool (#230) |
+| the report's frequency sorting nothing | the seed table | the report is the fabric's; the silicon is 0.82 of it; the pin arcs come from the patched tool |
 | a mux rearranged, 10 → 17 levels | a build | only a register cuts a path |

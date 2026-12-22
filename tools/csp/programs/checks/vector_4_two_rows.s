@@ -1,4 +1,4 @@
-; vector_4_two_rows.s -- a vector loop of four elements, two independent rows (#236)
+; vector_4_two_rows.s -- a vector loop of four elements, two independent rows
 ; Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 ; License: CERN-OHL-S v2
         .reg A_, 0x060

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 # License: CERN-OHL-S v2
-"""Where a held note's non-harmonic peaks come from (#308): a capture on the
+"""Where a held note's non-harmonic peaks come from: a capture on the
 48 kHz path, its strongest peaks, and for each one every process that puts
 a line at that frequency.
 
@@ -20,7 +20,7 @@ first 64 harmonics). Then a peak at F is
     the half-band removes;
   - a sideband of the 24 kHz pass: |n·24000 − k·f0| with n odd, which no
     96 kHz folding can make — the mark of a process at the CSP's pass rate
-    (#308, cause 2).
+    (cause 2).
 
 A peak that two processes explain is listed with both: the classes are
 decided only where they differ. They differ when f0/24000 is far from a

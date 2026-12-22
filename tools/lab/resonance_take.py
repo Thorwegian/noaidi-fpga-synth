@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 # License: CERN-OHL-S v2
-"""A take of the resonance limiter at the top of the knob (#427).
+"""A take of the resonance limiter at the top of the knob.
 usage: resonance_take.py <out.wav> [--program N] [--port CLIENT:PORT] [--device hw:1,0]
 The case the attenuation table could not handle and the limiter is for:
 resonance at the top (CC 71 = 127, Q 32), the cutoff on the fundamental
@@ -61,7 +61,7 @@ def main():
     threading.Thread(target=keepalive, daemon=True).start()
     # The kernel opens a USB MIDI port's device only while some client is
     # subscribed to it, and drops a direct event to an unsubscribed port
-    # without an error (baseline_recording.py, #337): hold a subscription.
+    # without an error (baseline_recording.py): hold a subscription.
     subprocess.run(["aconnect", "14:0", args.port], capture_output=True)
     try:
         take(args, midi)

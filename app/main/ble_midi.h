@@ -23,7 +23,7 @@ void ble_midi_init(void);
 // (safe from any task). Part of the shared console dispatcher.
 void ble_midi_console_status(void);
 
-// The other direction (#279): a central is connected and has subscribed to
+// The other direction: a central is connected and has subscribed to
 // the MIDI characteristic's notifications.
 bool ble_midi_can_notify(void);
 

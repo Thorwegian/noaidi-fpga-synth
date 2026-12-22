@@ -18,7 +18,7 @@
 // on both its ports, so a pair of blocks, one a page, is two read ports:
 // port A of each block serves an even read port, port B the odd one above
 // it, and the page a read was made from selects which block's word is
-// answered. Three pairs are the six ports, six blocks in all (#358; it was
+// answered. Three pairs are the six ports, six blocks in all (it was
 // a pair per port, twelve blocks, port A only ever writing).
 //
 // A write takes port A of the block it lands in for one clock, in place
@@ -36,7 +36,7 @@
 // Each block keeps the write in a register of its own beside it for a
 // clock (`keep`, or yosys merges the copies into one register fanning out
 // to six blocks' pins across the chip; a register for two blocks is a
-// route the tool does not time, #238): a register and the port's mux in
+// route the tool does not time): a register and the port's mux in
 // front of a block's pin, as the pipeline's pointer mux is on the read
 // pins (rule 1), and the write lands a clock after the core gives it,
 // long before the pass ends.
@@ -99,7 +99,7 @@ module csp_sink_area #(
         logic [2 * csp_pkg::WORD_W-1:0] port_a_data, port_b_data;
         for (genvar page = 0; page < 2; page++) begin : g_page
             // this block's write register, the address and the word: the pins' own (one register
-            // for two blocks is a route the tool does not time, #238)
+            // for two blocks is a route the tool does not time)
             logic [csp_pkg::SINK_WORD_W-1:0] address_q;
             logic [csp_pkg::WORD_W-1:0]      data_q;
             (* keep *) always_ff @(posedge clk) begin   // the keep on the process: yosys merges kept signals

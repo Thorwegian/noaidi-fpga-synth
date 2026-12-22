@@ -1,4 +1,4 @@
-; vector_2.s -- a vector loop of two elements, one row, no dependence (#236)
+; vector_2.s -- a vector loop of two elements, one row, no dependence
 ; Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 ; License: CERN-OHL-S v2
         .reg A_, 0x060

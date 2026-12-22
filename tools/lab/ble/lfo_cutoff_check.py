@@ -17,7 +17,7 @@ and slice the capture into 100 ms windows. With LFO2 -> cutoff at
 with depth 0 it must sit still (<= 3 dB). Both sides asserted, so a
 stuck-open or stuck-closed filter cannot fake a pass.
 
-    ~/.noaidi-blenv/bin/python3 tools/lab/ble/lfo_cutoff_check.py
+    python3 tools/lab/ble/lfo_cutoff_check.py
 """
 import math
 import struct
@@ -26,7 +26,7 @@ import sys
 import time
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
-from ble_midi_fuzz import bt, wait_for_alsa_port, open_midi_out, NOAIDI_MAC
+from ble_midi_fuzz import bt, wait_for_alsa_port, open_midi_out, board_mac
 
 AUDIO_DEV = "hw:1,0"
 RATE = 48000
@@ -71,8 +71,8 @@ def main():
                              stderr=subprocess.DEVNULL, text=True)
     failures = []
     try:
-        print(f"[ble] connecting {NOAIDI_MAC} ...")
-        bt(f"connect {NOAIDI_MAC}", btctl)
+        print(f"[ble] connecting {board_mac()} ...")
+        bt(f"connect {board_mac()}", btctl)
         if not wait_for_alsa_port():
             print("FAIL: BLE ALSA port never appeared")
             return 2
@@ -117,17 +117,17 @@ def main():
                             "wobble without depth (state leak?)")
     finally:
         try:
-            bt(f"disconnect {NOAIDI_MAC}", btctl)
+            bt(f"disconnect {board_mac()}", btctl)
             time.sleep(1.5)
-            bt(f"untrust {NOAIDI_MAC}", btctl)
+            bt(f"untrust {board_mac()}", btctl)
             time.sleep(0.5)
             btctl.stdin.close()
         except Exception:
             pass
         btctl.terminate()
-        subprocess.run(["bluetoothctl", "disconnect", NOAIDI_MAC],
+        subprocess.run(["bluetoothctl", "disconnect", board_mac()],
                        capture_output=True, timeout=10)
-        subprocess.run(["bluetoothctl", "untrust", NOAIDI_MAC],
+        subprocess.run(["bluetoothctl", "untrust", board_mac()],
                        capture_output=True, timeout=10)
         print("[ble] disconnected + untrusted (cleanup)")
 

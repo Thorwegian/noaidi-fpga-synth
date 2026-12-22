@@ -2235,7 +2235,7 @@ public:
 // The engine's own write of the LFO record, watched: a preset's shape must
 // reach the record in the units wave_at compares it against. Written as a raw
 // index (0..3) against Q14 constants, every compare says "less" and the wave is
-// the saw whatever the preset asked for — which is what happened in #594, and
+// the saw whatever the preset asked for — which is what happened, and
 // what no simulation saw, because both of them supply the word already scaled.
 void test_the_lfo_write() {
     RecordedWrites link;

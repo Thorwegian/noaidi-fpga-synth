@@ -4,7 +4,7 @@
 // License: CERN-OHL-S v2
 //
 // The CSP as docs/csp2_isa.md specifies it, one pass at a time: the
-// yardstick the RTL is checked against (#235) and the host simulator for
+// yardstick the RTL is checked against and the host simulator for
 // CSP programs. It runs an image — the rows and the decode ROM the
 // assembler made — and models what a program and the firmware can
 // observe: registers, the published sink page, the index registers, the

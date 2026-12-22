@@ -1,5 +1,5 @@
 //------------------------------------------------------------------------
-// tb_halfband.sv — the 48 kHz decimator does what the table says (#308)
+// tb_halfband.sv — the 48 kHz decimator does what the table says
 //
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2

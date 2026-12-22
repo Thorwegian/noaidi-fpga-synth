@@ -20,7 +20,7 @@ a MIDI-to-CV converter). Consequences:
   velocity scaling, and expresses the results as **register and sink-word
   writes** to the CSP (`app/main/sound_engine.cpp`).
 - **Envelopes, LFOs, pitch and cutoff arithmetic run in the FPGA**, as the
-  control program the CSP executes once per pass (four samples, 24 kHz — #268):
+  control program the CSP executes once per pass (four samples, 24 kHz):
   the firmware generates it from the DSP graph
   (`app/main/csp/dsp_graph.hpp`, wired in `app/main/sound_engine.cpp` with
   everything a knob reaches) and the engine link loads it at boot; no knob
@@ -110,7 +110,7 @@ Addresses are in 36-bit dwords.
 | `0x00000–0x00011` | System registers (read back) | 18 dwords |
 | `0x02000–0x05FFF` | Partial pointers (256 × 64) | 16K dwords |
 | `0x06000` | The CSP's write FIFO's door: a dword carries its own register or sink address | 1 dword |
-| `0x08000–0x087FF` | IMEM: 1024 instruction rows, two dwords a row; a program loads only its own rows, which end with `END` (#271) | 2048 dwords |
+| `0x08000–0x087FF` | IMEM: 1024 instruction rows, two dwords a row; a program loads only its own rows, which end with `END` | 2048 dwords |
 | `0x09000–0x090FF` | The decode ROM: the 256 rows an op can name, one dword a row (the block has 1024; the last is where the decode parks) | 256 dwords |
 
 Everything else is reserved. The regions' bases are the first revision's,
@@ -124,7 +124,7 @@ widened; the map's rule stands — firm, and landscaped where the chip asks.
 | `0x001` | `STROKE` | written: `{toggle, voice[4:0]}`, the note-on stroke. A change of the word is one note-on to the partial pipeline and a repeated value is nothing; the toggle alternates with every note-on, so a second note on the same voice is a new word. Reads back what was last written |
 | `0x002` | `CTRL` | `[0]` commit the write queue (an event: write 1 to commit), `[1]` hold the CSP in reset, `[2]` replace the output with the test tone, `[3]` the data stream on the 48 kHz output, `[6:4]` its source, `[8:7]` the sum the outputs carry (0 the mix, 1 and 2 the effects sends, 3 the effects return) |
 | `0x003–0x006` | scratch | read back what was written |
-| `0x007` | `TRAP` | written: `[10:0]` the CSP register, or with `[11]` set the sink word by index, that the write trap watches (0: none); read: what it caught — `[35:30]` the hits (mod 64), `[29]` the last was the pass's (the window's or the sink area's), `[28:18]` its cycle in the pass, `[17:0]` its word. The lab's instrument for a write nobody asked for (#238) |
+| `0x007` | `TRAP` | written: `[10:0]` the CSP register, or with `[11]` set the sink word by index, that the write trap watches (0: none); read: what it caught — `[35:30]` the hits (mod 64), `[29]` the last was the pass's (the window's or the sink area's), `[28:18]` its cycle in the pass, `[17:0]` its word. The lab's instrument for a write nobody asked for |
 | `0x008` | `DIAG_PASS` | read-only. `[17:0]` passes the CSP has run since reset (two reads a few ms apart must differ, or the CSP has stopped) |
 | `0x009` | `DIAG_QUEUE` | read-only. `[9:0]` the write queue's read pointer, Gray-coded; `[10]` the queue is full |
 | `0x00A` | `DIAG_LIMITER` | read-only. `[18:0]` the master limiter's applied gain, linear, UQ0.18 (unity `0x40000`; the top 19 bits of its UQ0.24 state). The limiter is a feedback one (`master_limiter.sv`, [design.md](design.md) "The post-mix chain"). The firmware takes the log (`engine_link.cpp` `reduction_codes`, 16 codes of 0.375 dB an octave) for its health line and the console's meter, which reads it twenty times a second, one column per code |
@@ -133,8 +133,8 @@ widened; the map's rule stands — firm, and landscaped where the chip asks.
 | `0x00D` | `DIAG_PROBE_EVEN` | read-only. `[17:0]` the even register of the probed pair, as of the last pass |
 | `0x00E` | `DIAG_PROBE_ODD` | read-only. `[17:0]` the odd register of the probed pair |
 | `0x00F` | `DIAG_STREAM` | read-only. `[15:0]` the data stream's frames sent since reset |
-| `0x010` | `BUILD_TIME` | read-only. `[31:0]` the synthesis's time, seconds since the epoch, UTC (#596) |
-| `0x011` | `BUILD_HASH` | read-only. `[31:0]` the low 32 bits of the source commit the synthesis read; 0 when the sources were modified (#596) |
+| `0x010` | `BUILD_TIME` | read-only. `[31:0]` the synthesis's time, seconds since the epoch, UTC |
+| `0x011` | `BUILD_HASH` | read-only. `[31:0]` the low 32 bits of the source commit the synthesis read; 0 when the sources were modified |
 
 The diagnostic words cross from the system clock through two flip-flops and are not coherent across bits; read twice.
 
@@ -144,13 +144,13 @@ by these two words, which the firmware prints at boot and `info` and
 `csp diag` repeat. A synthesis of a modified tree writes no hash, since its commit no
 longer describes what was built; the time still names the build.
 
-`STROKE` is the partial pipeline's event input (#624), and it is not a word
+`STROKE` is the partial pipeline's event input, and it is not a word
 of the CSP's address space: the firmware writes it outside the write queue,
 at the note-on it belongs to, because the pipeline acts on it at once where
 a queued word waits for a swap and a pass. On a change of the word the
 pipeline clears the struck voice's per-partial state at the next visit of
 each of its slots and no other voice's: both sections of its filter to zero
-and its resonance limiter's gain to unity (#623). The stroke is positioned
+and its resonance limiter's gain to unity. The stroke is positioned
 by voice, not by slot, so a note-on that re-points a voice's partials
 reaches them whatever their layout. The toggle makes a re-strike of the same
 voice a new word, since a value the pipeline has already consumed is not an
@@ -226,7 +226,7 @@ With `CTRL[3]` set, the 48 kHz S/PDIF output carries data instead of audio:
 one 32-bit word a sample, the left channel's top 16 bits its high half and
 the right channel's its low half, straight onto the transmitter (no
 decimation average). The dev box's receiver keeps exactly those bits
-(`tools/lab/spdif_capture.py`, measured bit-perfect on #233). The words
+(`tools/lab/spdif_capture.py`, measured bit-perfect). The words
 come in frames of 64 (`rtl/spdif/spdif_stream.sv`):
 
 | word | contents |
@@ -278,7 +278,7 @@ after it, the second's. So a partial reads eleven words (all Q4.14):
 | cutoff | voice | octaves from middle C, plus the same reference, clamped to the flat `FC_MAX`: one cutoff a voice, whatever its oscillators' tune and unison detune |
 | resonance | one | octaves of Q above Butterworth, never below zero |
 | duty | one, the voice's for the partial's oscillator | pulse width, 1.0 being the rail (`2^23`) |
-| gain | voice × (left, right) | all linear (#176): the voice's word is the gain itself (the envelope's level × the velocity's amount, less an amplitude LFO's dip), clamped at unity, silent at zero and below; the channel's left and right are linear; the product signed, and within the channel's word. Loudness laws (velocity, sustain) are the firmware's, computed once |
+| gain | voice × (left, right) | all linear: the voice's word is the gain itself (the envelope's level × the velocity's amount, less an amplitude LFO's dip), clamped at unity, silent at zero and below; the channel's left and right are linear; the product signed, and within the channel's word. Loudness laws (velocity, sustain) are the firmware's, computed once |
 | mode | one | `[2:0]` waveform (0 saw, 1 pulse, 2 triangle, 3 sine, 4 noise; 5 to 7 unassigned, read as the sine), `[3]` cascade (24 dB/oct), `[5:4]` filter type (0 LP, 1 BP, 2 HP) |
 | sends | two, side by side | each the share of the partial's left and right, after its gains, that goes to that effects send: linear, 1.0 at the most, which the firmware keeps (the pipeline multiplies by the word as it stands). The partial's output is clamped to ±8.0 on the way into the send's multiplier, the one clamp between a partial and a sum; a send's sum is a stereo pair in the mix's format, 32-bit Q18.14, which 256 partials cannot overflow |
 
@@ -294,7 +294,7 @@ ports.
 - The image is read back after boot: every register the image knows, through
   the probe, against what was sent, and the image is sent again (at most
   three times) when they differ — the write queue has lost words of the boot
-  image on some boots (issue #222: the constant ONE among them, the synth
+  image on some boots (the constant ONE among them, the synth
   silent for it with every self-test passing). The console logs the count
   either way, and `csp verify` does the read-back by hand. The sinks
   (`0x800` on) cannot be read back.
@@ -313,7 +313,7 @@ ports.
 
 - Firmware default: **10 MHz**, one CS frame per transaction
   (`spi_link::init`'s rate).
-- **Measured on hardware with the wire in nines (#233, 2026-10-18), an
+- **Measured on hardware with the wire in nines (2026-10-18), an
   ESP32-C3 as the master: clean at
   10, 20, 26.7 and 40 MHz** — a thousand rounds of five scratch dwords each,
   singly and in a burst, at every rate: no dword wrong and the ID nonet on

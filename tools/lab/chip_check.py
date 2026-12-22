@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 # License: CERN-OHL-S v2
-"""The chip check's board half (#235): the co-simulation's method on silicon.
+"""The chip check's board half: the co-simulation's method on silicon.
 `csp script <program>.s -f <seed>` (tools/csp) prints the console lines that
 fill every register from the seed, load the decode ROM and the program and
 start it; this sends them to the firmware's console, lets the chip run for a

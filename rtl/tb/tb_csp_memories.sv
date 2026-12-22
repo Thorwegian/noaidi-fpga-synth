@@ -127,7 +127,7 @@ module tb_csp_memories;
 
         $display("--- 1. IMEM: every program row loaded as two dwords while held, read back, fetched ---");
         // every row but the last: a program ends with END and never reaches the
-        // park row (#271), which the fetch holds while the CSP is held -- a load
+        // park row, which the fetch holds while the CSP is held -- a load
         // of it here would meet the fetch on one row (the row rule)
         for (int row = 0; row < PROGRAM_ROWS - 1; row++) begin
             want_row = row_pattern(row);

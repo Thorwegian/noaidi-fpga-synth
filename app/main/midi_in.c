@@ -43,7 +43,7 @@
 // batch, and a receiver cut at exactly 300 would trip on a sender keeping
 // to its word, while the price of the tolerance is a stuck note that lasts
 // 200 ms longer in the one case the rule is for, a cable pulled under a
-// held key. A source that never sends FE is never judged by silence (#276).
+// held key. A source that never sends FE is never judged by silence.
 #define MIDI_PARTIAL_TIMEOUT_MS 50
 #define MIDI_SOURCE_TIMEOUT_MS  500
 
@@ -141,7 +141,7 @@ static void midi_in_task(void *arg) {
             } else if (had_traffic) {
                 // A source that never sent FE has simply stopped; nothing is
                 // assumed and nothing is reset beyond the partial message
-                // above. The UART is NOT flushed (#276): uart_flush_input()
+                // above. The UART is NOT flushed: uart_flush_input()
                 // discards the receive FIFO as well as the driver's buffer,
                 // and a message's first byte waits in the FIFO for the
                 // UART's receive-timeout interrupt (ten symbol times, ~3 ms

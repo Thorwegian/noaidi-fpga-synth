@@ -101,7 +101,7 @@ octave's ends (`cc_map.cpp`, `time_constant_of_rung`); the fastest eight
 CC values share the top rung, 21 of them for the amp envelope's D and R.
 | CC | Target | Notes |
 |---|---|---|
-| 73 / 75 / 72 | amp env A / D / R | times, knob up = longer: A 1 ms … 32 s; D and R start 25 rungs up the ladder (3× faster, #176), 4.7 ms … 48 s: the gain is linear, so a fall is a straight line in dB and the knob's position gives the shape it gave under the old dB decode down to −45 dB |
+| 73 / 75 / 72 | amp env A / D / R | times, knob up = longer: A 1 ms … 32 s; D and R start 25 rungs up the ladder (3× faster), 4.7 ms … 48 s: the gain is linear, so a fall is a straight line in dB and the knob's position gives the shape it gave under the old dB decode down to −45 dB |
 | 79 | amp env S | −60.2 dB × (1 − `cc/128`), 0.47 dB a step — sustain is a LEVEL (higher = louder), NOT inverted; knob up = louder |
 | 102 / 103 / 105 | MOD env A / D / R | the same ladder: A 1 ms … 32 s, D and R 4.7 ms … 151 s |
 | 104 | MOD env S | `cc/128` of the depth (a level, not inverted) |
@@ -112,7 +112,7 @@ CC values share the top rung, 21 of them for the amp envelope's D and R.
 | CC | Target | Notes |
 |---|---|---|
 | 76 | LFO 1 rate | standard "vibrato rate". EXPONENTIAL map: 0.03 Hz .. 30 Hz, one equal freq ratio per CC step (`lfo_rate_of`) |
-| 77 | LFO 1 depth, coarse | standard "vibrato depth". LINEAR in the span, with Fine (CC 115) on top (`lfo_depth_of`): Coarse counts whole units of the span from low to high, Fine the 128ths between; the preset's `depth` is the peak, half the span. On PITCH the unit is a SEMITONE, four knob steps each: span = (coarse >> 2) + fine/128 semitones, so 48 = one octave, 96 = two, 127 = 31 semitones (Coarse and Fine both at the top: just under 32). On PITCH of oscillator 2 the same. On CUTOFF the unit is an OCTAVE, sixteen knob steps each: span = (coarse >> 4) + fine/128 octaves, so 16 = one octave of span, 127 = just under eight (±4 octaves of swing; #256). On pulse width the unit is 25/128 of a percentage point, a knob step each: span = (coarse + fine/128) × 25/128, just under 25 points at the top, all of it to one side: from the oscillator's own width (CC 25, CC 85) towards the narrower pulse, and the preset's `depth` is the span. On the AMPLITUDE the two knobs together run from no dip to a dip of the whole level: depth = (coarse × 128 + fine) / 16383 × 100 %. A destination change (CC 114) works the depth out again from both knobs' last positions |
+| 77 | LFO 1 depth, coarse | standard "vibrato depth". LINEAR in the span, with Fine (CC 115) on top (`lfo_depth_of`): Coarse counts whole units of the span from low to high, Fine the 128ths between; the preset's `depth` is the peak, half the span. On PITCH the unit is a SEMITONE, four knob steps each: span = (coarse >> 2) + fine/128 semitones, so 48 = one octave, 96 = two, 127 = 31 semitones (Coarse and Fine both at the top: just under 32). On PITCH of oscillator 2 the same. On CUTOFF the unit is an OCTAVE, sixteen knob steps each: span = (coarse >> 4) + fine/128 octaves, so 16 = one octave of span, 127 = just under eight (±4 octaves of swing). On pulse width the unit is 25/128 of a percentage point, a knob step each: span = (coarse + fine/128) × 25/128, just under 25 points at the top, all of it to one side: from the oscillator's own width (CC 25, CC 85) towards the narrower pulse, and the preset's `depth` is the span. On the AMPLITUDE the two knobs together run from no dip to a dip of the whole level: depth = (coarse × 128 + fine) / 16383 × 100 %. A destination change (CC 114) works the depth out again from both knobs' last positions |
 | 115 | LFO 1 depth, fine | the steps between Coarse's: on either pitch 0…127/128 of a semitone of span (vibrato lives here, Coarse at 0), on cutoff 0…127/128 of an octave, on pulse width and amplitude 0…127/128 of a Coarse step |
 | 113 | LFO 1 shape | discrete (saw/pulse/tri/sine), `val >> 5` |
 | 114 | LFO 1 destination | 5-way, the value × 5 / 128 (0, 32, 64, 96, 127 on the panel), as CC 112: pulse width / pitch of oscillator 2 / PITCH of both / **CUTOFF** / amplitude |
@@ -136,7 +136,7 @@ destinations and the env/LFO destinations above; glide/portamento
 (standard CC 5 / 65).
 
 Amp-envelope CCs are committed as the channel's envelope rows (one page swap);
-nothing in the firmware times a tail from them (#264).
+nothing in the firmware times a tail from them.
 
 **Cutoff resolution.** CC 74 (coarse, high 7
 bits) + CC 106 (fine, low 7 bits) make 14 bits, 1024 steps to the
@@ -150,13 +150,13 @@ a controller that only sends 74 still works. The other knobs are
 
 ## Parameter feedback
 
-The schema reads both ways (#279, `app/main/cc_map.cpp`): the synth
+The schema reads both ways (`app/main/cc_map.cpp`): the synth
 sends its own state as these CCs, so a surface follows the instrument
 the way a hardware synth's panel does.
 
 - **When.** The whole preset on a Program Change, on a console `load` or
   `sync`, and when a surface asks for it (the SysEx state request, op `0x10`
-  below; #287: a surface that joins or comes back after a board reset asks).
+  below: a surface that joins or comes back after a board reset asks).
   Nothing is sent on connect. A preset CC that
   arrived from one surface goes out to every other surface after it was
   applied; the wheel's position (CC 1), the pedal, notes and panic are
@@ -180,7 +180,7 @@ the way a hardware synth's panel does.
 
 ## SysEx
 
-The frame and the state request are implemented (#287); the raw ops are
+The frame and the state request are implemented; the raw ops are
 decided, not implemented.
 
 Frame: `F0 7D 4E 4F <op> <payload…> F7` — `7D` is the

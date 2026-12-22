@@ -419,7 +419,7 @@ int32_t note_word(int note) {
 
 // The loudness a note at the softest loses at a sensitivity of 100 %: ten
 // octaves of gain, in proportion to the sensitivity and to how soft the
-// note is (`param_conventions.md`). The pipeline's gain is linear (#176), so
+// note is (`param_conventions.md`). The pipeline's gain is linear, so
 // the exponential is taken here, once per note: a soft note rises to a
 // lower peak from the same floor.
 constexpr float velocity_span = 10.0f * decibels_an_octave; // dB
@@ -433,7 +433,7 @@ float amp_amount(const preset_t &preset, float velocity) {
                      * (1.0f - velocity));
 }
 
-// Velocity scales the mod envelope's amount more deeply than the amp's (#244):
+// Velocity scales the mod envelope's amount more deeply than the amp's:
 // at a sensitivity of 0 % the mod env is at full whatever the velocity, at
 // 50 % the velocity scales it once, and at 100 % twice -- so a hard note
 // opens the filter further. With a the sensitivity as a fraction and
@@ -760,7 +760,7 @@ bool SoundEngine::commit() {
 void SoundEngine::set_up(Writes &writes) {
     // Every word the engine owns, at zero: a source the program reads is in
     // the image whatever the register file held before, so a channel nobody
-    // plays on computes nothing the register file left it (issue #238).
+    // plays on computes nothing the register file left it.
     for (const int at : csp::registers()) {
         if (graph().writer(at) == Graph::Writer::firmware) {
             put(writes, at, 0);
@@ -870,7 +870,7 @@ void SoundEngine::commit_channel(int c, bool whole, Writes &writes) {
 // An envelope's segments: attack aims past full scale, decay at the sustain
 // level, release at zero; each with the preset's time, as the time constant
 // of its exponential (csp/envelope.hpp). The amp envelope's
-// level is the voice's linear gain (#176), so a decay or a release is an RC
+// level is the voice's linear gain, so a decay or a release is an RC
 // fall in amplitude — a constant number of dB a second, the analog envelope —
 // and a released tail reaches the floor in the segment's time (60 dB down,
 // `storage_format.md`); the mod envelope's level is the cutoff in octaves.
@@ -908,9 +908,9 @@ void SoundEngine::mod_envelope(int c, Writes &writes) const {
     // The wiring takes it as a quarter of the depth and multiplies by four
     // after the envelope (a depth reaches 32 octaves, a word holds 8).
     // Written whole, Galaxy's 2.85 octaves became eleven, the cutoff pinned
-    // at the top and the pad an octave brighter than the benchmark's (issue
-    // #222: the centroid 3960 Hz against 1561 on a C5, 729 with the word
-    // zeroed). The pitch amount stays inside a word's eight octaves, so it
+    // at the top and the pad an octave brighter than the benchmark's (the
+    // centroid 3960 Hz against 1561 on a C5, 729 with the word zeroed).
+    // The pitch amount stays inside a word's eight octaves, so it
     // is written whole and its product is taken as it stands.
     put(writes,
         address(wiring().channels[static_cast<size_t>(c)].mod_cut_amount),
@@ -1125,7 +1125,7 @@ void SoundEngine::point(int v) {
 // The voice for a new note: the idle voice struck longest ago; else the
 // releasing voice whose key came up earliest, the least audible casualty;
 // else the oldest held voice is stolen. A voice taken while it sounds starts
-// its new attack from the level its tail is at (#267); a held one is stolen
+// its new attack from the level its tail is at; a held one is stolen
 // only when every voice is held.
 int SoundEngine::pick_voice() const {
     auto first = [&](Voice::State state, uint32_t Voice::*order) {
@@ -1163,8 +1163,8 @@ void SoundEngine::note_on(int c, int note, float velocity) {
 
     point(v);
     // A voice taken from its last note is not the note: the stroke clears
-    // its filter and limiter state, at whatever the partials now point at
-    // (#623). It goes with the pointers, before the attack's words, so the
+    // its filter and limiter state, at whatever the partials now point at.
+    // It goes with the pointers, before the attack's words, so the
     // first pass of the attack is already on a fresh filter.
     link_.stroke(v);
     // The channel, the pitch and the velocity's amounts go in with the

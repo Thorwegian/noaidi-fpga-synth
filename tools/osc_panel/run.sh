@@ -5,11 +5,11 @@
 # run.sh -- launch the Noaidi Open Stage Control panel headless.
 #
 # Serves http://<devhost>:8080 with noaidi-panel.json, over MIDI over BLE
-# both ways (#279): the panel's knobs go to the synth, and the synth's
+# both ways: the panel's knobs go to the synth, and the synth's
 # state comes back as CCs (parameter feedback: a Program Change moves the
 # knobs). O.S.C. does not talk to BlueZ's port itself: that port vanishes
 # with every disconnect, and O.S.C. never re-opens one. It talks to the
-# runner's port "Noaidi O.S.C.:surface" (runner.py, #287), which keeps the
+# runner's port "Noaidi O.S.C.:surface" (runner.py), which keeps the
 # Noaidi trusted and connected, re-links to BlueZ's port whenever it comes
 # back and asks the synth for its state, so a board reset costs nothing but a
 # few seconds. The runner finds the board itself, the one Noaidi on the air;
@@ -23,7 +23,7 @@ BIN=/usr/lib/open-stage-control/open-stage-control
 APP=/usr/lib/open-stage-control/resources/app
 DIR="$(cd "$(dirname "$0")" && pwd)"
 SESSION="$DIR/noaidi-panel.json"
-PYTHON="${PYTHON:-$HOME/.noaidi-blenv/bin/python3}"   # alsa_midi lives there on the lab box
+PYTHON="${PYTHON:-python3}"   # needs alsa_midi (pip install alsa-midi) or PYTHON=<interpreter that has it>
 # regenerate every launch: the generator table is the source of truth
 # (the .json itself is gitignored - repo-wide *.json rule)
 python3 "$DIR/gen_panel.py" || exit 1

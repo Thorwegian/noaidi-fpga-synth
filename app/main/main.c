@@ -73,7 +73,7 @@ void app_main(void) {
     storage_init();
 
     // Event bus first, then the consumers that subscribe to it; the outputs
-    // (parameter feedback, #279) before anything can ask them to send.
+    // (parameter feedback) before anything can ask them to send.
     event_bus_init();
     midi_out_init();
     midi_log_init();

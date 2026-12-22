@@ -47,7 +47,7 @@ constexpr int queue_length  = 64;
 constexpr int task_stack    = 6144;
 constexpr int task_priority = 5;
 
-// The preset loader (#247): a Program Change's two storage reads -- banks.toml
+// The preset loader: a Program Change's two storage reads -- banks.toml
 // and the preset file, tens of milliseconds from SPI flash -- run on their own
 // task, below the voice task, which only posts the request and later applies
 // the finished preset between two MIDI events through preset_request, as the
@@ -141,7 +141,7 @@ int s_sub_id = -1;
 // knobs) live here beside the preset, and a loaded preset implies them.
 std::array<cc_map::Knobs, part_count> s_knobs{};
 
-// Parameter feedback (#279): the preset as the CCs a surface shows, to every
+// Parameter feedback: the preset as the CCs a surface shows, to every
 // output but the one `except` came through.
 struct SyncTarget {
     uint8_t except;
@@ -298,7 +298,7 @@ uint8_t s_bank_msb[16],
 void program_change(uint8_t channel, uint8_t program);
 
 // source: where the message came from (midi_source_t). A CC that edited the
-// preset goes out to every other surface (#279); notes never do.
+// preset goes out to every other surface; notes never do.
 void handle_midi(const midi_message_t *m, uint8_t source) {
     const uint8_t type = m->status & 0xF0;
     const uint8_t ch   = m->status & 0x0F;
@@ -536,7 +536,7 @@ void voice_alloc_set_preset_listener(void (*listener)(const char *name)) {
     s_preset_listener = listener;
 }
 
-// A snapshot of the engine's voices for the console (#238). Best-effort
+// A snapshot of the engine's voices for the console. Best-effort
 // across the voice task — no lock; a diagnostic read tolerates a rare torn
 // field. A note off the pedal holds back will release the oldest held voice
 // of its note, so those voices are the ones shown as sustained.

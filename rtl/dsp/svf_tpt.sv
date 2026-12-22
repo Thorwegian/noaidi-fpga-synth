@@ -28,7 +28,7 @@
 // sat_q414(section 1 out) <<< 14. Partial out = cascade ? section 2 : section 1
 // (Q4.14).
 //
-// The g*y products (#428): g holds 16 bits of information, the mantissa,
+// The g*y products: g holds 16 bits of information, the mantissa,
 // at a position set by the octave, so g*y is written as the mantissa
 // times the state (a 36 x 17, two of the chip's 48 multipliers, where the
 // 36 x 36 was a whole DSP block, four) and the octave shifts the product
@@ -43,7 +43,7 @@
 // (mantissa*y) >>> 11, 41 bits, and the next stage shifts by ~octave
 // (a 4-level mux) in front of its adders. A stage of its own for the
 // shift cost 150 to 200 flip-flops a section at 79 % occupancy, and the
-// placer did not legalise it (#439). The s1*(g+R2) product multiplies by
+// placer did not legalise it. The s1*(g+R2) product multiplies by
 // a sum that is as wide as it looks; it stays a 36 x 36.
 //
 // Stages are named after the value each one produces, and a register
@@ -66,7 +66,7 @@
 //
 // The saturations read the top bits of their operand (sat_q414, sat_state
 // below), never a compare: a compare of a sum is a second carry chain
-// behind the adder's, and it was 4.9 ns of the y stage's 12.9 (#446).
+// behind the adder's, and it was 4.9 ns of the y stage's 12.9.
 //
 // Latency (in_* -> out_*): 1 (g) + 2 (gR2, h) + 7 (section 1) + 7 (section 2)
 // = 17 cycles. What a stage does not transform is not carried through it: it
@@ -90,7 +90,7 @@
 // filter names the partial the clock before section 1's pair is
 // registered, takes the answer then and keeps it for section 2's.
 //
-// Reset (#309): only the *_valid registers have one. A datapath register
+// Reset: only the *_valid registers have one. A datapath register
 // is meaningful only beside a valid bit, so it is a plain flip-flop with
 // no reset and no enable: a reset there costs the reset net's fanout and
 // keeps a fixed delay out of memory, and buys nothing.
@@ -152,7 +152,7 @@ module svf_tpt #(
     // top five bits agree (x in [-2^31, 2^31)); outside, the sign names
     // the rail. The range test reads those five bits, two LUT levels:
     // written as the compare `(x >>> 14) > 131071` it was a second carry
-    // chain fed by the adder's, 4.9 ns of the y stage's 12.9 (#446).
+    // chain fed by the adder's, 4.9 ns of the y stage's 12.9.
     function automatic logic signed [17:0] sat_q414(input logic signed [35:0] x);
         if (x[35:31] == 5'b00000 || x[35:31] == 5'b11111) sat_q414 = x[31:14];
         else if (x[35])                                    sat_q414 = -18'sd131072;
@@ -171,7 +171,7 @@ module svf_tpt #(
     // exact rail reintroduces the static). Bit-identical below the clamp.
     // The rails are 6 * 2^32 - 1 and -6 * 2^32, so the test reads the top
     // three bits: 011 is at or above the ceiling (x >= 6 * 2^32), 100 is
-    // below the floor (x < -6 * 2^32), no compare chain (#446).
+    // below the floor (x < -6 * 2^32), no compare chain.
     localparam signed [35:0] STATE_MAX =  36'sd25769803775;  // largest Q8.28 value below +96.0
     localparam signed [35:0] STATE_MIN = -36'sd25769803776;  // -96.0
     function automatic logic signed [35:0] sat_state(input logic signed [35:0] x);
@@ -423,7 +423,7 @@ module svf_tpt #(
     // Section 2 needs the partial's mantissa, octave, g+R2 and h too. They
     // are the same per partial, so it re-derives nothing: delay C below
     // brings them from the h stage, matched to section 1's 7-stage latency.
-    // ========================== THE DELAYS (#309) =========================
+    // ========================== THE DELAYS =========================
     // What the filter carries without transforming it waits in the shadow
     // SRAM (delay_line.sv), not in every stage's flip-flops. With the g
     // stage at t+1, section 1 at t+4 … t+10, section 2 at t+11 … t+16 and
@@ -457,7 +457,7 @@ module svf_tpt #(
 
     // C's cells take their data from registers of their own, a clock after
     // the h stage: h_gR2 also feeds a multiplier, and h is the reciprocal
-    // table's output register, so neither may feed a second block's pins (#238).
+    // table's output register, so neither may feed a second block's pins.
     (* keep *) logic [15:0]        coefficient_m;
     (* keep *) logic [3:0]         coefficient_oct;
     (* keep *) logic signed [35:0] coefficient_gR2;

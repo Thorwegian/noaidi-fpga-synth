@@ -49,16 +49,14 @@ constexpr int register_index(int address) {
     return address < low_file_count ? address
                                     : address - high_file_base + low_file_count;
 }
-constexpr int program_rows =
-        1024; // IMEM's rows: four blocks of 1024 × 18 (#271)
+constexpr int program_rows = 1024; // IMEM's rows: four blocks of 1024 × 18
 constexpr int program_limit =
         program_rows
         - 1; // a program's most rows, END included: the last row is the fetch's park
-constexpr int rom_rows     = 1024; // the decode ROM's block: 1024 × 18
-constexpr int op_count     = 256;  // the rows the word's 8-bit op reaches
-constexpr int write_window = 48;   // queued writes a pass
-constexpr int cycles_per_pass =
-        3072; // four 96 kHz samples: a 24 kHz pass (#268)
+constexpr int rom_rows        = 1024; // the decode ROM's block: 1024 × 18
+constexpr int op_count        = 256;  // the rows the word's 8-bit op reaches
+constexpr int write_window    = 48;   // queued writes a pass
+constexpr int cycles_per_pass = 3072; // four 96 kHz samples: a 24 kHz pass
 constexpr int samples_per_pass =
         4; //   (the firmware's rate conversions count them)
 constexpr int sample_rate      = 96000;                          // Hz
@@ -90,9 +88,9 @@ constexpr int rom_reserved          = 3; // row 0 (NOP) and the two
 
 constexpr int result_latency = 9;
 constexpr int state_latency =
-        6; // the flags for a SEL, 6 cycles after the CMP (5 until #330, when the flags moved to E6; 7 for SKIP, dropped #238)
+        6; // the flags for a SEL, 6 cycles after the CMP (5 before the flags moved to E6; 7 for SKIP, dropped)
 constexpr int index_latency =
-        5; // the IDX sum is registered into E1b (#238); the assembler and the model follow this one constant
+        5; // the IDX sum is registered into E1b; the assembler and the model follow this one constant
 constexpr int jump_penalty = 4;
 
 // ---- number formats -------------------------------------------------------
@@ -149,7 +147,7 @@ enum class Op : uint8_t {
     loop,   // a scalar loop on i or j
     vloop,  // a vector loop on i or j
     idx,    // i or j = X + Y
-    end, // the program's end: the builder's last row, where the pass's instructions stop (#271)
+    end, // the program's end: the builder's last row, where the pass's instructions stop
 };
 
 std::string_view mnemonic(Op op);
@@ -158,7 +156,7 @@ std::string_view mnemonic(Op op);
 enum class ASource : uint8_t {
     zero   = 0,
     result = 1, // A = R: update in place
-    // 2 was accumulator, dropped with ACC (#238): writes go straight to a register
+    // 2 was accumulator, dropped with ACC: writes go straight to a register
 };
 
 // The flag a conditional tests (the word's `cond` field).
@@ -221,7 +219,7 @@ enum class Unit : uint8_t {
     multiply_add = 1, // MAC, MACW, ADD3, CMP, ABS: through the DSP
     logic        = 2, // MIN, MAX, SEL, ANDXOR
     loop         = 4,
-    // 5 was skip, dropped (#238)
+    // 5 was skip, dropped
     index = 6,
 };
 
@@ -231,13 +229,13 @@ enum class Writes : uint8_t {
     pair    = 2, // a dword: a register pair
     index_i = 3,
     index_j = 4,
-    // 5 was accumulator, dropped with ACC (#238)
+    // 5 was accumulator, dropped with ACC
 };
 
 enum class ConditionKind : uint8_t {
     none   = 0,
     select = 1, // SEL chooses by cond
-    // 2 was skip, dropped (#238)
+    // 2 was skip, dropped
     flags = 3, // the result sets the flags
 };
 
@@ -247,7 +245,7 @@ enum class MultiplyAddOp : uint8_t {
     add3 = 2,
     cmp  = 3,
     abs  = 4
-}; // 1 was INTERP, dropped (#238)
+}; // 1 was INTERP, dropped
 // The logic unit's.
 enum class LogicOp : uint8_t { min = 0, max = 1, sel = 2, andxor = 3 };
 // The loop unit's.

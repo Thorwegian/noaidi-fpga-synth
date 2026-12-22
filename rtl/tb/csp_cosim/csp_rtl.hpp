@@ -49,7 +49,7 @@ public:
     }
 
     // The program: its rows, END included — what an earlier, longer program
-    // left past them stays in IMEM and never runs (#271) — and the decode ROM.
+    // left past them stays in IMEM and never runs — and the decode ROM.
     void load(const csp::Image &image) {
         for (size_t row = 0; row < static_cast<size_t>(image.length); ++row) {
             top_.imem_load  = 1;

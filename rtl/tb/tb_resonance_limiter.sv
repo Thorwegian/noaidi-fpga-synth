@@ -2,7 +2,7 @@
 // License: CERN-OHL-S v2
 //
 //------------------------------------------------------------------------
-// tb_resonance_limiter.sv — the per-partial resonance limiter (#427)
+// tb_resonance_limiter.sv — the per-partial resonance limiter
 //
 // Partial 0 plays a saw through the filter with the cutoff on one of its
 // harmonics and the resonance high, and the bench watches the filter's

@@ -122,7 +122,7 @@ doubles as living documentation of
 later implements. Context: modern DAWs/plugin formats have largely
 dropped external-MIDI-out (the DAW and hardware ecosystems split), so
 development knobs come from our own panel. **Transport**: MIDI over
-BLE, both ways (#279, #284): the panel's knobs go to the synth and the
+BLE, both ways: the panel's knobs go to the synth and the
 synth's state comes back as the same CCs (parameter feedback, so a
 Program Change moves the knobs; `midi_schema.md` "Parameter
 feedback"). BlueZ's MIDI plugin on the dev host exposes the connected
@@ -170,10 +170,10 @@ MIDI in ──► ESP32-S3 ──SPI master──► Tang Nano 20K (GW2AR-18C)
   pin 27, through the consumer-level divider to the Focusrite, is the
   listening path; the 48 kHz stream on pin 86, a TOSLINK into the lab
   computer's ICUSBAUDIO7D optical input, is the lab's bit-perfect capture
-  (tone −0.0 dBFS on the exact FFT bin, tone-off capture bit-exact zeros;
-  #233, #307). **Everything inside the FPGA runs at 96 kHz**; only the
+  (tone −0.0 dBFS on the exact FFT bin, tone-off capture bit-exact zeros).
+  **Everything inside the FPGA runs at 96 kHz**; only the
   48 kHz tap decimates by 2, through a 63-tap half-band FIR
-  (`rtl/dsp/halfband_decimator.sv`, #308): flat to 20 kHz, 78 dB down
+  (`rtl/dsp/halfband_decimator.sv`): flat to 20 kHz, 78 dB down
   from 28 kHz, computed serially with one multiplier and a 64-sample
   history in the shadow SRAM. The pair average it replaced (a 2-tap
   boxcar, 3 dB down at 24 kHz) let the upper partials fold back into
@@ -227,12 +227,12 @@ the one trace of a voice is the note-on stroke's five-bit field, which
 names a run of consecutive partials (a voice's, `p[7:3]`). Unison is a
 firmware convention.
 
-**The note-on stroke** (`partial_pipeline.sv`, #624): the one event the
+**The note-on stroke** (`partial_pipeline.sv`): the one event the
 pipeline takes besides its slots. The firmware writes `{toggle, voice}`
 (system word `0x001`) at a note-on; two flops bring it in and a change
 against the value last consumed is one note-on, so the SPI clock needs no
 handshake. The struck voice's slots write their filter state at zero and
-their limiter's gain at unity at each slot's next visit (#623), so a
+their limiter's gain at unity at each slot's next visit, so a
 re-struck voice starts with nothing of the last note's tail; the stroke is
 positioned by voice, so it reaches a voice whose partials the same note-on
 re-points. A repeated value is nothing, and the toggle makes a re-strike
@@ -269,7 +269,7 @@ generator (`rtl/dsp/noise_source.sv`, a 32-bit maximal LFSR stepped 16
 bits a clock) hands every slot a fresh word, and a noise partial plays it
 through its filter, envelope and pan as a saw would, at the saw's level.
 
-**The resonance limiter** (`partial_pipeline.sv`, section L, #427): a
+**The resonance limiter** (`partial_pipeline.sv`, section L): a
 feedback limiter per partial in the master's form, with the filter inside
 the loop. The filter sees the oscillator at its nominal level (the voice's
 gain comes after it), so whatever its output has over the oscillator's
@@ -296,7 +296,7 @@ and between that and the threshold the gain holds, so the attack and the
 release never balance against each other. It replaced `reso_att_lut`, an
 attenuation by the resonance code alone.
 
-**The post-mix chain** (`top.sv`, #416): blocks that each take and
+**The post-mix chain** (`top.sv`): blocks that each take and
 publish a stereo sample at the tick, an insert chain. First the master
 limiter with the output clip (`master_limiter.sv`): a feedback peak
 limiter modelled on the 1176's sidechain
@@ -313,7 +313,7 @@ them. Feedback means the first samples of a step over the threshold
 reach the clip (`sat24`, the guaranteed catch: 17 samples from 16 dB
 over) and the detector follows the rectified waveform inside a low
 note's cycle, the 1176's own traits; a comparator with a fixed step was
-tried first and limit-cycles (#404). Then the output low-pass, then the
+tried first and limit-cycles. Then the output low-pass, then the
 half-band tap. The gain is published linear on `DIAG_LIMITER`; the
 firmware takes the log for its health line and the console's meter.
 
@@ -353,9 +353,6 @@ Authoritative detail: [memory_map.md](memory_map.md). Key stances:
   the end of its next pass: **every change is effected through a swap**.
   Atomicity is the swap's job — BSRAM does not give read-during-write
   coherency.
-- A/B reference (in the tree, not built): a
-  16-word byte-wide register file (`spi_slave_regs.sv`) with the
-  byte-boundary rules baked in.
 
 ## Modulation
 

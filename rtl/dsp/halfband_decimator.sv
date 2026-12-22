@@ -1,20 +1,20 @@
 //------------------------------------------------------------------------
 // halfband_decimator.sv — the 48 kHz path: 96 → 48 kHz through a half-band
-// FIR, one multiply at a time (#308)
+// FIR, one multiply at a time
 //
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
 // The 48 kHz S/PDIF output used to be every pair of 96 kHz samples
 // averaged, a 2-tap boxcar only 3 dB down at 24 kHz, so the upper partials
-// folded back into the band as inharmonic mirrors (#308). This is a 63-tap
+// folded back into the band as inharmonic mirrors. This is a 63-tap
 // half-band FIR (scripts/gen_halfband.py: passband to 20 kHz within
 // 0.001 dB, stopband from 28 kHz 78 dB down, every second tap zero and the
 // centre one half), computed for each 48 kHz output sample:
 //
 //   y[m] = Σ_k h[k] · x[n − k],   k = 0 … 62,   n the odd 96 kHz sample
 //
-// Sized against the primitives (#309): a 48 kHz sample is 1,536 clocks,
+// Sized against the primitives: a 48 kHz sample is 1,536 clocks,
 // and the sum is 63 taps × 2 channels = 126 multiply-accumulates, so ONE
 // 18 × 18 multiplier does it serially in a twelfth of the time: the
 // sample's top 18 bits (the path's receiver keeps 16) by the Q1.17 tap,
@@ -41,7 +41,7 @@
 // the multiplier alone; its product lands in a register before the adder.
 // The history's cells have their pin registers inside shadow_ram.
 //
-// Only the control registers have a reset (#309): the pointer, the run's
+// Only the control registers have a reset: the pointer, the run's
 // state, the accumulator (a run's first sum starts from nothing) and the
 // outputs (silence until the first run). The rest is plain flip-flops.
 //------------------------------------------------------------------------

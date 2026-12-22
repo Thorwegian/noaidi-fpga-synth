@@ -43,7 +43,7 @@ module csp (
     output logic [csp_pkg::DWORD_W-1:0]       probe_pair,
     output logic [csp_pkg::ADDRESS_W-1:0]    probe_register,
 
-    // the write trap (#238): a write of the core's or the pass's to this register or sink word, named by
+    // the write trap: a write of the core's or the pass's to this register or sink word, named by
     // its address, latches the pass's cycle and the word, with a count of hits — a stray write's source
     // row follows from the cycle its W stage falls in. 0 watches nothing.
     input  wire  [csp_pkg::ADDRESS_W-1:0]    trap_address,
@@ -52,7 +52,7 @@ module csp (
     output logic [csp_pkg::CYCLE_W-1:0]      cycle,
     output logic [31:0]                      pass_counter,
 
-    // the sink area (#236)
+    // the sink area
     output logic                             sink_write_enable,
     output logic                             sink_write_both,    // the firmware's word: both pages
     output logic [csp_pkg::SINK_WORD_W-1:0]  sink_write_address,
@@ -173,7 +173,7 @@ module csp (
     logic [csp_pkg::ADDRESS_W-1:0]  trap_address_prev;
     // a new target clears the capture: the latch holds only on a match and resets only on reset_n,
     // so without this a read of a register the program never writes returns the last matched
-    // register's capture, not zero (#238). Re-aim through 0 (off) to re-measure the same register.
+    // register's capture, not zero. Re-aim through 0 (off) to re-measure the same register.
     wire trap_rearmed = trap_address != trap_address_prev;
     wire trap_armed = trap_address != '0;
     // a sink word's address has bits 11:10 at 10; a register's block is its bit 11, in either file

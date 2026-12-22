@@ -11,7 +11,7 @@
 //
 //   1. sample_tick48 always coincides with a cell_tick48 (alignment
 //      by construction — checked every frame, not assumed)
-//   1b. sample_tick24, the CSP's pass start (#379): on every other
+//   1b. sample_tick24, the CSP's pass start: on every other
 //      sample_tick48 starting with the first, never off one
 //   2. exactly 128 cells of 12 sysclk per 1536-sysclk sample period
 //      (the frame decode collapses if this drifts)

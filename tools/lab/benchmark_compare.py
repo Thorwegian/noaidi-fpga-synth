@@ -23,7 +23,7 @@ folder keeps as JSON and CSV so that the benchmark WAV is not needed:
   - the spectral centroid of each sounding segment: within half an octave;
   - the valley floor of each sounding segment (the level between the
     harmonics, baseline_check.py): not more than 6 dB fuller than the
-    benchmark's — the test for a gritty sound (#222). Both are read
+    benchmark's — the test for a gritty sound. Both are read
     no deeper than 80 dB below the strongest line: under that the row reads
     a floor that moved by as much as 13 dB between takes of SawBass whose
     levels agreed within a tenth of a dB;

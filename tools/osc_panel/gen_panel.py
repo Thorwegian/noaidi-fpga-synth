@@ -313,7 +313,7 @@ part_widgets = [
         knob(87, "Vel>Filt", 64),       # MOD-env AMOUNT (OB-8 "Filt")
                                         # 0 = velocity OFF, full preset amount
         switch(119, "Test Tone", {"Off": 0, "On": 127}, 0),
-        sysex_button("SYNC", "f0 7d 4e 4f 10 f7"),   # the state request: the synth sends every part's preset (#287)
+        sysex_button("SYNC", "f0 7d 4e 4f 10 f7"),   # the state request: the synth sends every part's preset
         button(123, "NOTES OFF", 0),
         button(120, "SOUND OFF", 0),
     ] + program_select()),

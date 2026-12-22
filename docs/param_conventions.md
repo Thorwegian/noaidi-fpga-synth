@@ -28,24 +28,24 @@ are small mapping choices, not architecture.
 | Knob→time law | equal time RATIO per step (SF2 timecents; every classic's knob feel) | a ladder of speeds, two rungs a CC step and sixteen to the octave (the fastest 8 CC values share the top rung) | ✓ exactly conventional |
 | Range | ~1 ms – 10..20 s (Juno/JP class) | 1 ms – 32 s for an attack; 4.7 ms – 48 s for the amp envelope's falls, – 151 s for the MOD envelope's | ✓ generous, fine |
 | Knob direction | up = longer | up = longer (rates invert in the CC handler) | ✓ |
-| **Attack CURVE** | **linear/convex in AMPLITUDE** (SF2 spec: attack "a linear increase in amplitude" / convex; analog RC charges toward an overshoot target — perceptually immediate) | an RC charge toward 1.3 × full scale, in amplitude (the gain is linear since #222) | ✓ **F1 fixed** (it was linear in dB, the likely main "feels wrong") |
+| **Attack CURVE** | **linear/convex in AMPLITUDE** (SF2 spec: attack "a linear increase in amplitude" / convex; analog RC charges toward an overshoot target — perceptually immediate) | an RC charge toward 1.3 × full scale, in amplitude (the gain is linear since) | ✓ **F1 fixed** (it was linear in dB, the likely main "feels wrong") |
 | Decay/release curve | exponential amplitude = linear dB (SF2 centibel ramps; analog RC discharge) | linear in dB | ✓ exactly conventional |
 | Sustain | a level, linear-ish dB | dB below the peak in the preset, down to −60.2 (0.47 dB per CC step), made a linear amplitude target by the firmware (`sound_engine.cpp`) | ✓ |
 
-**F1 explained** (fixed by the linear gain, #222): a linear-dB attack spends most of its wall-clock
+**F1 explained** (fixed by the linear gain): a linear-dB attack spends most of its wall-clock
 time below audibility and then arrives all at once — short attacks
 click, long attacks feel like "nothing… nothing… POP". Convention
 splits the domains: attack in amplitude, decay/release in dB. Our
 decay/release are right; only the attack segment deviates.
 
 The amp envelope's level used to move volume in dB, because the gain it
-drove was logarithmic. The gain is linear since #222 (a partial's gain is its
+drove was logarithmic. The gain is linear since (a partial's gain is its
 voice's word times its channel's), so the level now moves the amplitude: the
 attack is the first 77 % of an RC charge toward 1.3 times full scale
 (convex in amplitude, F1 below fixed), and the decay and release are RC
 falls (exponential amplitude, as every classic). The preset's sustain is a
 loudness in dB below the peak (`sound_engine.cpp` makes the amplitude of it).
-The amp envelope's level is the voice's gain word, and the gain is linear (#176): a fall is an RC in amplitude — a constant number of dB a second, so a release reaches the floor in its segment's time and stops — and the pipeline multiplies, clamped at unity, silent at zero and below. The velocity's amount and the sustain are loudnesses, in dB: the firmware takes the exponential once (`sound_engine.cpp`, `amplitude`), so the knobs feel as they did while the curve is the analog one. The MOD envelope's depth is written as octaves/4 and the voice program multiplies it back by four, so the startup preset's depth of 24 fits the register; its pitch amount takes no such shift, a pitch depth staying inside a word's eight octaves.
+The amp envelope's level is the voice's gain word, and the gain is linear: a fall is an RC in amplitude — a constant number of dB a second, so a release reaches the floor in its segment's time and stops — and the pipeline multiplies, clamped at unity, silent at zero and below. The velocity's amount and the sustain are loudnesses, in dB: the firmware takes the exponential once (`sound_engine.cpp`, `amplitude`), so the knobs feel as they did while the curve is the analog one. The MOD envelope's depth is written as octaves/4 and the voice program multiplies it back by four, so the startup preset's depth of 24 fits the register; its pitch amount takes no such shift, a pitch depth staying inside a word's eight octaves.
 
 SF2's *modulation* envelope stages are linear in the MODULATION
 domain (output applied linearly in cents) — which is exactly what our
@@ -77,7 +77,7 @@ only.**
 |---|---|---|---|
 | LFO rate law | exponential, ~0.03–30 Hz (JP class; Nord Lead reaches audio-rate) | exponential 0.03–30 Hz | ✓ |
 | Vibrato depth | performance vibrato ≤ ±50 cents; FX pitch-LFO up to ±1 oct | Coarse/Fine, linear: Coarse (CC 77/110) = span in whole semitones, four knob steps each (96 = two octaves), Fine (CC 115/116) = 1/128 semitone steps in between | ✓ — vibrato on Fine, intervals and FX on Coarse |
-| LFO→cutoff depth | LFO sweeps the filter's full range (JP-8000: ±63 ≈ the whole cutoff travel); a resonance LFO is rare, and the Nord Lead 2 and the JP-8000 have none | the same Coarse/Fine law in octaves: Coarse = span in whole octaves of cutoff, sixteen knob steps each, Fine = 1/128 octave between; the top is an eight-octave span, ±4 octaves of swing (#256). No LFO onto the resonance | ✓ |
+| LFO→cutoff depth | LFO sweeps the filter's full range (JP-8000: ±63 ≈ the whole cutoff travel); a resonance LFO is rare, and the Nord Lead 2 and the JP-8000 have none | the same Coarse/Fine law in octaves: Coarse = span in whole octaves of cutoff, sixteen knob steps each, Fine = 1/128 octave between; the top is an eight-octave span, ±4 octaves of swing. No LFO onto the resonance | ✓ |
 | Wheel | dedicated vibrato LFO (JP-8000 LFO2) or matrix source; the Nord Lead 2's wheel has a destination switch (filter, FM amount, oscillator 2's pitch, LFO 1's amount, Morph), and its routing "is in addition to the basic setting of the control it is routed to" | a destination and an amount in the preset (CC 3, CC 9): LFO 1's depth, LFO 2's depth, the cutoff or oscillator 2's pitch, added to what the preset has there. The init preset has it on LFO 1's depth, a vibrato of ±50 cents at the top, at 3 Hz | ✓ — no FM to route to, and no Morph |
 | Env→cutoff depth | bipolar, full filter range | bipolar ±16 oct, square-law taper (fine near centre) | ✓ |
 | Env→pitch depth | an attack blip of a few semitones, wider for percussion | bipolar ±48 st, square-law taper with the cutoff's authority rule; the envelope's own attack and decay shape it, so a lip blip and a tom's fall are the same amount | ✓ |

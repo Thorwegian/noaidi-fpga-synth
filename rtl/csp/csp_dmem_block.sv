@@ -15,7 +15,7 @@
 // blocks' pins across the chip — the first revision's dropped address bits
 // (docs/gowin_oss_notes.md), and this revision's once more, when the core's
 // one register drove all six: one boot in eight wrote a voice's level 0x400
-// low (issue #238). The place-and-route tool times no path into a block's
+// low. The place-and-route tool times no path into a block's
 // pin, so the register must be the pin's alone; nothing else is in front of
 // it.
 //

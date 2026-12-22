@@ -35,11 +35,11 @@ extern "C" {
 typedef enum {
     EVT_MIDI = 1,
     EVT_PRESET, // a preset request to voice_alloc (voice_alloc.h)
-    EVT_SYNC, // the console asks voice_alloc to send the preset to the surfaces (#279)
+    EVT_SYNC, // the console asks voice_alloc to send the preset to the surfaces
 } evt_kind_t;
 
 // Where a MIDI event came from. The outputs send a state change to every
-// other source's surface (parameter feedback, #279), never back to its own.
+// other source's surface (parameter feedback), never back to its own.
 typedef enum {
     MIDI_SOURCE_INTERNAL = 0, // the firmware itself: the console, a rule
     MIDI_SOURCE_DIN1,         // UART1, the first DIN input

@@ -25,7 +25,7 @@ package csp_pkg;
     parameter int BANK_INDEX_W   = REGISTER_W - 1;           // a row of a block: a register's address bits 10:1 in either file
     parameter logic [BANK_INDEX_W-1:0] PARK_INDEX = BANK_INDEX_W'(PARK_REGISTER >> 1);   // the row an idle read port sits on
 
-    parameter int PROGRAM_ROWS   = 1024;          // IMEM's rows, four blocks of 1024 × 18 (#271); a program ends
+    parameter int PROGRAM_ROWS   = 1024;          // IMEM's rows, four blocks of 1024 × 18; a program ends
                                                   // with an END row and may fill all but the last, the fetch's park
     parameter int IMEM_ROWS      = 1024;          // a slice's depth
     parameter int ROW_W          = 72;            // the instruction word: four slices of a word each
@@ -56,7 +56,7 @@ package csp_pkg;
     parameter int DWORD_WORD_LOW   = 6;
 
     // ---- the pass (docs/csp2_architecture.md section 5) -----------------------
-    // A pass is four 96 kHz samples, 24 kHz (#268: the budget doubled at the
+    // A pass is four 96 kHz samples, 24 kHz (the budget doubled at the
     // price of every control stepping every fourth sample instead of every
     // second — measured on the board before it stays). The 64 cycles after
     // the instructions are the pipeline's drain, the write window, the pass
@@ -79,8 +79,8 @@ package csp_pkg;
     // compute, E4 the product out, E5 reduced and saturated, W the write pins.
     parameter int FIRST_ISSUE_CYCLE = 4;       // the address stage of the program's row 0
     parameter int RESULT_LATENCY    = 9;       // A to the cycle a reader's A may follow a W
-    parameter int STATE_LATENCY     = 6;       // the flags: a SEL reads them in E1b, 6 cycles after the CMP (5 until #330: the flags are taken from E6's registered result; 7 for SKIP, dropped #238)
-    parameter int INDEX_LATENCY     = 5;       // an IDX's index, in the register for the A stage (the sum registered into E1b, #238)
+    parameter int STATE_LATENCY     = 6;       // the flags: a SEL reads them in E1b, 6 cycles after the CMP (5 before the flags were taken from E6's registered result; 7 for SKIP, dropped)
+    parameter int INDEX_LATENCY     = 5;       // an IDX's index, in the register for the A stage (the sum registered into E1b)
     parameter int JUMP_PENALTY      = 4;       // the rows in flight behind a loop's last row
 
     // ---- the instruction word (docs/csp2_isa.md section 2) -----------------------
@@ -98,11 +98,11 @@ package csp_pkg;
     //   [17:15] unit  [14:12] writes  [11:10] A source  [9] reads X  [8] dword Y
     //   [7:6] condition kind  [5] reads Y  [3] wrap  [2:0] sub-operation
     parameter logic [2:0] UNIT_NONE         = 3'd0;
-    parameter logic [2:0] SUB_END           = 3'd1;   // unit none, sub-operation 1: the program's END row (NOP is 0), #271
+    parameter logic [2:0] SUB_END           = 3'd1;   // unit none, sub-operation 1: the program's END row (NOP is 0)
     parameter logic [2:0] UNIT_MULTIPLY_ADD = 3'd1;
     parameter logic [2:0] UNIT_LOGIC        = 3'd2;
     parameter logic [2:0] UNIT_LOOP         = 3'd4;
-    // 3'd5 was UNIT_SKIP, dropped (#238): a signal graph has no control-flow skip
+    // 3'd5 was UNIT_SKIP, dropped: a signal graph has no control-flow skip
     parameter logic [2:0] UNIT_INDEX        = 3'd6;
 
     parameter logic [2:0] WRITES_NOTHING     = 3'd0;
@@ -110,20 +110,20 @@ package csp_pkg;
     parameter logic [2:0] WRITES_PAIR        = 3'd2;
     parameter logic [2:0] WRITES_INDEX_I     = 3'd3;
     parameter logic [2:0] WRITES_INDEX_J     = 3'd4;
-    // 3'd5 was WRITES_ACCUMULATOR, dropped with ACC (#238)
+    // 3'd5 was WRITES_ACCUMULATOR, dropped with ACC
 
     parameter logic [1:0] A_SOURCE_ZERO        = 2'd0;
     parameter logic [1:0] A_SOURCE_RESULT      = 2'd1;
-    // 2'd2 was A_SOURCE_ACCUMULATOR, dropped with ACC (#238)
+    // 2'd2 was A_SOURCE_ACCUMULATOR, dropped with ACC
 
     parameter logic [1:0] CONDITION_KIND_NONE   = 2'd0;
     parameter logic [1:0] CONDITION_KIND_SELECT = 2'd1;
-    // 2'd2 was CONDITION_KIND_SKIP, dropped (#238)
+    // 2'd2 was CONDITION_KIND_SKIP, dropped
     parameter logic [1:0] CONDITION_KIND_FLAGS  = 2'd3;
 
     // sub-operations
     parameter logic [2:0] MULTIPLY_ADD_MAC    = 3'd0;
-    // 3'd1 was INTERP, dropped (#238): the distance target - level is a CMP, so the fused subtract is not needed
+    // 3'd1 was INTERP, dropped: the distance target - level is a CMP, so the fused subtract is not needed
     parameter logic [2:0] MULTIPLY_ADD_ADD3   = 3'd2;
     parameter logic [2:0] MULTIPLY_ADD_CMP    = 3'd3;
     parameter logic [2:0] MULTIPLY_ADD_ABS    = 3'd4;

@@ -2,50 +2,55 @@
 # Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 # License: CERN-OHL-S v2
 #
-# placement_sweep.sh — four random seeds on the lab box's four cores, from the cloud box:
-# how many of them place, route and meet the clock.
+# placement_sweep.sh — four random seeds on a host that places them for this
+# one: how many of them place, route and meet the clock.
 #
 # The design is meant to be easy enough for the tool that the seed does not
-# matter (#338); a sweep is a sample of that, four draws nobody chose, and its
-# summary line is the count. One nextpnr is one thread and about 200 MB, so the
-# lab box places four at once where the cloud box places one. The cloud box
-# synthesises (rtl/yosys.json, the repo's checkout) and this script ships the
-# netlist and the constraints to the lab box, runs the pinned nextpnr of the
-# lab checkout on every seed, JOBS at a time, and brings the logs and reports
-# back under rtl/obj_dir/sweep/, named by seed, so a failing draw can be run
-# again by name; then synth_report.py over the reports that exist, as
-# `make timing-sweep` ends. timing-sweep itself keeps fixed seeds, for paired
-# comparisons of two netlists on the same placements.
+# matter; a sweep is a sample of that, four draws nobody chose, and its
+# summary line is the count. One nextpnr is one thread and about 200 MB, so a
+# four-core host places four at once where a small machine places one. This
+# machine synthesises (rtl/yosys.json, the repo's checkout) and this script
+# ships the netlist and the constraints over ssh to LAB, runs the pinned
+# nextpnr of LAB's checkout on every seed, JOBS at a time, and brings the logs
+# and reports back under rtl/obj_dir/sweep/, named by seed, so a failing draw
+# can be run again by name; then synth_report.py over the reports that exist,
+# as `make timing-sweep` ends. timing-sweep itself keeps fixed seeds, for
+# paired comparisons of two netlists on the same placements.
 #
-# usage: tools/lab/placement_sweep.sh [COUNT=4] [SEEDS="…"] [JOBS=4] [LAB=thor@home.thj.no]
-#                                     [REPORT=1] [WARN_MHZ=85] [PNR_CPU_SECONDS=720]
+# usage: LAB=user@host tools/lab/placement_sweep.sh [COUNT=4] [SEEDS="…"] [JOBS=4]
+#                            [PORT=22] [LABREPO=noaidi-fpga-synth]
+#                            [REPORT=1] [WARN_MHZ=85] [PNR_CPU_SECONDS=720]
 #        (environment variables; run from the repo root after `make -C rtl yosys.json`;
-#        SEEDS names the seeds instead of drawing COUNT of them)
+#        LAB is the host that places, reached over ssh with the key (PORT may be
+#        changed from ssh's 22); LABREPO is its checkout of this repository,
+#        relative to its home directory, where `make tools` has run; SEEDS names
+#        the seeds instead of drawing COUNT of them)
 #
-# The sweep is a monitor, not a gate (#434): an rtl PR's board take goes on
+# The sweep is a monitor, not a gate: an rtl PR's board take goes on
 # the default-seed placement, and the sweep runs after it in the background,
 # `REPORT=1 nohup tools/lab/placement_sweep.sh > rtl/obj_dir/sweep/sweep.log 2>&1 &`.
 # With REPORT set the verdict goes to GitHub as a commit status on the commit
-# the checkout is at (context `sweep`, #443): `success` or `failure` with the
+# the checkout is at (context `sweep`): `success` or `failure` with the
 # verdict as its description, the tick or cross on the commit and on any PR
-# whose head it is, and a line in the chat through the relay's `status` route.
-# A WARNING or FAIL also opens an issue under #363 with the per-seed lines and
-# the frequency summary, since the status holds 140 characters and an issue is
-# where work starts; a clean sweep leaves only the status. The verdict's forms:
+# whose head it is. A WARNING or FAIL also opens an issue with the per-seed
+# lines and the frequency summary, since the status holds 140 characters and
+# an issue is where work starts; a clean sweep leaves only the status. The
+# verdict's forms:
 #   sweep: 4 of 4, floor 86.9 MHz            every draw placed, routed, met the clock, floor at or over WARN_MHZ
 #   sweep WARNING: 3 of 4 placed and routed  a draw failed to place or route
-#   sweep WARNING: floor 80.1 MHz under 85   the lowest draw under the line (#338's definition of done)
+#   sweep WARNING: floor 80.1 MHz under 85   the lowest draw under the line
 #   sweep FAIL: 3 of 4 meet the clock        a draw under the clock
-# The lab box
+# The host that places
 # runs one sweep at a time (a lock around the placements), so overlapping
-# sessions queue instead of sharing four cores; each run has its own remote
-# directory. The placements run at the lowest CPU priority (nice 19, #436):
-# a board take's placement, a synthesis or the desktop started on top of a
+# sessions queue instead of sharing its cores; each run has its own remote
+# directory under .cache/placement_sweep. The placements run at the lowest CPU
+# priority (nice 19): a take, a synthesis or the desktop started on top of a
 # sweep gets the cores first, and the sweep stretches. Every placement has a
-# CPU-time limit, PNR_CPU_SECONDS (12 minutes, #440): one that ends has taken
-# 2 to 8 (the lab box's logs, 100 to 453 s with four at once; main on the cloud
-# box 487 s), a legaliser that thrashes would run 35 before giving up, so the
-# limit turns the wait into a verdict line ("gave up after 12 CPU-minutes").
+# CPU-time limit, PNR_CPU_SECONDS (12 minutes): one that ends has taken
+# 2 to 8 CPU-minutes (100 to 453 s with four at once, 487 s for a sole one on
+# a slower machine), a legaliser that thrashes would run 35 before giving up,
+# so the limit turns the wait into a verdict line ("gave up after 12
+# CPU-minutes").
 #
 # Four draws is a small sample: at a one-in-six give-up rate "4 of 4" comes up
 # half the time, so the count is read across sweeps, not as proof on its own.
@@ -53,13 +58,14 @@
 set -o pipefail
 COUNT=${COUNT:-4}
 JOBS=${JOBS:-4}
-LAB=${LAB:-thor@home.thj.no}
-PORT=${PORT:-23000}
-LABREPO=${LABREPO:-Documents/Code/noaidi-fpga-synth}
+LAB=${LAB:-}
+PORT=${PORT:-22}
+LABREPO=${LABREPO:-noaidi-fpga-synth}
 WARN_MHZ=${WARN_MHZ:-85}
 PNR_CPU_SECONDS=${PNR_CPU_SECONDS:-720}
-REMOTE=.local/tmp/hermes/placement_sweep/$(date +%s)-$$
-LOCK=.local/tmp/hermes/placement_sweep.lock
+REMOTE=.cache/placement_sweep/$(date +%s)-$$
+LOCK=.cache/placement_sweep.lock
+[ -n "$LAB" ] || { echo "placement_sweep: LAB is unset: name the host that places, LAB=user@host" >&2; exit 2; }
 if [ -z "$SEEDS" ]; then
   SEEDS=$(shuf -i 1-1000000 -n "$COUNT" | sort -n | tr '\n' ' ')
 fi
@@ -68,7 +74,7 @@ cd "$(dirname "$0")/../.." || exit 1
 # The clock verdict comes from the report nextpnr writes after routing, never
 # from the log: the log prints a Max frequency block twice, the first from
 # the placer's estimated routing, and a grep on it called routed passes
-# failures (#375). Exit 0 when every clock in the report meets its constraint.
+# failures. Exit 0 when every clock in the report meets its constraint.
 CLOCK_MET='import json, sys
 fmax = json.load(open(sys.argv[1]))["fmax"]
 sys.exit(0 if fmax and all(c["achieved"] >= c["constraint"] for c in fmax.values()) else 1)'
@@ -77,11 +83,11 @@ mkdir -p rtl/obj_dir/sweep
 ssh -p "$PORT" -o BatchMode=yes "$LAB" "rm -rf $REMOTE && mkdir -p $REMOTE" || exit 1
 scp -P "$PORT" -q rtl/yosys.json rtl/constraints.cst "$LAB:$REMOTE/" || exit 1
 ssh -p "$PORT" -o BatchMode=yes "$LAB" "cd $REMOTE && SEEDS='$SEEDS' JOBS=$JOBS CLOCK_MET='$CLOCK_MET' PNR_CPU_SECONDS=$PNR_CPU_SECONDS LOCK=\$HOME/$LOCK NEXTPNR=\$HOME/$LABREPO/.tools/nextpnr/bin/nextpnr-himbaechel bash -s" <<'EOF' | tee rtl/obj_dir/sweep/seeds.txt
-[ -x "$NEXTPNR" ] || { echo "placement_sweep: no $NEXTPNR on the lab box; make tools there" >&2; exit 2; }
+[ -x "$NEXTPNR" ] || { echo "placement_sweep: no $NEXTPNR on the remote host ($LABREPO); make tools there" >&2; exit 2; }
 run_seed() {
   s=$1
   # A placement that ends has taken 2 to 8 CPU-minutes; a legaliser that
-  # thrashes runs 35 before the tool gives up (#440). The limit is on
+  # thrashes runs 35 before the tool gives up. The limit is on
   # CPU time, not the clock, because these run at nice 19 and may wait. The
   # soft limit sends SIGXCPU (exit 152); the hard one a minute above is the
   # kernel's SIGKILL, which a soft limit equal to it would send instead.
@@ -89,7 +95,7 @@ run_seed() {
     --vopt cst=constraints.cst --placer-heap-beta 0.75 --report report_$s.json --freq 73.728 --seed $s) \
     > pnr_$s.log 2>&1
   rc=$?
-  if [ $rc -eq 152 ]; then echo "seed $s: gave up after $((PNR_CPU_SECONDS / 60)) CPU-minutes (the legaliser thrashing, #343; rtl/obj_dir/sweep/pnr_$s.log)"; rm -f report_$s.json
+  if [ $rc -eq 152 ]; then echo "seed $s: gave up after $((PNR_CPU_SECONDS / 60)) CPU-minutes (the legaliser thrashing; rtl/obj_dir/sweep/pnr_$s.log)"; rm -f report_$s.json
   elif grep -q "Unable to find legal placement" pnr_$s.log; then echo "seed $s: placement failed (rtl/obj_dir/sweep/pnr_$s.log)"
   elif grep -q "Routing design failed" pnr_$s.log; then echo "seed $s: routing failed (rtl/obj_dir/sweep/pnr_$s.log)"
   elif [ ! -f report_$s.json ]; then echo "seed $s: place and route failed (rtl/obj_dir/sweep/pnr_$s.log)"
@@ -99,7 +105,7 @@ run_seed() {
 # One sweep's placements at a time on this box: a second sweep waits here
 # for the first to finish, and says so, rather than sharing the four cores.
 exec 9> "$LOCK"
-flock -n 9 || { echo "placement_sweep: another sweep is placing on the lab box; waiting for it"; flock 9; }
+flock -n 9 || { echo "placement_sweep: another sweep is placing on the remote host; waiting for it"; flock 9; }
 n=0
 for s in $SEEDS; do
   run_seed $s &
@@ -144,15 +150,13 @@ if [ -n "$REPORT" ]; then
   target=""
   if [ "$state" = failure ]; then
     # the table: the per-seed lines (a choke, a legaliser give-up, a routing
-    # failure) above the frequency summary, as an issue under #363
+    # failure) above the frequency summary
     seedlines=$(grep '^seed ' rtl/obj_dir/sweep/seeds.txt 2>/dev/null || true)
-    body=$(printf '%s (seeds %s)\n\nRandom-seed sweep of `%s` (%s), %s draws on the lab box, the sweep as a monitor (#434, #443). Logs and reports under `rtl/obj_dir/sweep/` of the sweeping checkout, by seed. The warning line is %s MHz (#338'"'"'s definition of done); the clock is 73.728.\n\n```\n%s%s\n```\n' \
+    body=$(printf '%s (seeds %s)\n\nRandom-seed sweep of `%s` (%s), %s draws on the remote host, the sweep as a monitor. Logs and reports under `rtl/obj_dir/sweep/` of the sweeping checkout, by seed. The warning line is %s MHz; the clock is 73.728.\n\n```\n%s%s\n```\n' \
       "$verdict" "$SEEDS" "$branch" "${sha:0:7}" "$total" "$WARN_MHZ" "${seedlines:+$seedlines
 }" "$summary")
     target=$(printf '%s' "$body" | gh issue create --title "$verdict on $branch (${sha:0:7})" --label bug --body-file -)
-    issue_id=$(gh api "repos/$repo/issues/${target##*/}" --jq .id)
-    gh api -X POST "repos/$repo/issues/363/sub_issues" -F sub_issue_id="$issue_id" >/dev/null
-    echo "placement_sweep: opened $target under #363"
+    echo "placement_sweep: opened $target"
   fi
   gh api -X POST "repos/$repo/statuses/$sha" -f state="$state" -f context=sweep \
     -f description="$verdict" ${target:+-f target_url="$target"} >/dev/null \

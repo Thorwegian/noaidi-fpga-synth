@@ -4,7 +4,7 @@
 // License: CERN-OHL-S v2
 //
 // The envelope (sound_engine.cpp) is a one-pole RC with a dword level: once a
-// pass (24 kHz, #268) a segment moves its level toward its target by a dword
+// pass (24 kHz) a segment moves its level toward its target by a dword
 // RATE (Q4.32) times the distance left. A segment's speed is the time
 // constant of that exponential, and a time a player reads is a number of
 // time constants:

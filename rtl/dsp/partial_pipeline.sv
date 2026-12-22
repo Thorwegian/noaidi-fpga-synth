@@ -86,7 +86,7 @@
 // read of the row being written would return, and every simulation
 // checks on every clock that there is none.
 //
-// The note-on stroke (#624): one system word, {toggle, voice}, written at
+// The note-on stroke: one system word, {toggle, voice}, written at
 // a note-on. It is a level the firmware holds in the SPI clock; two flops
 // bring it in and a change against the value last consumed is one
 // note-on, so the word is an event and no handshake crosses the clocks.
@@ -94,13 +94,13 @@
 // schedule, so every slot of that voice writes its state back once inside
 // the window whatever its position in the sample; there the state
 // registers that reach the RAMs (the filter's and L4's) take the cleared
-// state in place of the computed one (#623). The filter asks once for a
+// state in place of the computed one. The filter asks once for a
 // partial, as section 1 ends, and clears all four states by that answer.
 // The stroke is positioned by voice, not
 // by slot, so a note-on that re-points a voice's partials reaches them
 // whatever the layout.
 //
-// Reset (#309): in the pipeline stages only the *_valid registers have
+// Reset: in the pipeline stages only the *_valid registers have
 // one. A stage's datapath register is meaningful only beside its valid
 // bit, so it is a plain flip-flop with no reset and no enable: a reset
 // there costs the reset net's fanout and keeps a fixed delay out of
@@ -115,7 +115,7 @@ module partial_pipeline #(
     // The resonance limiter (section L below). The threshold is the
     // filter output level the loop holds a partial to, Q4.14: twice the
     // oscillator's full scale of 0.5 (osc_core.sv), so resonance may add
-    // 6 dB and no more. A constant, not a preset parameter (#427): a
+    // 6 dB and no more. A constant, not a preset parameter: a
     // designer's number, not a performer's.
     parameter logic [17:0] LIMITER_THRESHOLD   = 18'd16384,
     // The attack shift for a partial whose resonance and cutoff octaves
@@ -148,7 +148,7 @@ module partial_pipeline #(
     input  logic [7:0]     pointer_write_index,
     input  logic [synth_pkg::POINTER_ENTRY_W-1:0] pointer_write_data,
 
-    // The note-on stroke (#624): {toggle, voice}, a level the firmware
+    // The note-on stroke: {toggle, voice}, a level the firmware
     // writes in the SPI clock, taken through two flops below.
     input  logic [synth_pkg::STROKE_W-1:0] note_stroke,
 
@@ -157,7 +157,7 @@ module partial_pipeline #(
     output logic [synth_pkg::SINK_READ_PORTS-1:0][9:0]  sink_read_address,
     input  logic [synth_pkg::SINK_READ_PORTS-1:0][17:0] sink_read_data,
 
-    // The data stream's view of a sink word (the probe's address, #236):
+    // The data stream's view of a sink word (the probe's address):
     // the last port is addressed by a partial on odd slots only, so on
     // every other clock it reads the probe's word, as the partials would.
     input  logic [9:0]     probe_address,
@@ -252,13 +252,13 @@ module partial_pipeline #(
     end
 
     //----------------------------------------------------------------
-    // The note-on stroke (#624)
+    // The note-on stroke
     //
     // A level in the SPI clock, taken through two flops and compared with
     // the value last consumed: a change is one note-on, and a second write
     // of the same word is nothing. The struck voice's bit of stroke_voices
     // stands for one sample, one pass of the writeback schedule, and the
-    // state registers that reach the RAMs take the clear from it (#623). A
+    // state registers that reach the RAMs take the clear from it. A
     // chord's note-ons land inside one another's windows, so each keeps its
     // own bit: one latched voice would lose all but the last.
     //----------------------------------------------------------------
@@ -564,7 +564,7 @@ module partial_pipeline #(
         (duty_scaled >  27'sd8388607) ? 24'sd8388607  :
         (duty_scaled < -27'sd8388608) ? -24'sd8388608 : duty_scaled[23:0];
 
-    // The voice's gain: the word IS the linear gain (#176) — Q4.14, the
+    // The voice's gain: the word IS the linear gain — Q4.14, the
     // envelope's level × the velocity's amount as the control program
     // leaves it — clamped at unity, silent at zero and below (a released
     // level parks a step under zero). Every gain path is a multiply: this
@@ -627,7 +627,7 @@ module partial_pipeline #(
     assign phase_inc = $signed(s3_phase_inc_lut) >>> (11 - s3_pitch_oct);
     // The cutoff coefficient K = word <<< (3 + octave) in Q8.28 is formed
     // in the filter: its g*state products take the 16-bit word and shift
-    // the product by the octave instead (svf_tpt.sv, #428), the same bits
+    // the product by the octave instead (svf_tpt.sv), the same bits
     // for two multipliers where K's full width took four. K is NOT
     // narrowed: the LUT+shift expands to ~22+ bits of real precision,
     // needed later for the noise oscillator and whistling-filter melodies.
@@ -848,7 +848,7 @@ module partial_pipeline #(
     wire signed [35:0]  section1_ic1eq, section1_ic2eq;
     // A slot of a struck voice takes the filter's states at zero in place
     // of the computed ones, in the filter's registers, so that the state
-    // RAMs' data pins are registers (#623).
+    // RAMs' data pins are registers.
     wire [VW-1:0]       filter_clear_idx;
     wire                filter_clear = voice_struck(filter_clear_idx);
     wire [VW-1:0]       ic1eq1_idx, ic2eq1_idx, section2_idx;
@@ -908,7 +908,7 @@ module partial_pipeline #(
     // Mixdown headroom: a term is at most ±64 and 256 of them ±16384,
     // an eighth of what the Q18.14 sum holds (synth_pkg::SUM_W), so the
     // sum cannot overflow. The master limiter takes 26 bits, Q12.14
-    // (master_limiter.sv, #416): the sum is published at the tick
+    // (master_limiter.sv): the sum is published at the tick
     // clamped to them (synth_pkg::limiter_input).
     //----------------------------------------------------------------
     logic signed [synth_pkg::SUM_W-1:0] mix_acc_l, mix_acc_r;
@@ -940,7 +940,7 @@ module partial_pipeline #(
     // the reads' addresses are 8 and 9 clocks ahead of the write, 4 or 5
     // partials (the heading). A struck voice's slots carry the cleared
     // state in place of the computed one (the filter's registers; L4
-    // below), so what is written here is what the registers hold (#623).
+    // below), so what is written here is what the registers hold.
     always_ff @(posedge clk) begin
         if (section1_valid) begin
             ic1eq1_ram[section1_idx] <= section1_ic1eq;
@@ -1037,7 +1037,7 @@ module partial_pipeline #(
     end
 
     //----------------------------------------------------------------
-    // L — the resonance limiter's gain step (#427)
+    // L — the resonance limiter's gain step
     //
     // A feedback limiter per partial in the master's form
     // (master_limiter.sv), with the filter inside the loop: the
@@ -1255,7 +1255,7 @@ module partial_pipeline #(
     // candidate is over unity when bit 32 is set with anything under it
     // (unity is bit 32 alone) or bit 33 is set: no compare chain. A slot of
     // a struck voice takes unity in place of either, so that the state
-    // RAM's data pins stay the registers they were (#623).
+    // RAM's data pins stay the registers they were.
     wire [LIMITER_W-1:0] l3_floor_value = l3_floor_mask & ~(l3_floor_mask << 1);   // the mask's lowest set bit
     wire attack_under_floor = l3_floored && ((l3_attack_c & l3_floor_mask) == '0);
     wire release_over_unity = l3_release_c[LIMITER_W]

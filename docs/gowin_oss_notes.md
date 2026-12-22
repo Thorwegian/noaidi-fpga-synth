@@ -6,7 +6,7 @@ License: CERN-OHL-S v2
 What we learned about the Tang Nano 20K (GW2AR-18, C8/I7) under yosys,
 nextpnr-himbaechel (gowin) and Apicula, the pinned suite of
 `tools/oss-cad-suite.version`, while bringing the CSP (`rtl/csp`) up at
-73.728 MHz on issue #222. Every item names the measurement that
+73.728 MHz. Every item names the measurement that
 established it, so that a reader can repeat it rather than believe it.
 The rules that follow from these notes live in `docs/csp2_architecture.md`
 section 0; this file keeps the why and the how.
@@ -27,10 +27,10 @@ goes to `AGENTS.md` only when it has one.
 
 | claim | grade | the measurement |
 |---|---|---|
-| The bitstream generator's version moves the silicon limit: Apicula `e9431eb` (unused wires of used tiles tied off) took the same routed netlist's knee from 68–70 to 72–73.7 MHz | **measured** | one routed netlist, two `gowin_pack`s, the counting program over a clock sweep 60–73.7 MHz (section 2, issue #222 2026-10-17) |
-| nextpnr's Gowin arch has block RAM arcs (small: setup 0.03 ns, clock-to-out 2.26 bypass / 0.31 pipelined); the dual-port port-B address has none (a one-word bug); the DSP has none | **measured** | the chipdb's `bram` group read out; one-block tests at `--freq 400`: an adder into `ADB` invisible (894 MHz) until the fix (428), a `MULT18X18` invisible (371) until the arcs (259) (section 1, #230) |
+| The bitstream generator's version moves the silicon limit: Apicula `e9431eb` (unused wires of used tiles tied off) took the same routed netlist's knee from 68–70 to 72–73.7 MHz | **measured** | one routed netlist, two `gowin_pack`s, the counting program over a clock sweep 60–73.7 MHz (section 2, 2026-10-17) |
+| nextpnr's Gowin arch has block RAM arcs (small: setup 0.03 ns, clock-to-out 2.26 bypass / 0.31 pipelined); the dual-port port-B address has none (a one-word bug); the DSP has none | **measured** | the chipdb's `bram` group read out; one-block tests at `--freq 400`: an adder into `ADB` invisible (894 MHz) until the fix (428), a `MULT18X18` invisible (371) until the arcs (259) (section 1) |
 | The failure at 73.728 MHz is a timing margin that runs out gradually, not an effect of the clock setting | **measured** | the counting program at 72, 72.5, 73, 73.5, 73.728, 74 MHz on a failing and a playing bitstream: 0, 0, 6 %, 16 %, 24 % against ≤ 0.6 % (section 1) |
-| The model, with every figure the data sheets give, says every path through a block pin is safe by a factor of three at 73.728; the board disagrees | **measured** | the patched fork's reports against the boots (section 1, #230) |
+| The model, with every figure the data sheets give, says every path through a block pin is safe by a factor of three at 73.728; the board disagrees | **measured** | the patched fork's reports against the boots (section 1) |
 | Each fault in the list under section 1 was fixed by the register named there | **measured** | each has a before/after on the board with one change (the marker, self-test and replay instruments of section 3) |
 | *Therefore every block pin needs a register beside it, placed by hand* | **observed** | the one bitstream that plays four of four has them; but the unconstrained design through the patched tool booted with the register image intact four of four with its pin registers 24–42 tiles away — the rule as a *necessity* is not proved |
 | Placing the DSP's 162 operand and product registers costs the fabric's placement | **measured** | nine seeds at 84.6–92.6 MHz against 104–107 for the same netlist without them; every pass faulty on the board (section 2) |
@@ -38,7 +38,7 @@ goes to `AGENTS.md` only when it has one.
 | ~~The report-to-silicon ratio is about 0.8~~ retired: it was the fraction of the paths the tool could see | **measured** | section 6: the pinned nextpnr timed no path through a LUT1, LUT2 or LUT3 cell (30 % of the LUTs); with them timed the report is on the safe side of the chip |
 | The pinned nextpnr times no path through a LUT1..3 cell; the project's nextpnr does, and its report tracks the chip | **measured** | the source (`gowin_arch_gen.py`, `arch.cc`), the detailed report of eb72fdb, and main d03e915 swept on the board under both tools: 119 reported / fails from 86, against 82 reported / fails from 115 (section 6.3) |
 | The seed-dependent router failures were a DSP packing bug, not congestion | **measured** | `MULTALU36X18` blocked half its macro; a `MULT18X18` placed in the other half shared its operand wires; fixed, 0 of 3 seeds to 3 of 3 on one netlist (section 6.4) |
-| #324's dead placement is not a timing fault | **measured** | 0 passes at every clock down to 50 MHz on two placements, main passing on the same board (section 6.5) |
+|'s dead placement is not a timing fault | **measured** | 0 passes at every clock down to 50 MHz on two placements, main passing on the same board (section 6.5) |
 | A flop's `BEL` alone is overridden by the LUT–flop pairing; the LUT must be placed with it | **measured** | `placement_check.py`: 342 of 342 flops moved, 0 of 706 once the LUTs carried the attribute (section 2) |
 | A `BEL` on a DSP primitive breaks the packer | **measured** | nextpnr's "unbound cell … DUMMY_CELL" on two seeds (section 2) |
 | yosys merges identical registers across copies; `(* keep *)` on the `always_ff` keeps them | **measured** | `merge_test`, and the register file's three write registers found as one (section 1) |
@@ -64,8 +64,8 @@ gives tCOAD_BSRAM 2.55 ns, tCOOR_BSRAM 0.28 ns, tCOOR_DSP 0.42 ns,
 tCOIR_DSP 2.40 ns, tCO_CFU 0.38 ns, and no setup, hold or clock-network
 skew. These magnitudes cannot explain the failures measured below; the
 observations stand, the explanation "untimed" is only right for `ADB`
-and the DSP. Issue #230 carries the patch work (fork
-`HermesOracle/nextpnr`).
+and the DSP. The patch work is in the fork
+(`HermesOracle/nextpnr`).
 
 - **No path that starts or ends at a block RAM's or a DSP's pin shows
   in a report** (see the correction above: the block RAM's are timed with
@@ -132,7 +132,7 @@ and the DSP. Issue #230 carries the patch work (fork
     second revision's register file took the caller's one register for its
     six blocks and met the fault again: one boot in six to eight read a
     never-written register as zero, 0x400 below a voice's level the program
-    writes every pass (#238, found with the dump stream over repeated
+    writes every pass (found with the dump stream over repeated
     boots). Every block's pins have a register of their own now: the
     register file's write per bank of each copy, the fetch address per
     slice of the instruction memory, the sink area's write per block.
@@ -142,36 +142,36 @@ and the DSP. Issue #230 carries the patch work (fork
   treated the same for the register itself: small arrays in the core are
   flip-flops (`ram_style = "logic"`), and where LUT-RAM is used the
   address comes from a register. **The per-cell copy of that register is
-  retired (#343, 2026-11-14).** The rule came from one measurement,
-  2026-10-28 (#309): the filter's delays in 82 RAM16SDP4, one pair of
+  retired (2026-11-14).** The rule came from one measurement,
+  2026-10-28: the filter's delays in 82 RAM16SDP4, one pair of
   pointer registers per delay line, so each pointer bit fed the address
   pins of 18–23 cells, and the CSP ran no pass at all at 73.728 MHz; the
   same RTL with the delays as register chains ran, and with a pointer pair
   per cell it ran and passed the acceptance. That build predates the
   project's nextpnr fork (`tools/nextpnr.version`: the DSP timing arcs,
-  the macro exclusion, the #450 control-line fix) and the pack suite's
+  the macro exclusion, the control-line fix) and the pack suite's
   apicula of today. On the current toolchain, `delay_line.sv` with one
-  pointer pair per ten cells (the #336 fan-out bound) placed at the
+  pointer pair per ten cells (the fan-out bound) placed at the
   default seed (87.91 MHz), booted the self-test nine times of nine,
-  passed csp-verify and the Galaxy acceptance (`~/.local/tmp/hermes/acc-343s`
-  on the lab box, branch `dsp/343-shared-pointers` 4c5b78c). The chip never
+  passed csp-verify and the Galaxy acceptance (branch
+  `dsp/343-shared-pointers` 4c5b78c). The chip never
   refused a shared pointer; the 28 October build died of a toolchain
   fault of its day. What that boot does not cover: a net over ten sinks
-  (the global router's segmented nets, #336, a routing question), and the
+  (the global router's segmented nets, a routing question), and the
   block RAM and DSP pin rules above, which stand on their own
   measurements.
 - **Bypass mode is the slow kind.** A block inferred from
   `q <= mem[addr]` reads asynchronously after the registered address; its
   clock-to-out plus any logic eats most of a 13.5 ns cycle. The pipeline
   mode (`READ_MODE = 1`, two-clock read) has the fast output register; the
-  queue uses it (`csp_write_queue.sv`).
+  write FIFO uses it (`csp_write_fifo.sv`).
 - **The report's figure is the fabric's and nothing else.** With every
   block-RAM and DSP path registered at both ends, silicon still failed at
   ~0.82 of the reported Fmax on one build (report 86.6 MHz, passes at 70,
   fails at 72) and far below it on others; treat the report as a lower
   bound on *fabric* delay only and judge a bitstream on the board.
 
-- **Measured the same afternoon with the patched fork** (issue #230:
+- **Measured the same afternoon with the patched fork** (
   the dual-port port-B address arcs and DSP arcs from the data sheet):
   the design with *no* placement constraints, placed by the patched tool
   and packed with the 2026-10-17 generator, booted with the firmware's
@@ -204,7 +204,7 @@ and the DSP. Issue #230 carries the patch work (fork
   now and then, never at 50 MHz. The fix is a placement: a `BEL`
   attribute on a hand-instantiated block ("X13Y27/BSRAM") is honoured by
   nextpnr ("Placed N cells based on constraints"); it must be a plain
-  parameter of the module holding the instance (`csp_bank.sv`): yosys
+  parameter of the module holding the instance: yosys
   rejects a `BEL` computed in a generate block, and drops one put on an
   inferred memory. The BSRAM rows are at Y9, Y27 and Y45; the middle row
   has no site at X25 or X28, and a block spans three columns of the
@@ -234,11 +234,11 @@ and the DSP. Issue #230 carries the patch work (fork
   middle row and nothing else constrained, the write registers stayed
   30–44 tiles away (with the logic that feeds them) and a store after
   idle cycles landed with an address bit still at its old value, every
-  pass, on every bitstream, never at 50 MHz (the five-word test, issue
-  #222). A flop is placed the same way as a block, a `BEL` attribute
+  pass, on every bitstream, never at 50 MHz (the five-word test).
+  A flop is placed the same way as a block, a `BEL` attribute
   naming a tile's slot ("X13Y26/DFF2"; six flops a tile, DFF0 … DFF5),
-  on a hand-instantiated `DFFE` in a module of one flop
-  (`csp_placed_dff.sv`), the tile a plain parameter; an *empty* `BEL`
+  on a hand-instantiated `DFFE` in a module of one flop, the tile a plain
+  parameter; an *empty* `BEL`
   is an assertion in nextpnr (`name.size() == 2`), not "unplaced", so
   the attribute goes on only when a tile is named. With the write
   registers placed (29 flops a bank, "Placed 196 cells based on
@@ -249,7 +249,7 @@ and the DSP. Issue #230 carries the patch work (fork
   owns and places every register on its pins: the write, the read
   address (held while the address stage waits) and the output (what
   E1 holds), 57 flops on the ten fabric tiles of the block's three
-  columns in the rows beside it (`csp_bank.sv`).
+  columns in the rows beside it.
 - **A flop's `BEL` alone does not hold: the packer pairs every flop with
   the LUT that drives it** ("Constrained 2089 LUTFF pairs", a passthrough
   LUT inserted where there is none, `…_passthrough_lut` in the routed
@@ -297,8 +297,8 @@ and the DSP. Issue #230 carries the patch work (fork
   placement luck too: a fault can appear and vanish between seeds.
 - A seed names a placement only on the machine that ran it: the same
   netlist, seeds and chip database gave different post-placement
-  estimates on the Mac and on the lab box (#465).
-- **Rule (#222, 2026-10-17): whether the RTL works must not depend
+  estimates on different machines.
+- **Rule (2026-10-17): whether the RTL works must not depend
   on the seed.** Seeds are tried for three reasons, in this order: to find
   the critical paths, by asking *why* one seed gives a working instrument
   and another not, and making those paths less critical; to check that
@@ -317,7 +317,7 @@ and the DSP. Issue #230 carries the patch work (fork
   DTR/RTS, Ctrl-X Ctrl-C CR, a character at a time) sets the board's
   system clock without a rebuild; always end with 73728. Sweep upwards
   from 73.728 to find a bitstream's real limit.
-- **The S/PDIF pipe is the debug port** (#236, 2026-10-21): 1.5 Mbit/s
+- **The S/PDIF pipe is the debug port** (2026-10-21): 1.5 Mbit/s
   against the console's bytes a second. `csp stream dump` carries the whole
   register file, held or running (the probe walks it a register a
   pass), `csp stream engine` the sink word at the probe's address as the
@@ -329,14 +329,14 @@ and the DSP. Issue #230 carries the patch work (fork
   one capture under a held note: the program's sinks moving, the firmware's
   zero. Read the registers over the pipe (`chip_check.py --stream`), not the
   console (2048 registers: 32 s).
-- **The write trap** (system dword 0x7, #238) catches a write nobody
+- **The write trap** (system dword 0x7) catches a write nobody
   asked for where it happens: the CSP latches the last write to the watched
   register — the pass's cycle, the word, the core's or the pass's — and
   counts the hits. The cycle names the row whose W stage fell in it (the
   model's `CSP_TRACE` gives the cycle of every row's write for the offset);
   a pass's write with a word the firmware never sent is the window's, from
   the FIFO or the wire. Arm it before the boot's image and read after. Its
-  console command (`csp-trap`) went with the unused ops in #406; the
+  console command (`csp-trap`) went with the unused ops; the
   gateware keeps the trap, and a stuck-note hunt brings the op back from
   the history.
 - **The chip check** is the instrument for "does the chip compute what the
@@ -355,15 +355,15 @@ and the DSP. Issue #230 carries the patch work (fork
   zero into every channel's gains, so the partials are silent from
   `csp go` on whatever the program makes of the fill; a note that sounds
   when `csp hold` lands sounds on until then, and the gains are the
-  firmware's again with its boot's image), `chip_check.py` on the
-  lab box, `csp match --noaidi -c <dump> -f <seed>`; a check of the control
+  firmware's again with its boot's image), `chip_check.py` on the board,
+  `csp match --noaidi -c <dump> -f <seed>`; a check of the control
   program found the vector loop's copies read one pass stale at one
   register of 2016. It starts
   from a state it chose, so a wrong state is seen too (its predecessor,
   step-and-replay, started from the chip's and could not). What it leaves
   in the register file stays until the firmware's boot zeroes every
   register, after the self-test and before the image (the file outlives
-  the firmware's reset; #238: the clear's burst through the door landed
+  the firmware's reset: the clear's burst through the door landed
   one dword in eight, and the check's channel pointers left in channels
   1–15 ran its fill, LFO-shaped, into channel 0's duty and resonance
   sinks — a pad eight semitones dark, found through the pipe).
@@ -395,7 +395,7 @@ and the DSP. Issue #230 carries the patch work (fork
   image — the constant ONE zero or carrying another word's value — while
   every self-test passed, and the symptom looked like timing for a day.
   The image also gave a bitstream a fingerprint: the image resent a dozen
-  times (the console's `csp-resend`, removed in #406) with a verify after
+  times (the console's `csp-resend`, since removed) with a verify after
   each (a console loop on the dev box)
   lists *which* writes it loses. One bitstream lost words by boot state
   (the queue's read side, its pointer standing where the last session
@@ -442,7 +442,7 @@ what feeds it; anything but a flop is a fault waiting for a seed.
   endpoint and **17** LUT levels: ABC re-folded the late select back into
   the mux trees. Depth is decided by the synthesiser's view of the cone,
   not by the RTL's shape; to shorten a chain, register something in it.
-- **The on-chip primitive bench (`rtl/lab`, #241, removed in #371).** While
+- **The on-chip primitive bench (`rtl/lab`, since removed).** While
   the place-and-route report had no Gowin timing data, chains of LUT4s,
   carry chains, DSP, fan-out, block RAM and RAM16SDP4 devices were swept
   against the clock on the board (October 2026): 8 LUT levels and 54-bit
@@ -471,7 +471,7 @@ across half the chip. Rules that keep a path under that, in the order
 they pay:
 
 1. **A register on every block pin, and the register beside the block**
-   (section 1, `csp_bank.sv`): a block RAM's or DSP's pin is reached
+   (section 1): a block RAM's or DSP's pin is reached
    through a route the tool times with values too small to matter, so
    the route must be short by construction.
 2. **Decode once, into registers.** Anything derived from an
@@ -510,12 +510,12 @@ they pay:
 8. **When a path will not fit, pipeline it and pay the latency in the
    model** (`app/main/csp/csp.hpp`: `result_latency`, `index_latency`),
    never in a half-cycle trick: the budget is 3 008 issue cycles a pass
-   (a 24 kHz pass since #268; it was 1 472 at 48 kHz) and every stage
+   (a 24 kHz pass; it was 1 472 at 48 kHz) and every stage
    costs a cycle on every dependent instruction, which is the price to
-   weigh (issue #222, the A stage: 1 437 → 1 472 cycles at the old rate).
+   weigh (the A stage: 1 437 → 1 472 cycles at the old rate).
    Measured 2026-11-06 on the control program as the builder schedules
    it: 1 460 cycles; `result_latency` 9 → 10 makes it 1 500,
-   `state_latency` 5 → 6 makes it 1 462 (#330).
+   `state_latency` 5 → 6 makes it 1 462.
 9. **Before cloning SystemVerilog arrays for parallel access, remember
    that B-SRAM banks are dual-ported and dual-clocked.**
 
@@ -543,20 +543,20 @@ before this was found here and after the suite release the project pins.
 
 ### 6.2 How much of the design that was
 
-- The 2026-10-28 netlist (`4d79197`, #318): 9 531 LUT4, 2 819 LUT3,
+- The 2026-10-28 netlist (`4d79197`): 9 531 LUT4, 2 819 LUT3,
   1 084 LUT2, 115 LUT1 cells. The D input of 1 527 of 9 477 flip-flops is
   driven straight from a LUT1..3, so the last hop into those registers was
   untimed, and any LUT1..3 earlier in a cone cut the path there.
 - `eb72fdb`'s detailed timing report (`--detailed-timing-report`, rebuilt
-  on thj.no: 137.97 MHz, the lab box's figure, so the placement is the
+  on another machine: 137.97 MHz, the same figure, so the placement is the
   same): every reported D endpoint is driven by a LUT4 or an ALU, none by a
-  LUT1..3. The lab's ten-level chain of #241, which the chip breaks at
+  LUT1..3. The lab's ten-level chain, which the chip breaks at
   105 MHz (9.5 ns), ends in a LUT3 and has no endpoint in the report at
   all; the worst reported figure in that module is 1.7 ns on a reference
   flop. Summing the chipdb's own arcs along its routed path by hand gives
   8.4 ns against the chip's 9.5 to 10 ns: the arcs are about right, the
   omission is the whole error.
-- `a52de6a` (#324, reported 117.67 MHz = 8.5 ns): 4 171 of 12 243 endpoints
+- `a52de6a` (reported 117.67 MHz = 8.5 ns): 4 171 of 12 243 endpoints
   have a LUT1..3 on their worst path by the same hand walk, and the worst
   of them is 14.75 ns, over the 13.56 ns period, into the instruction
   memory's `port_b_row` registers. (The hand walk overstates carry-chain
@@ -594,16 +594,16 @@ heavy playing. The acceptance's three legs (section 3) agree with the
 sweeps.
 
 The worst path the fork reports is the one Gowin EDA reported as worst on
-its own synthesis of the same RTL (#324): the E5 register of the shifter
+its own synthesis of the same RTL: the E5 register of the shifter
 the processor had then, through the
 result's carry chain into `result_negative`, `result_zero`, `copy_zero`;
 behind it the instruction memory's fetch, `rom_row` through the issue
 decode into `fetch_next`. The pinned suite never showed either. They are
-#330.
+.
 
 ### 6.4 The router failures were a packing bug
 
-The "Found two arcs with same sink wire" failures (#162, #183: a third of
+The "Found two arcs with same sink wire" failures (a third of
 the seeds, every RTL change a new seed) came from the DSP packer. A unit's
 silicon is marked as taken by `DUMMY_CELL` children on the 9x9 and padd9
 bels it covers, and two units conflict only if they share one. `ALU54D`,
@@ -616,7 +616,7 @@ with the macro-wide cell, and the router found two nets on one sink wire
 `X28Y36/MULT18X1811`, the decimator's; B29 and B11 both on `X35Y36/A7`).
 Fixed in the project's nextpnr (`45a321ef`, table above: 0 of 3 seeds to
 3 of 3) and offered upstream (YosysHQ/nextpnr #1892). With it the build
-takes no seed (#333); `make timing-sweep` remains as a diagnostic of the
+takes no seed; `make timing-sweep` remains as a diagnostic of the
 tool.
 
 ### 6.5 What this changes in the earlier sections
@@ -632,7 +632,7 @@ tool.
   remains good design; it is no longer the only defence.
 - Section 5's rule 7, read the report's path, is now the instrument: the
   path it names is the real one.
-- #324 is not a timing fault. The a52de6a lab bitstream runs no pass at
+- The dead placement is not a timing fault. The a52de6a lab bitstream runs no pass at
   any clock down to 50 MHz, on the pinned placement and on one by the
   fixed tool alike, while main passes on the same board and firmware; a
   margin runs out gradually with the clock (section 1's fine sweep), a
@@ -649,9 +649,9 @@ YosysHQ/nextpnr #1890, #1891, #1892 and #1904.
 
 ## 7. The dead core was the DSP control line (2026-11-13)
 
-The dead-core class (#324's a52de6a build, #351's limiter split, #450's
+The dead-core class ('s a52de6a build's limiter split's
 default placement of the resonance limiter) is one mechanism in two
-tools, found on #450 because it was the first instance with live
+tools, found on because it was the first instance with live
 siblings of the same netlist to diff against.
 
 ### 7.1 The mechanism
@@ -679,7 +679,7 @@ and `i` is written as a cell attribute for the packer. Two faults:
   fork carries a guard (`145c3392`): one RESET net per block, one CLK and
   one CE net per macro, which keeps every cell on line 0. It costs the two
   18x18 halves beside the multiply-add (36 of 48 in use) and goes with the
-  pin bump to a pack suite carrying #603.
+  pin bump to a pack suite carrying that fix.
 
 ### 7.2 The evidence
 
@@ -711,11 +711,12 @@ difference is open and separate.
   its cause. A dead core with the pass tick running is the DSP control
   line until shown otherwise: read the routed JSON's DSP cells for a
   `CLK`/`CE`/`RESET` attribute above 0 before any other instrument.
-- The partial-product registers of #351 probably need not be free-running
+- The partial-product registers probably need not be free-running
   for the chip's sake: if yosys folded the enabled registers into the DSP
   cells there (not verified against that branch's `yosys.json`), the shape
   was avoiding this fault without knowing it.
-- Instruments (lab box, `~/.local/tmp/hermes/wt-450/`): `placement_diff.py`
+- Instruments used on the way, scripts of the lab's own and not in this
+  repository: `placement_diff.py`
   (a routed JSON against live ones: cells, block RAM, DSP, globals),
   `slice_check.py` (the slice rules), `dsp_macros.py` (DSP tiles with
   their control nets), `fs_tilediff.py` (two bitstreams tile by tile,

@@ -2,7 +2,7 @@
 # Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 # License: CERN-OHL-S v2
 """The gate inspection every issue ends with: one report per place-and-route
-run, from the JSON nextpnr writes with `--report` (issue #233).
+run, from the JSON nextpnr writes with `--report`.
 
 For each report: the frequency each clock achieved against its constraint,
 the cell counts against what the chip has (the LUT4s, the flip-flops — six

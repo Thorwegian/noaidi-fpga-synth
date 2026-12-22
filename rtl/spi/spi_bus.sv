@@ -59,9 +59,9 @@ module spi_bus #(
     output logic [synth_pkg::STREAM_SOURCE_W-1:0] stream_source,   // CTRL[6:4]
     output logic [synth_pkg::MONITOR_W-1:0] monitor,               // CTRL[8:7]: the sum the outputs carry
     output logic [csp_pkg::ADDRESS_W-1:0] probe_address,    // system dword 0xC
-    output logic [csp_pkg::ADDRESS_W-1:0]  trap_address,    // system dword 0x7: the register a write trap watches (#238)
+    output logic [csp_pkg::ADDRESS_W-1:0]  trap_address,    // system dword 0x7: the register a write trap watches
     input  wire  [synth_pkg::SPI_DWORD_W-1:0] trap_capture,  //   and what it caught, read back at the same dword (the system clock's: read twice)
-    output logic [synth_pkg::STROKE_W-1:0] note_stroke,     // system dword 0x1: {toggle, voice}, the note-on stroke (#624)
+    output logic [synth_pkg::STROKE_W-1:0] note_stroke,     // system dword 0x1: {toggle, voice}, the note-on stroke
 
     // ---- the status dwords (sclk domain, read-only, 0x8–0xF) --------------
     input  logic [synth_pkg::MAP_SYSTEM_DWORDS-synth_pkg::MAP_STORED_DWORDS-1:0][synth_pkg::SPI_DWORD_W-1:0] status,

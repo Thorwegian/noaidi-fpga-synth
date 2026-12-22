@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The O.S.C. runner across a board reset (#287).
+"""The O.S.C. runner across a board reset.
 
     Copyright © 2026 Thor H. Linløkken <thj@thj.no>
     License: CERN-OHL-S v2
@@ -17,7 +17,7 @@ Starts tools/osc_panel/runner.py, plays Open Stage Control's part on its port
 
 Always stops the runner, disconnects and untrusts at the end.
 
-    ~/.noaidi-blenv/bin/python3 tools/lab/ble/runner_check.py [--port PORT]
+    python3 tools/lab/ble/runner_check.py [--port PORT]
 """
 import argparse
 import os
@@ -27,7 +27,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from ble_midi_fuzz import NOAIDI_MAC  # noqa: E402
+from ble_midi_fuzz import board_mac  # noqa: E402
 from feedback_check import DUMP  # noqa: E402
 from midi_tx_check import Console, find_port, received  # noqa: E402
 import os
@@ -127,8 +127,8 @@ def main():
         print("[runner] log:")
         for ln in (runner.stdout.read() if runner.stdout else "").splitlines():
             print("   ", ln)
-        subprocess.run(["bluetoothctl", "disconnect", NOAIDI_MAC], capture_output=True, timeout=10)
-        subprocess.run(["bluetoothctl", "untrust", NOAIDI_MAC], capture_output=True, timeout=10)
+        subprocess.run(["bluetoothctl", "disconnect", board_mac()], capture_output=True, timeout=10)
+        subprocess.run(["bluetoothctl", "untrust", board_mac()], capture_output=True, timeout=10)
         cap.stop()
         print("[ble] disconnected + untrusted (cleanup)")
 

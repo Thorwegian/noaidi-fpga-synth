@@ -1,5 +1,5 @@
 //------------------------------------------------------------------------
-// shadow_ram.sv — a simple dual-port memory in the shadow SRAM (#308, #309)
+// shadow_ram.sv — a simple dual-port memory in the shadow SRAM
 //
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
@@ -31,7 +31,7 @@
 // router takes a net with 8 to 50 sinks of which more than 10 are far (over
 // four tiles) onto the long-wire segments and locks the ordinary wires of
 // the last hop to every sink; the main router may not rip those up, and a
-// flop whose output has no other way out cannot be routed at all (#330: a
+// flop whose output has no other way out cannot be routed at all (a
 // caller's address net with a sink for each of a memory's 20 cells was
 // exactly that shape, and a placement failed to route on it). The caller's
 // nets reach BANKS sinks here, and a caller driving two memories 2 × BANKS;
@@ -39,7 +39,7 @@
 // delay_line's reaches its group's.
 //
 // The registers have no reset: a memory starts undefined and the caller's
-// valid bits say when a word means something (#309).
+// valid bits say when a word means something.
 //------------------------------------------------------------------------
 `default_nettype none
 module shadow_ram #(

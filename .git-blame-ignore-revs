@@ -7,5 +7,5 @@
 #
 # (GitHub's blame view reads this file by itself.)
 
-# Format our C and C++ sources with .clang-format (#212)
+# Format our C and C++ sources with .clang-format
 0272917af24826343388df3d1134c216882c757b

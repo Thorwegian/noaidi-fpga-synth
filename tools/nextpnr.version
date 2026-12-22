@@ -9,8 +9,8 @@
 # upstream since 2026-10-16) arcs for LUT1..LUT3 cells, a third of the
 # LUTs of this design, which the pinned suite never timed, and the DSP
 # macro exclusion that stops a MULT18X18 sharing a MULTALU36X18's macro
-# (the "two arcs with same sink wire" router failures, #162, #183), and
-# the DSP control-line fixes of #450: a control net leaves the macro's and
+# (the "two arcs with same sink wire" router failures), and
+# the DSP control-line fixes: a control net leaves the macro's and
 # block's lists when its last cell does (offered upstream, YosysHQ/nextpnr
 # #1904), plus a project guard of one RESET net per block and one CLK and
 # one CE net per macro, because the pack suite's apicula writes only line

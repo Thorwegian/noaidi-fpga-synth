@@ -300,7 +300,7 @@ void run_directed(VerilatedContext &context) {
                     || run_image(context, "selftest", selftest, 24, setup) != 0;
     }
     const std::vector<Directed> programs = {
-            // the chip check's one-path programs (tools/csp/programs/checks, #235): the scalar loops'
+            // the chip check's one-path programs (tools/csp/programs/checks): the scalar loops'
             // repeat, one vector loop, the dword's write and read
             {"loop", program_file("checks/loop.s"), 24},
             {"vloop", program_file("checks/vloop.s"), 24},

@@ -2,7 +2,7 @@
 # Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 # License: CERN-OHL-S v2
 """Two takes of the same stimulus, one against the other: is there more
-step noise in one (#268)?
+step noise in one?
 
 usage: zipper_compare.py <a.wav> <b.wav> [--label-a NAME] [--label-b NAME]
 

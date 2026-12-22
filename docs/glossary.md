@@ -7,11 +7,11 @@ The one place the project's own words are defined: the terms the code and
 the documents use in a sense a reader cannot look up elsewhere, each in a
 line or two, with the document that owns the detail. Standard terms (Q4.14,
 SVF, TDM, S/PDIF) are not here. When a term's meaning changes, this file
-changes in the same PR (#418).
+changes in the same PR.
 
 ## Sizes
 
-PDP-11 nomenclature, decided on #235: every size on the chip is named, and
+PDP-11 nomenclature: every size on the chip is named, and
 a bit count follows only where a reader needs it.
 
 - **nonet** — 9 bits. The link's unit: a command is a nonet and an address
@@ -24,7 +24,7 @@ a bit count follows only where a reader needs it.
 - **dword** — 36 bits. The wire's payload unit, the write FIFO's entry, and
   the CSP's register pair (an aligned pair, upper word at the even address;
   Q4.32 for a phase or an envelope level). The ISA's width suffix is `.d`
-  (`MAC.d`). "Wide" was the pair's earlier name and is retired (#413).
+  (`MAC.d`). "Wide" was the pair's earlier name and is retired.
 - **qword** — 72 bits. One instruction row of the CSP: four word slices in
   IMEM, two dwords on the wire.
 - **the wire is in nines** — the SPI link carries nothing but nonets and
@@ -57,7 +57,7 @@ a bit count follows only where a reader needs it.
 - **preset** — a sound: the active one (`preset_t`) or a stored file
   ([storage_format.md](storage_format.md)). Not the parameter values in the
   FPGA, which are all live.
-- **patch** — a change to code or a tool, never a sound (#300). "Patch
+- **patch** — a change to code or a tool, never a sound. "Patch
   panel" survives only as the CV-routing metaphor.
 - **house sound** — the design goal: a characteristic, identifiable
   character in the Minimoog tradition ([design.md](design.md), Vision).
@@ -78,19 +78,19 @@ a bit count follows only where a reader needs it.
   `effective = base + dmem[ptr]`, the voice's value plus the channel's,
   both read from the sink area.
 - **shadow SRAM** — the filter's carried values waiting in distributed
-  RAM (RAM16SDP4 cells, `rtl/dsp/shadow_ram.sv`, #309) instead of a
+  RAM (RAM16SDP4 cells, `rtl/dsp/shadow_ram.sv`) instead of a
   register per partial. Not the shadow *page* below: the two "shadow"s
   are unrelated.
 - **delay line** — a fixed delay of N clocks built in shadow SRAM
   (`delay_line.sv`).
 - **half-band tap** — the 48 kHz TOSLINK output: the 96 kHz stream
   decimated by two through a 63-tap half-band FIR
-  (`halfband_decimator.sv`, #308). The lab's capture path.
+  (`halfband_decimator.sv`). The lab's capture path.
 - **resonance limiter** — the feedback limiter around each partial's filter
   (`partial_pipeline.sv`, section L): the filter's output over a threshold
   turns the oscillator down, in the master's form, with the attack matched to
   the filter's ring-up and the release gated on the resonator's energy; it
-  replaced the resonance-indexed attenuation table (#427).
+  replaced the resonance-indexed attenuation table.
 - **limiter** — the master limiter on the mix (`master_limiter.sv`); the control
   panel's meter shows how hard it works.
 
@@ -102,8 +102,8 @@ control signal once a pass. The instruction set is
 [csp2_architecture.md](csp2_architecture.md).
 
 - **pass** — one run of the control program: every fourth 96 kHz sample,
-  24 kHz, 3072 cycles, of which instructions issue in the first 3008
-  (#268). The pass's tail holds the drain, the write window, the pass
+  24 kHz, 3072 cycles, of which instructions issue in the first 3008.
+  The pass's tail holds the drain, the write window, the pass
   counter and the probe.
 - **control program** — the program the CSP runs every pass: the wiring
   between sources and sinks. The firmware generates it from the DSP graph
@@ -136,7 +136,7 @@ control signal once a pass. The instruction set is
 - **row** — one instruction, a qword in IMEM; "row" because the memories
   are rows and the chip knows nothing else. A **wait** is a NOP row the
   assembler lays so an operand is ready; the **END row** is the last,
-  where the fetch parks until the next pass (#271).
+  where the fetch parks until the next pass.
 - **issue** — the cycle a row reaches stage A; the assembler's schedule
   counts from it. Not the GitHub kind.
 - **control word** — the 18-bit row of the **decode ROM** that says what
@@ -241,9 +241,6 @@ control signal once a pass. The instruction set is
 
 ## The lab and the flow
 
-- **cloud box** — thj.no, where the agent lives and everything but a
-  bitstream runs; **lab box** — the machine with the boards, where every
-  bitstream is built ([AGENTS.md](../AGENTS.md), division of labour).
 - **acceptance** — the three checks that admit a bitstream, none implying
   another: the self-test, `csp verify`, and the **baseline take**, run as
   one command by `tools/lab/acceptance.py`.
@@ -263,6 +260,6 @@ control signal once a pass. The instruction set is
 
 ## Words not used
 
-- **wide** for the register pair (it is a dword, #413); **nonad** and
-  **quad** (renamed on #235); **LSB** as a unit (a raw value is a raw
+- **wide** for the register pair (it is a dword); **nonad** and
+  **quad** (renamed); **LSB** as a unit (a raw value is a raw
   value); **patch** for a sound.

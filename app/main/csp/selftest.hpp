@@ -4,7 +4,7 @@
 // License: CERN-OHL-S v2
 //
 // What the firmware runs once at boot, to see that the chip does what the
-// model says (engine_selftest.cpp). Scalar code only (#235): instructions
+// model says (engine_selftest.cpp). Scalar code only: instructions
 // that sit in dependent chains, worked a pass at a time into registers of
 // their own, and counters that follow the pass counter's low bit through
 // ANDXOR, MAC and IDX. The schedule the builder lays out is part of what is

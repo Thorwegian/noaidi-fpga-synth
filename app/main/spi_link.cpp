@@ -318,7 +318,7 @@ extern "C" int spi_link_boot_check(void) {
 
     std::printf("=== the link in nines (rtl/spi/spi_bus.sv) ===\n");
     constexpr uint32_t scratch =
-            0x00003; // scratch is 0x3-0x6; 0x7 is the write trap (#238)
+            0x00003; // scratch is 0x3-0x6; 0x7 is the write trap
     constexpr dword_t whole = 0xDEADBEEF5ull; // all 36 bits
     spi_link::write_one(scratch, whole);
     check("1. a scratch dword written and read back whole",
@@ -342,7 +342,7 @@ extern "C" int spi_link_boot_check(void) {
     check("   and the scratch dword is unharmed",
           spi_link::read_one(scratch) == burst[0]);
 
-    // Which gateware this is (#596). The firmware's banner names a different
+    // Which gateware this is. The firmware's banner names a different
     // file, so the machine is named only by what the FPGA answers: the
     // synthesis's time and the commit it read, or zero for a gateware built
     // from a modified tree, which is a gateware built without a name.

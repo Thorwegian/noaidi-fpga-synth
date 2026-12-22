@@ -77,16 +77,16 @@ package synth_pkg;
     parameter int MAP_STATUS_INDEX_W = $clog2(MAP_SYSTEM_DWORDS);   // an address of the region, to reach a status dword
     parameter int MAP_DIAG_PASS    = 8;         // status dword: the passes since reset
     parameter int MAP_DIAG_QUEUE   = 9;         // status dword: the FIFO's Gray read pointer, [10] full
-    parameter int MAP_DIAG_LIMITER = 10;        // status dword: the master limiter (with the output, #236)
+    parameter int MAP_DIAG_LIMITER = 10;        // status dword: the master limiter (with the output)
     parameter int MAP_DIAG_DROPPED = 11;        // status dword: writes dropped at a full FIFO
     parameter logic [SPI_ADDRESS_W-1:0] MAP_TRAP = 18'h00007;   // written: the register a write trap watches (0: none,
-                                                               //   bit 11: a sink word); read: the trap's capture (#238)
+                                                               //   bit 11: a sink word); read: the trap's capture
     parameter logic [SPI_ADDRESS_W-1:0] MAP_PROBE_ADDRESS = 18'h0000C;   // the pair the probe reads
     parameter int MAP_PROBE_EVEN   = 13;        // status dword: the pair's even register
     parameter int MAP_PROBE_ODD    = 14;        //   and its odd one
     parameter int MAP_DIAG_STREAM  = 15;        // status dword: the stream's frames sent since reset
-    parameter int MAP_BUILD_TIME   = 16;        // status dword: the synthesis's time, seconds since the epoch, UTC (#596)
-    parameter int MAP_BUILD_HASH   = 17;        // status dword: the low 32 bits of the source commit's SHA-1, 0 when the sources were modified (#596)
+    parameter int MAP_BUILD_TIME   = 16;        // status dword: the synthesis's time, seconds since the epoch, UTC
+    parameter int MAP_BUILD_HASH   = 17;        // status dword: the low 32 bits of the source commit's SHA-1, 0 when the sources were modified
 
     // The regions beyond the system dwords (docs/memory_map.md, the map).
     parameter logic [SPI_ADDRESS_W-1:0] MAP_PARTIAL_BASE = 18'h02000;   // a partial's pointers: four dwords at base + 64 p
@@ -120,7 +120,7 @@ package synth_pkg;
     // names the first of the channel's send amounts, which lie side by
     // side. Words are Q4.14; pitch and cutoff are octaves from the
     // reference below; the gains — the voice's and the channel's left and
-    // right — are all linear and multiply (#176): the voice's word is
+    // right — are all linear and multiply: the voice's word is
     // clamped at unity and silent at zero and below. A send amount is
     // linear too, the share of the partial's left and right that goes to
     // that send, 1.0 at the most. A loudness law is the firmware's,

@@ -20,7 +20,7 @@
 // last round of fewer elements than the round would have to read at the
 // short round's spacing, which no layout can give it while the full
 // rounds read at sixteen. A count over a round is therefore of whole
-// rounds: the builder refuses the rest (#489).
+// rounds: the builder refuses the rest.
 
 #include "program_builder.hpp"
 
@@ -380,7 +380,7 @@ void ProgramBuilder::build(Built &built) const {
             }
             // Every element runs the body's one layout, so a last round of
             // fewer elements reads at the short round's spacing, which the
-            // layout cannot give it (#489).
+            // layout cannot give it.
             if (entry.op == Op::vloop && entry.count > vector_round
                 && entry.count % vector_round != 0) {
                 built.issues.push_back(
@@ -867,7 +867,7 @@ void ProgramBuilder::build(Built &built) const {
         return next;
     };
 
-    // The END row the image closes with (#271) issues after the last placed row.
+    // The END row the image closes with issues after the last placed row.
     const int64_t cycles =
             place(0, instructions_.size(), board, index, 0, &placed) + 1;
     built.cycles = static_cast<int>(cycles);
@@ -952,7 +952,7 @@ void ProgramBuilder::build(Built &built) const {
                     | (entry.which == IndexRegister::j ? 1 : 0));
             word.x = Operand{Operand::Mode::immediate, entry.count & 0x3FF};
             word.y = Operand{Operand::Mode::immediate, entry.immediate & 0x3FF};
-            // the body's last row: the chip compares, it does not subtract (#238)
+            // the body's last row: the chip compares, it does not subtract
             word.imm =
                     static_cast<uint32_t>(loop_end_row[placed[row].source] - 1);
             break;
@@ -977,7 +977,7 @@ void ProgramBuilder::build(Built &built) const {
     }
     // The image ends with END: the chip's fetch parks on it, so the rows after
     // it in IMEM — an earlier, longer program's — never run, and the loader
-    // sends only the program's rows (#271).
+    // sends only the program's rows.
     Word end;
     end.op = rom_row(control_of(Op::end, false, ASource::zero));
     built.image.rows[placed.size()] = end.encode();

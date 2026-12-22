@@ -16,7 +16,7 @@ The first section is what to fix: block type, pin, the driver's type, how
 many pins, and one example. Power and ground drivers are left out; the
 carry cells (ALU) are fabric and are not blocks. The last section is a
 flip-flop feeding the pins of more than one block: a route the tool does
-not time, which dropped address bits in both revisions (issue #238); every
+not time, which dropped address bits in both revisions; every
 block's pins have a register of their own, so none is allowed.
 """
 import json
@@ -30,7 +30,7 @@ CONST = {"GND", "VCC"}
 
 design = json.load(open(sys.argv[1]))
 # the design's own module: yosys's JSON lists its abc9 helper modules first, and the first of
-# them audited clean for a day (#238); the top is the one marked so, or the biggest
+# them audited clean for a day; the top is the one marked so, or the biggest
 module = next((m for m in design["modules"].values() if m.get("attributes", {}).get("top")), None) \
     or max(design["modules"].values(), key=lambda m: len(m["cells"]))
 cells = module["cells"]

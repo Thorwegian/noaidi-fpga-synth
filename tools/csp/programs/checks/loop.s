@@ -1,4 +1,4 @@
-; loop.s -- the scalar loop's repeat alone, for the chip check (#235)
+; loop.s -- the scalar loop's repeat alone, for the chip check
 ;
 ; Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 ; License: CERN-OHL-S v2

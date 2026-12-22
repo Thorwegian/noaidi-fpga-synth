@@ -5,12 +5,12 @@
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-// The second revision, built up issue by issue (#231). This top carries
-// the link and the pipe (#233) and the CSP's memories under the row rule
-// (#234): the SPI control plane in nines, the test tone, the S/PDIF data
+// The second revision, built up issue by issue. This top carries
+// the link and the pipe and the CSP's memories under the row rule:
+// the SPI control plane in nines, the test tone, the S/PDIF data
 // stream on the 48 kHz output, and IMEM, the decode ROM, the write FIFO,
-// DMEM and the pass with its write window and probe; the core (#235);
-// the sink area, the partial pipeline and the output (#236); and the
+// DMEM and the pass with its write window and probe; the core;
+// the sink area, the partial pipeline and the output; and the
 // TDM bus to the ESP32, which carries the output and the effects sends
 // there and the effects return back.
 //
@@ -20,7 +20,7 @@
 //         counterparts — all counted from one reset.
 // Clock:  sysclk = MS5351 CLK0 on pkg pin 10, 73.728 MHz = 768×96 kHz
 //         (per-board setup: pll_clk O0=73728K -s on the BL616). The
-//         clock is the audio timebase: 1536 cycles a 48 kHz sample (the CSP's pass is two of them, 3072, #268), and
+//         clock is the audio timebase: 1536 cycles a 48 kHz sample (the CSP's pass is two of them, 3072), and
 //         the S/PDIF bit clock is sysclk / 6.
 //--------------------------------------------------------------------
 `default_nettype none
@@ -55,7 +55,7 @@ module top (
     //----------------------------------------------------------------
     logic       sample_tick, slot_issue, cell_tick;
     logic       sample_tick48, cell_tick48;
-    logic       sample_tick24;                  // the CSP's pass: every fourth sample (#268)
+    logic       sample_tick24;                  // the CSP's pass: every fourth sample
     logic [9:0] slot;
 
     timebase u_timebase (
@@ -79,7 +79,7 @@ module top (
     logic [synth_pkg::STREAM_SOURCE_W-1:0] stream_source_sclk;
     logic [synth_pkg::MONITOR_W-1:0]       monitor_sclk;
     logic [csp_pkg::ADDRESS_W-1:0]  probe_address_sclk;
-    logic [csp_pkg::ADDRESS_W-1:0]  trap_address_sclk, trap_address_meta, trap_address_sync;   // the write trap (#238)
+    logic [csp_pkg::ADDRESS_W-1:0]  trap_address_sclk, trap_address_meta, trap_address_sync;   // the write trap
     logic [synth_pkg::SPI_DWORD_W-1:0] trap_capture;
     logic       csp_held_meta, csp_held_sync;
     logic       test_tone_meta, test_tone_sync;
@@ -184,7 +184,7 @@ module top (
     logic [csp_pkg::SINK_WORD_W-1:0] sink_write_address;
     logic [csp_pkg::WORD_W-1:0]  sink_write_data;
 
-    // the CSP: the core, DMEM's three copies and the pass (the sinks' writes wait for #236)
+    // the CSP: the core, DMEM's three copies and the pass (the sinks' writes wait for the write window)
     csp u_csp (
         .clk                (sysclk),
         .reset_n            (rst_n),
@@ -214,11 +214,11 @@ module top (
     );
 
     //----------------------------------------------------------------
-    // The sink area (#236): what the pass published, the pages flipping
+    // The sink area: what the pass published, the pages flipping
     // with the pass, read by the partial pipeline through its pointers
     //----------------------------------------------------------------
     // the partial pipeline's six read ports; the data stream's view of the sink word at the
-    // probe address's low ten bits, as the partials would read it (#236), is read by the
+    // probe address's low ten bits, as the partials would read it, is read by the
     // pipeline in its last port's idle clocks
     logic [synth_pkg::SINK_READ_PORTS-1:0][csp_pkg::SINK_WORD_W-1:0] sink_read_address;
     logic [synth_pkg::SINK_READ_PORTS-1:0][csp_pkg::WORD_W-1:0]      sink_read_data;
@@ -275,7 +275,7 @@ module top (
     );
 
     //----------------------------------------------------------------
-    // The post-mix chain (#416): the effects return joins the mix at
+    // The post-mix chain: the effects return joins the mix at
     // the master limiter's input, then the limiter with the output clip
     // (master_limiter.sv), then the output low-pass, each taking and
     // publishing a stereo sample at the tick.
@@ -493,12 +493,12 @@ module top (
     //----------------------------------------------------------------
     // 48 kHz S/PDIF — the lab's path: pin 86 feeds the TOSLINK into the
     // lab computer's ICUSBAUDIO7D optical input, whose receiver follows
-    // this clock and keeps 16 bits of each channel (measured bit-perfect,
-    // #233; the 96 kHz stream on pin 27 is the listening path, #307).
+    // this clock and keeps 16 bits of each channel (measured bit-perfect;
+    // the 96 kHz stream on pin 27 is the listening path).
     // Two things can be on it:
     //
     //  - the audio, decimated by two through the half-band FIR
-    //    (dsp/halfband_decimator.sv, #308): 63 taps, flat to 20 kHz,
+    //    (dsp/halfband_decimator.sv): 63 taps, flat to 20 kHz,
     //    78 dB down from 28 kHz, computed once a 48 kHz sample from the
     //    96 kHz samples with one multiplier. The pair average that was
     //    here let everything above 24 kHz fold back into the band;
@@ -569,7 +569,7 @@ module top (
             {probe_meta, probe_sync}   <= {probe_pair, probe_meta};
         end
 
-    // The build's own name (#596): rtl/Makefile passes the synthesis's time
+    // The build's own name: rtl/Makefile passes the synthesis's time
     // and the source commit it read; a bench passes neither and builds as
     // zero, which is what a take's reader must treat as unidentified.
 `ifndef BUILD_TIME

@@ -164,7 +164,7 @@ void test_set_up() {
                   && link.cycles == played.engine.program().cycles,
           "the program loaded is the graph's");
     // every word the engine owns is in the image, so the program reads
-    // nothing the register file held before (issue #238)
+    // nothing the register file held before
     bool every_word = true;
     for (const int address : csp::registers()) {
         every_word =
@@ -350,7 +350,7 @@ void test_envelope() {
     check(played.dword(amp[Wiring::stage_attack].target)
                   == int64_t{0x533333} << 10,
           "attack aims at 1.3");
-    // the gain is linear (#176): the sustain, a loudness below the peak, is
+    // the gain is linear: the sustain, a loudness below the peak, is
     // the amplitude the decay aims at
     const double sustain_level =
             fraction_of(played.dword(amp[Wiring::stage_decay].target));
@@ -438,7 +438,7 @@ void test_notes() {
                                                     Wiring::stage_attack),
           "a note on starts both attacks");
     // the CSP ends an attack itself, so the last write of a stage word is
-    // not what the chip holds: the writes must go out regardless (#267)
+    // not what the chip holds: the writes must go out regardless
     for (const Write &write : link.swaps[swaps_at_full - 1]) {
         if (write.address == played.at(full_wires.stage[Wiring::envelope_amp])
             || write.address
@@ -457,14 +457,14 @@ void test_notes() {
                   && link.strokes[strokes_at_start] == full
                   && link.strokes[strokes_at_start + 1] == soft,
           "every note on strokes the voice it took, so no filter or limiter state of the last note survives");
-    // the velocity's share of the ten octaves of gain, as an amplitude (#176):
+    // the velocity's share of the ten octaves of gain, as an amplitude:
     // a velocity of 64 at full sensitivity is 2^(10 × (64/127 − 1)), about
     // −30 dB
     const double amp =
             played.word(soft_wires.velocity[Wiring::envelope_amp]) / 16384.0;
     check(std::fabs(amp - std::exp2(10.0 * (64.0 / 127.0 - 1.0))) < 1e-3,
           "a soft note's amp amount is the velocity's loudness, as an amplitude");
-    // The mod env's velocity sensitivity is deeper (#244): 100 % scales by
+    // The mod env's velocity sensitivity is deeper: 100 % scales by
     // twice the velocity, 50 % by the velocity once, 0 % not at all.
     const double v_soft = 64.0 / 127.0;
     auto mod_of         = [&](const Wiring::Voice &wires) {
@@ -573,7 +573,7 @@ void test_lfo() {
     SoundEngine &engine = played.engine;
     // A channel's LFO is a record of its own: the shape is a word of it, so
     // the wave the preset asks for is the one the program reads from the
-    // record (issue #237), and the rate is its own step.
+    // record, and the rate is its own step.
     struct Case {
         waveform_t wave;
         int shape;
@@ -598,7 +598,7 @@ void test_lfo() {
                     std::string("the record's shape is the preset's: ")
                     + shape.name;
             // the record's word is the shape's value scaled, since the
-            // program compares it against words (#599)
+            // program compares it against words
             check(played.word(wave.shape) == shape.shape * csp::word_one,
                   named.c_str());
             check(played.word(played.wires().lfo[i])
@@ -845,7 +845,7 @@ void test_fade() {
 
 // A knob loads no program, and nor does a preset: what they reach is wired
 // in the program the first commit loaded, and a note held under them stays
-// held (issue #528).
+// held.
 void test_knobs() {
     Played played;
     Recorder &link      = played.link;

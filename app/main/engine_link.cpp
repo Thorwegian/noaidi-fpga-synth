@@ -125,8 +125,8 @@ int send(int limit, fpga_map::dword_t ctrl_bits) {
 // register the image never writes — a scratch field, a delay's word — would
 // carry it into the program.
 // Bursts of eight through the FIFO's door, every dword at the door's address
-// (spi_link::write auto-increments, and landed one dword in eight: issue
-// #238), committed a chunk at a time and applied by the held CSP's window,
+// (spi_link::write auto-increments, and landed one dword in eight),
+// committed a chunk at a time and applied by the held CSP's window,
 // as csp burst does (cli_csp.cpp). The lock is not held while a chunk is
 // applied.
 void clear_registers(int first, int end) {
@@ -314,7 +314,7 @@ Differing verify_image(int *registers, int32_t *wanted, int32_t *held,
 }
 
 // The boot image, read back before the first note: the write queue has lost
-// words of it on some boots (issue #222: the constant ONE among them, and
+// words of it on some boots (the constant ONE among them, and
 // the synth silent for it, with every self-test passing), so what the chip
 // holds is checked against the image and the image sent again until they
 // agree, a bounded number of times. The console shows the count either way.
@@ -431,7 +431,7 @@ int send_and_verify(uint32_t base, size_t count, Dword dword_at) {
 void load_program(const csp::Image &program) {
     // A row is two dwords, bits 71:36 then 35:0. The program's rows only,
     // END included: the chip's fetch parks on END, so what IMEM holds past
-    // them never runs (#271)
+    // them never runs
     const size_t rows = static_cast<size_t>(program.length);
     xSemaphoreTake(lock, portMAX_DELAY);
     const int rows_differing = send_and_verify(
@@ -585,7 +585,7 @@ void engine_link_init(SoundEngine &engine) {
 
     // The probe reads a register pair once a pass; after a reset it reads
     // pair 0, the row the constant ONE is in, and a read of a block RAM row
-    // on one port while the other writes it is a collision (issue #222: ONE
+    // on one port while the other writes it is a collision (ONE
     // lost at boot). Park it on a pair nothing writes until it is asked for.
     spi_link::write_one(fpga_map::probe_address, 0x5FE);
 

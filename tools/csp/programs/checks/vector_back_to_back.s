@@ -1,4 +1,4 @@
-; vector_back_to_back.s -- two vector loops in a row, each choosing by its elements' flags (#236)
+; vector_back_to_back.s -- two vector loops in a row, each choosing by its elements' flags
 ;
 ; Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 ; License: CERN-OHL-S v2

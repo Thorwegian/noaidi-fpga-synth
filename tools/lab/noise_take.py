@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 # License: CERN-OHL-S v2
-"""A take of the noise waveform (#64).
+"""A take of the noise waveform.
 usage: noise_take.py <out.wav> [--program N] [--port CLIENT:PORT] [--device hw:1,0]
 Two parts, recorded as one file. First, noise alone through the resonant
 low-pass sweep: the 2-plain structure (CC 26 = 0) with the balance hard
@@ -65,7 +65,7 @@ def main():
     threading.Thread(target=keepalive, daemon=True).start()
     # The kernel opens a USB MIDI port's device only while some client is
     # subscribed to it, and drops a direct event to an unsubscribed port
-    # without an error (baseline_recording.py, #337): hold a subscription.
+    # without an error (baseline_recording.py): hold a subscription.
     subprocess.run(["aconnect", "14:0", args.port], capture_output=True)
     try:
         take(args, midi)

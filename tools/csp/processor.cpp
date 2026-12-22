@@ -186,7 +186,7 @@ int Processor::apply_window(int limit) {
             && !is_input(queued.address)) {
             registers_[queued.address] = queued.raw;
         } else if (is_sink(queued.address)) {
-            // the firmware's sink words: into both pages, so that a flip keeps them (#236)
+            // the firmware's sink words: into both pages, so that a flip keeps them
             sink_pages_[0][queued.address - sink_base] = queued.raw;
             sink_pages_[1][queued.address - sink_base] = queued.raw;
         }

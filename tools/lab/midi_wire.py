@@ -6,7 +6,7 @@
 The kernel opens a USB MIDI port's device only while some client is subscribed
 to it, and drops an event sent to an unsubscribed port without an error: with
 nothing else connected, `aseqsend` exits 0 and plays nothing (tools/lab/README.md,
-"MIDI into the synth"; #517). A soak that played nothing then reads as a soak
+"MIDI into the synth"). A soak that played nothing then reads as a soak
 the firmware survived.
 
 `subscribed` holds `aconnect 14:0 <port>` (Midi Through to the port) for the

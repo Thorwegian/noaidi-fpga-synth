@@ -8,11 +8,11 @@ Plays what a player does at the keys while turning knobs: random chords and
 single notes with random velocity and hold, knob-like controller walks, and
 every few seconds a dense sweep burst the way an Open Stage Control throw
 lands (~150 CCs). Every inter-message delay is jittered -- real MIDI is never
-precise, and a fixed-timing bench hides timing-dependent faults (#237).
+precise, and a fixed-timing bench hides timing-dependent faults.
 
 The controllers are weighted onto the ones whose writes land in the CSP's
 indexed LFO / channel records (cutoff, resonance, the LFO CCs), which is where
-the silent drift lives (#244).
+the silent drift lives.
 
 The wire is the one tools/lab/baseline_recording.py uses: `aseqsend` into the
 CH345 USB-MIDI adapter (ALSA 16:0) and on into the synth's DIN jack, with
@@ -27,7 +27,7 @@ be read back, so the only true restore is a Program Change that reloads the
 preset from its file: give --program N and it is sent before the soak (a clean
 slate) and again after it, as tools/lab/baseline_recording.py does, so no
 scrambled controller is left behind. NEVER run this while anyone is playing
-the synth -- it plays over them and moves their knobs (2026-10-23, #244).
+the synth -- it plays over them and moves their knobs (2026-10-23).
 
 Read `csp verify` / `csp voices` on the console while it runs to catch the
 first register that drifts.

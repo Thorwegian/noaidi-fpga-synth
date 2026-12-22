@@ -11,17 +11,17 @@ each carry their own docstring; this is the index and the facts around them.
 
 ```mermaid
 flowchart LR
-    cloud[cloud build box<br/>no board: builds, host tests, cosim] -. ssh -p 23000 .-> lab[lab computer<br/>the repo checkout, the board]
-    lab -- CH343 (by-id) 115200<br/>console, firmware flash --> esp[ESP32-S3<br/>firmware]
-    lab -- /dev/ttyUSB0 and 1<br/>FTDI: openFPGALoader, BL616 CLI --> fpga[Tang Nano 20K<br/>GW2AR-18C gateware]
-    lab -- ALSA "Model 1"<br/>USB MIDI, both ways --> esp
+    host[the computer the board is plugged into<br/>this checkout, the tools]
+    host -- CH343 (by-id) 115200<br/>console, firmware flash --> esp[ESP32-S3<br/>firmware]
+    host -- /dev/ttyUSB0 and 1<br/>FTDI: openFPGALoader, BL616 CLI --> fpga[Tang Nano 20K<br/>GW2AR-18C gateware]
+    host -- ALSA "Model 1"<br/>USB MIDI, both ways --> esp
     osc[Open Stage Control] -- BLE MIDI<br/>the synth's single connection --> esp
     fpga -- S/PDIF --> cap[USB sound card hw:1,0<br/>the capture]
 ```
 
-- The board lives on the lab computer (`ssh -p 23000 thor@home.thj.no`, repo at
-  `~/Documents/Code/noaidi-fpga-synth`). Flashing and chip tests run there;
-  the cloud box has no board.
+- **These tools run on the computer the board is plugged into**: the board's
+  three USB roles and the capture card are on that machine. `placement_sweep.sh`
+  is the one tool that sends work to another host, over ssh (`LAB`).
 - **Three USB roles, and the console's name moves.** The ESP32's console and
   firmware port is the CH343 in the module's socket marked `COM`, UART0: it is
   `/dev/serial/by-id/usb-1a86_USB_Single_Serial_*-if00`, which `console_port.py`
@@ -61,13 +61,13 @@ flowchart LR
   arrived yet, and it did while the engine link was retried ahead of the device.
 - **Check the checkout before blaming the gateware.** A link that answers
   `no ID nonet` after a fresh build usually means the tree is behind the
-  firmware: `git status -sb` on the lab computer's checkout first, then rebuild.
+  firmware: `git status -sb` on the checkout first, then rebuild.
   Silence after a power cycle is just an empty FPGA, and a stale tree only
   looks like a design fault.
-- **The capture is the 48 kHz tap, and it is the agent's debug port.** The card
-  records the TOSLINK stream on pin 86 (`spdif48_out` in `rtl/constraints.cst`),
-  not the 96 kHz stream on pin 27, which is the listening path. The tap is there
-  for an agent to measure what the engine computes, and that is why it halves
+- **The capture is the 48 kHz tap, a measuring port.** The card records the
+  TOSLINK stream on pin 86 (`spdif48_out` in `rtl/constraints.cst`), not the
+  96 kHz stream on pin 27, which is the listening path. The tap is there to
+  measure what the engine computes, and that is why it halves
   the rate through a half-band filter (`rtl/dsp/halfband_decimator.sv`; its
   figures are in `docs/design.md`): a product that the halving folded back
   would stand in the measurement as if the engine had made it.
@@ -99,14 +99,14 @@ for diagnosis, with what their output does and does not mean:
 | `csp peek <reg> [count]` | register pairs, `0x000–0x7FF` and `0xC00–0xFFF` | the sinks `0x800–0xBFF` **cannot be read back** at all; a peek there returns nothing. |
 
 `csp help` lists every op. The console carries only the ops a tool under
-`tools/` sends (#406); the write trap's and the image resend's console
-commands went with that, and the gateware's trap (system dword 0x7, #238)
+`tools/` sends; the write trap's and the image resend's console
+commands went with that, and the gateware's trap (system dword 0x7)
 has no console front today.
 
 Storage: `make fw-storage-read DIR=x` pulls the FAT partition (presets,
 banks) into a folder, `fw-storage-write` the other way; both need the console
-port. The synth's own preset saves are bare TOML without the copyright header
-(#246), so port values rather than overwriting a Factory file.
+port. The synth's own preset saves are bare TOML without the copyright header,
+so port values rather than overwriting a Factory file.
 
 ## MIDI into the synth
 
@@ -149,7 +149,7 @@ port. The synth's own preset saves are bare TOML without the copyright header
   go in one call as one byte stream. Send Active Sensing (`FE`) every quarter
   second during a session, as a keyboard does. Once the synth has seen `FE`
   on a port, 500 ms without a byte turns that port's notes off (the MIDI
-  Active Sensing rule, #276) — so a script that sends `FE` must keep sending
+  Active Sensing rule) — so a script that sends `FE` must keep sending
   it, or stop it only after its last note-off. After any test
   that plays notes, read `csp voices`. `baseline_recording.py` is the model.
 - **A script that sends refuses to report success when the port took
@@ -157,15 +157,18 @@ port. The synth's own preset saves are bare TOML without the copyright header
   run and `midi_wire.require_moved` compares the raw MIDI transmit counters
   (`/proc/asound/card*/midi*`) across it; when none moved the script exits
   non-zero, because a soak that played nothing otherwise reads as a soak the
-  firmware survived (#517). It proves bytes left the port, not that they were
+  firmware survived. It proves bytes left the port, not that they were
   the right ones.
 - **BLE is Open Stage Control's.** The synth accepts one BLE connection; the
   BLE-era scripts in `tools/lab/ble/` (`ble_midi_fuzz.py`, `hil.py`, the
   `*_check.py` tests that import it) take it over and must disconnect *and
   untrust* afterwards. Do not
-  use them while OSC is connected. They need `alsa_midi`, which on the lab box
-  lives in `~/.noaidi-blenv` (`~/.noaidi-blenv/bin/python`); the system python
-  does not have it.
+  use them while OSC is connected. They need `alsa_midi` and `pyserial`, and
+  the O.S.C. runner needs `alsa_midi` too: run them with a Python that has
+  them (a virtual environment of your own), and `PYTHON=...` points `run.sh`
+  at it. The BLE scripts find the board by the name it advertises (`Noaidi`);
+  with several on the air, set `NOAIDI_MAC` to the address in its boot log
+  (`BLE_INIT: Bluetooth MAC`).
 - **Never drive MIDI into the synth while anyone is playing it** — it plays
   over them and moves their controllers. Controllers cannot be read back, so
   the only true restore is a Program Change that reloads the preset
@@ -221,18 +224,12 @@ Board, acceptance and measurement (`tools/lab/`):
 | script | what |
 |---|---|
 | `board.py` | console commands in, replies out (above) |
-| `acceptance.py` | the three acceptances of a bitstream on the board, as one run (#238): the boot's self-test, `csp verify`, and each baseline loaded by Bank Select and Program Change, checked on the console and recorded; the limiter's reduction polled through each take and reported for the triad (#355) |
-| `chip_check.py` | the chip check's board half: the co-simulation's method on silicon (#235) |
+| `acceptance.py` | the three acceptances of a bitstream on the board, as one run: the boot's self-test, `csp verify`, and each baseline loaded by Bank Select and Program Change, checked on the console and recorded; the limiter's reduction polled through each take and reported for the triad |
+| `chip_check.py` | the chip check's board half: the co-simulation's method on silicon |
 | `board_clock.py` | the board's system clock from the BL616 CLI on `/dev/ttyUSB1`, no rebuild |
 | `usb_midi_pass.py` | the whole pass over the USB cable: every message a player sends, the wedge cases, and the round trip |
 | `lfo_probe.py` | what an LFO does to the pitch: a sine, one note near a kilohertz, the shape named and the swing in semitones; `--plot` draws it |
-
-The analysis stages of `acceptance.py` import Essentia, which the lab
-computer keeps in its own venv, not in `/usr/bin/python3`: run the acceptance
-with `~/.noaidi-blenv/bin/python`, or the two `baseline_check` and
-`benchmark_compare` stages fail on the import and the verdict reads as audio
-failure when nothing was analysed.
-| `esp32s3_probe/` | an ESP-IDF probe for ESP32-S3 boards: chip, memory, pin scan, PSRAM speed, Wi-Fi, the RGB LED (`docs/yd_esp32_s3.md` in noaidi-fpga-synth-kicad, #292) |
+| `esp32s3_probe/` | an ESP-IDF probe for ESP32-S3 boards: chip, memory, pin scan, PSRAM speed, Wi-Fi, the RGB LED (`docs/yd_esp32_s3.md` in noaidi-fpga-synth-kicad) |
 | `baselines.py` | the lab's baselines: each one's program in the Tests bank, its preset file, its transposition and its benchmark |
 | `baseline_recording.py` | the fixed scales-and-triad MIDI sequence on a chosen preset, at a chosen transposition, recorded over S/PDIF |
 | `parts_take.py` | a melody whose notes jump MIDI channels, each channel on its own part's preset, recorded over S/PDIF; the per-note levels and the shapes they fall on say whether the routing holds |
@@ -240,23 +237,29 @@ failure when nothing was analysed.
 | `parts_stack_take.py` | the parts in octaves: one note on each channel, an octave apart and on very different presets, alone in turn and then all together, recorded over S/PDIF |
 | `baseline_check.py` | that recording against what it should hold, with Essentia |
 | `benchmark_compare.py` | a baseline recording against its baseline's benchmark take |
-| `release_tail.py` | the triad's release tail from a recording's envelope CSV: held level, levels after the release, slopes, time to 60 dB down — the shape that tells a dB release from a linear one (#176) |
-| `zipper_take.py` | the control-stepping stimulus (#268): fast attack and release, resonant sweep, five notes, recorded over S/PDIF |
-| `resonance_take.py` | the resonance limiter's take (#427): resonance at the top of the knob, the cutoff on the fundamental, the cascade then the single section, two notes and a triad, recorded over S/PDIF; what to listen for is in its docstring |
-| `noise_take.py` | the noise waveform's take (#64): noise alone through the resonant low-pass sweep (2-plain, the balance hard at osc 1), then `7+1` with osc 2 on noise, recorded over S/PDIF; what to listen for is in its docstring |
+| `release_tail.py` | the triad's release tail from a recording's envelope CSV: held level, levels after the release, slopes, time to 60 dB down — the shape that tells a dB release from a linear one |
+| `zipper_take.py` | the control-stepping stimulus: fast attack and release, resonant sweep, five notes, recorded over S/PDIF |
+| `resonance_take.py` | the resonance limiter's take: resonance at the top of the knob, the cutoff on the fundamental, the cascade then the single section, two notes and a triad, recorded over S/PDIF; what to listen for is in its docstring |
+| `noise_take.py` | the noise waveform's take: noise alone through the resonant low-pass sweep (2-plain, the balance hard at osc 1), then `7+1` with osc 2 on noise, recorded over S/PDIF; what to listen for is in its docstring |
 | `zipper_compare.py` | two takes of that stimulus against each other: the energy and flatness above 10 kHz and in 4–10 kHz, the loudest high-band frame — step noise, if any |
 | `spdif_capture.py` | the S/PDIF output as a data pipe: capture and judge bit-exactness |
 | `capture_card.py` | the capture card's input and switches, set before a take (the scripts that record call it) |
-| `alias_measure.py` | a held note's non-harmonic peaks on the 48 kHz path, each classified as a harmonic, the oscillator's 96 kHz folding, a 48 kHz product or a 24 kHz sideband (the CSP's pass); the probe is `init` at MIDI 120 (#308) |
-| `placement_sweep.sh` | `make timing-sweep` on the lab box's four cores: ships `rtl/yosys.json` from the cloud box, places `SEEDS` there `JOBS` at a time on the lab checkout's pinned nextpnr, brings the logs and reports back to `rtl/obj_dir/sweep/` (#343). A monitor, not a gate (#434): after an rtl PR's board take, `REPORT=1 nohup tools/lab/placement_sweep.sh > rtl/obj_dir/sweep/sweep.log 2>&1 &` places four random draws in the background and posts the verdict as a commit status on the swept commit (context `sweep`, #443; `success` with `sweep: 4 of 4, floor 86.9 MHz`, `failure` with `sweep WARNING:` a draw failed to place or route or the floor is under `WARN_MHZ`, 85, or `sweep FAIL:` a draw misses the clock), which the chat relay's `status` route shows as it lands; a warning or failure also opens an issue under #363 with the per-seed lines and the summary. One sweep places at a time on the lab box; a second waits and says so; the placements run at `nice 19`, so a take or a synthesis started on top of a sweep gets the cores first (#436); every nextpnr has a CPU-time limit, `PNR_CPU_SECONDS` 720 (a placement that ends has taken 2 to 8 CPU-minutes, a choking legaliser 35: at 12 the kill is the verdict, `gave up after 12 CPU-minutes`, #440; the same limit in `rtl/Makefile`'s `pnr.json`) |
+| `alias_measure.py` | a held note's non-harmonic peaks on the 48 kHz path, each classified as a harmonic, the oscillator's 96 kHz folding, a 48 kHz product or a 24 kHz sideband (the CSP's pass); the probe is `init` at MIDI 120 |
+| `placement_sweep.sh` | `make timing-sweep` on another host's cores (`LAB=user@host`, `LABREPO` that host's checkout of this repository): ships `rtl/yosys.json` and `rtl/constraints.cst` over ssh, places `SEEDS` there `JOBS` at a time on the host's pinned nextpnr, brings the logs and reports back to `rtl/obj_dir/sweep/`. A monitor, not a gate: after an rtl PR's board take, `REPORT=1 LAB=user@host nohup tools/lab/placement_sweep.sh > rtl/obj_dir/sweep/sweep.log 2>&1 &` places four random draws in the background and posts the verdict as a commit status on the swept commit (context `sweep`; `success` with `sweep: 4 of 4, floor 86.9 MHz`, `failure` with `sweep WARNING:` a draw failed to place or route or the floor is under `WARN_MHZ`, 85, or `sweep FAIL:` a draw misses the clock); a warning or failure also opens an issue with the per-seed lines and the summary. One sweep places at a time on the host; a second waits and says so; the placements run at `nice 19`, so a take or a synthesis started on top of a sweep gets the cores first; every nextpnr has a CPU-time limit, `PNR_CPU_SECONDS` 720 (a placement that ends has taken 2 to 8 CPU-minutes, a choking legaliser 35: at 12 the kill is the verdict, `gave up after 12 CPU-minutes`; the same limit in `rtl/Makefile`'s `pnr.json`) |
 | `console_logger.sh` | the always-on console witness: logs `/dev/ttyACM*` to a file |
 | `encode_capture.sh` | encode a capture as a 320 kbps MP3 next to it, to send over chat (listening review on a phone) |
+
+The analysis stages of `acceptance.py` import Essentia, which a machine's
+system Python usually lacks: run the acceptance with a Python that has it
+installed (a virtual environment), or the two `baseline_check` and
+`benchmark_compare` stages fail on the import and the verdict reads as audio
+failure when nothing was analysed.
 
 The netlist gates and inspections (`pin_audit`, `check_timing`,
 `synth_report`, `pin_distance`, `placement_check`) are not lab tools and live
 in `tools/netlist/`; `tools/README.md` has the rule that decides a folder.
 
-Hunting a silent write loss (#248):
+Hunting a silent write loss:
 
 | script | what |
 |---|---|

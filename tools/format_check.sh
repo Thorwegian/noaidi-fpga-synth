@@ -7,7 +7,7 @@
 # does the ESP-IDF build ahead of the main component's compilation
 # (app/main/CMakeLists.txt), because `make fw`'s prerequisite is only one of
 # the doors into a firmware build: `tools/esp_idf.sh idf.py build` has no
-# Makefile in it (#613). `--write` reformats instead of failing, which is what
+# Makefile in it. `--write` reformats instead of failing, which is what
 # `make format` does.
 #
 # .clang-format is written for clang-format 18, the clang-format-18 system

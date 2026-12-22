@@ -22,7 +22,7 @@
 // or yosys merges the four into one register fanning out to four blocks'
 // pins across the chip: the place-and-route tool times no path into a pin,
 // and a register driving six blocks' pins dropped an address bit on some
-// boots, issue #238); the row is in the blocks' output registers the clock
+// boots); the row is in the blocks' output registers the clock
 // after the counter holds the value, as with the counter on the pins.
 //------------------------------------------------------------------------
 `default_nettype none

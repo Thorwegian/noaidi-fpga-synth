@@ -24,8 +24,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from console_port import find_console  # noqa: E402
-
-NOAIDI_MAC = "44:BD:8D:6C:87:5E"
+from ble_midi_fuzz import board_mac  # noqa: E402
 
 
 class SerialCapture(threading.Thread):
@@ -87,7 +86,7 @@ def wait_disconnected(timeout=10):
     disconnect then tears down — the first-reconnect race.)"""
     t0 = time.time()
     while time.time() - t0 < timeout:
-        out = subprocess.run(["bluetoothctl", "info", NOAIDI_MAC],
+        out = subprocess.run(["bluetoothctl", "info", board_mac()],
                              capture_output=True, text=True).stdout
         if "Connected: no" in out:
             return True
@@ -138,7 +137,7 @@ def main():
         for cyc in range(1, args.cycles + 1):
             m = cap.mark()
             t0 = time.time()
-            bt(btctl, f"connect {NOAIDI_MAC}")
+            bt(btctl, f"connect {board_mac()}")
             if not wait_alsa(True, 15):
                 results.append((cyc, "CONNECT-TIMEOUT", time.time() - t0))
                 print(f"cycle {cyc:2d}: CONNECT-TIMEOUT")
@@ -146,7 +145,7 @@ def main():
                 print(f"    fw saw {len(fw)} lines during the attempt:")
                 for l in fw[-8:]:
                     print(f"    | {l}")
-                bt(btctl, f"disconnect {NOAIDI_MAC}")
+                bt(btctl, f"disconnect {board_mac()}")
                 wait_disconnected()
                 time.sleep(args.gap)
                 continue
@@ -171,22 +170,22 @@ def main():
                 for l in cap.since(m)[-12:]:
                     print(f"    | {l}")
 
-            bt(btctl, f"disconnect {NOAIDI_MAC}")
+            bt(btctl, f"disconnect {board_mac()}")
             if not wait_disconnected():
                 print(f"cycle {cyc:2d}: WARN disconnect not confirmed")
             time.sleep(args.gap)
     finally:
         try:
-            bt(btctl, f"disconnect {NOAIDI_MAC}")
+            bt(btctl, f"disconnect {board_mac()}")
             time.sleep(1)
-            bt(btctl, f"untrust {NOAIDI_MAC}")
+            bt(btctl, f"untrust {board_mac()}")
             btctl.stdin.close()
         except Exception:
             pass
         btctl.terminate()
-        subprocess.run(["bluetoothctl", "disconnect", NOAIDI_MAC],
+        subprocess.run(["bluetoothctl", "disconnect", board_mac()],
                        capture_output=True, timeout=10)
-        subprocess.run(["bluetoothctl", "untrust", NOAIDI_MAC],
+        subprocess.run(["bluetoothctl", "untrust", board_mac()],
                        capture_output=True, timeout=10)
         cap.stop(); cap.join(timeout=3)
 
