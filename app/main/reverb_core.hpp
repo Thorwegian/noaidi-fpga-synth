@@ -126,6 +126,7 @@ public:
     Reverb()
         : h_(max_partitions * row, 0), fftw_(2 * fft_size, 0.0f),
           acc_(2 * fft_size, 0.0f) {
+        points_.assign(max_taps, PlateTap{});
         for (int ch = 0; ch < 2; ch++) {
             hist_[ch].assign(max_partitions * row, 0);
             hist_inv_gain_[ch].assign(max_partitions, 0.0f);
@@ -155,9 +156,8 @@ public:
         if (partitions_ == 0) {
             partitions_ = 1;
         }
-        PlateTap points[max_taps];
-        const int n = make_plate_taps(decay_seconds, taps, points);
-        partition(points, n);
+        const int n = make_plate_taps(decay_seconds, taps, points_.data());
+        partition(points_.data(), n);
     }
 
     // A dense impulse response instead (a WAV, later): up to the maximum tail.
@@ -381,6 +381,7 @@ private:
     float ir_gain_                    = 1.0f;
     float output_gain_                = 1.0f;
 
+    std::vector<PlateTap> points_; // the build's tap buffer (stack is small)
     std::vector<int16_t> h_;
     std::vector<int16_t> hist_[2];
     std::vector<float> hist_inv_gain_[2];
