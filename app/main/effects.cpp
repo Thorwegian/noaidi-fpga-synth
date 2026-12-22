@@ -252,6 +252,26 @@ void bench_body(const char *where) {
     }
     const int64_t t6 = esp_timer_get_time();
     heap_caps_free(const_cast<int16_t *>(walk));
+    // A Reverb's build and four blocks of its process, timed directly.
+    {
+        effects::Reverb *rv = nullptr;
+        const int64_t t7    = esp_timer_get_time();
+        {
+            ExternalHeap external;
+            rv = new effects::Reverb();
+        }
+        const int64_t t8 = esp_timer_get_time();
+        float al[16] = {}, ar[16] = {}, ol[16] = {}, orr[16] = {};
+        const int64_t t9 = esp_timer_get_time();
+        for (int c = 0; c < 128 * 4; c++) {
+            rv->process(al, ar, ol, orr, 16);
+        }
+        const int64_t t10 = esp_timer_get_time();
+        std::printf("  reverb direct: build %ld ms, 4 blocks %ld ms\n",
+                    static_cast<long>((t8 - t7) / 1000),
+                    static_cast<long>((t10 - t9) / 1000));
+        delete rv;
+    }
     (void) x;
     (void) fa;
     std::printf("  bench %s: cpu %d MHz; int loop %ld ns; float loop %ld ns; "
