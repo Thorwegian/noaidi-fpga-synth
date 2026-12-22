@@ -43,42 +43,36 @@ int cmd_tempo(int argc, char **argv) {
     }
     if (argc == 2) {
         const char *const arg = argv[1];
-        bool ok               = true;
-        portENTER_CRITICAL(&clock_mux);
         if (std::strcmp(arg, "internal") == 0) {
-            clock_state.source = midi_clock::Source::internal;
+            midi_clock_set_source(MIDI_CLOCK_SOURCE_INTERNAL);
         } else if (std::strcmp(arg, "external") == 0) {
-            clock_state.source = midi_clock::Source::external;
+            midi_clock_set_source(MIDI_CLOCK_SOURCE_EXTERNAL);
         } else {
             char *end       = nullptr;
             const float bpm = std::strtof(arg, &end);
             if (end == arg || *end != '\0'
                 || !(bpm >= midi_clock::Clock::min_bpm)
                 || !(bpm <= midi_clock::Clock::max_bpm)) {
-                ok = false;
-            } else {
-                clock_state.internal_bpm = bpm;
+                std::printf("tempo: the BPM is %d to %d, or internal or "
+                            "external\n",
+                            static_cast<int>(midi_clock::Clock::min_bpm),
+                            static_cast<int>(midi_clock::Clock::max_bpm));
+                return 1;
             }
-        }
-        portEXIT_CRITICAL(&clock_mux);
-        if (!ok) {
-            std::printf("tempo: the BPM is %d to %d, or internal or external\n",
-                        static_cast<int>(midi_clock::Clock::min_bpm),
-                        static_cast<int>(midi_clock::Clock::max_bpm));
-            return 1;
+            midi_clock_set_bpm(bpm);
         }
     }
-    const midi_clock::Clock c   = snapshot();
-    const auto now              = now_us();
-    const bool external_working = c.using_external(now);
-    std::printf("  tempo %.1f bpm, %s%s; source %s; clock %s\n", c.bpm(now),
-                external_working ? "external" : "internal",
-                c.source == midi_clock::Source::external && !external_working
+    const int source           = midi_clock_source();
+    const bool external_needed = source == MIDI_CLOCK_SOURCE_EXTERNAL;
+    const bool external_working =
+            external_needed && midi_clock_external_alive();
+    std::printf("  tempo %.1f bpm, %s%s; source %s; clock %s\n",
+                midi_clock_bpm(), external_working ? "external" : "internal",
+                external_needed && !external_working
                         ? " (external silent, fallback)"
                         : "",
-                c.source == midi_clock::Source::external ? "external"
-                                                         : "internal",
-                c.running ? "running" : "stopped");
+                external_needed ? "external" : "internal",
+                midi_clock_running() ? "running" : "stopped");
     return 0;
 }
 
@@ -131,11 +125,6 @@ extern "C" void midi_clock_set_bpm(float bpm) {
     portENTER_CRITICAL(&clock_mux);
     clock_state.internal_bpm = bpm;
     portEXIT_CRITICAL(&clock_mux);
-}
-
-extern "C" float midi_clock_get_bpm(void) {
-    const midi_clock::Clock c = snapshot();
-    return c.internal_bpm;
 }
 
 extern "C" void midi_clock_set_source(int source) {

@@ -30,7 +30,6 @@ float midi_clock_bpm(void);
 
 // The internal (and fallback) tempo, clamped to the clock's range.
 void midi_clock_set_bpm(float bpm);
-float midi_clock_get_bpm(void);
 
 // The source the scene asked for, and whether external ticks are arriving.
 void midi_clock_set_source(int source);
