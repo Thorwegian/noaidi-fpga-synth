@@ -89,11 +89,12 @@ void print_scene() {
     const uint32_t done = chunks_done.load(std::memory_order_relaxed);
     if (done > 0) {
         std::printf(
-                "  chunks %u, mean %lu us, worst %u us (a chunk is 333 us)\n",
-                done,
+                "  chunks %lu, mean %lu us, worst %lu us (a chunk is 333 us)\n",
+                static_cast<unsigned long>(done),
                 static_cast<unsigned long>(
                         chunks_us.load(std::memory_order_relaxed) / done),
-                chunk_worst_us.load(std::memory_order_relaxed));
+                static_cast<unsigned long>(
+                        chunk_worst_us.load(std::memory_order_relaxed)));
     }
     for (int s = 0; s < effects::sends; s++) {
         const effects::SendState &slot = snapshot.send[s];
