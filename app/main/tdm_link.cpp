@@ -229,9 +229,10 @@ void tdm_task(void *) {
         const tdm::ReturnSource source =
                 status.source.load(std::memory_order_relaxed);
         tdm::build_return(line0, line1, back, source);
-        const size_t due = chunk_seq % return_lag;
-        const bool have_wet =
-                return_ready[due] && return_ring[due].seq == chunk_seq;
+        // A wet chunk sent with sequence s is due return_lag chunks later.
+        const size_t due    = chunk_seq % return_lag;
+        const bool have_wet = chunk_seq >= return_lag && return_ready[due]
+                              && return_ring[due].seq == chunk_seq - return_lag;
         return_ready[due] = false;
         if (source == tdm::ReturnSource::effects) {
             if (!have_wet) {
