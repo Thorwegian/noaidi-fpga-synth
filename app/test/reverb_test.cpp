@@ -1,11 +1,12 @@
-// reverb_test.cpp — the FFT-convolution plate reverb on the host
+// reverb_test.cpp — the FFT-convolution plate reverb on the host (24 kHz)
 //
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
 //   1. the generated plate: 400 taps over the window, unit energy, decaying
-//   2. the impulse response: the convolution's output is the direct
-//      convolution with the generated IR (one block of latency)
+//   2. the convolution equals the direct convolution with the generated IR,
+//      the send decimated by two and the wet interpolated back (one block
+//      of latency, 2048 samples at 48 kHz)
 //   3. load_ir: a loaded impulse response convolves like the generated one
 //   4. the input's band: 50 Hz mostly gone, 1 kHz through
 //   5. silence in, silence out
@@ -39,7 +40,7 @@ int main() {
         const int taps        = 400;
         std::vector<float> ir = effects::make_plate_ir(decay, taps);
         const std::size_t window =
-                static_cast<std::size_t>(decay * effects::sample_rate);
+                static_cast<std::size_t>(decay * effects::reverb_rate);
         check(ir.size() == window, "the IR is as long as the decay window");
         float energy = 0.0f, early = 0.0f, late = 0.0f;
         int nonzero = 0;
@@ -56,8 +57,6 @@ int main() {
         }
         check(nonzero <= taps && nonzero > taps / 2,
               "the IR is made of the taps placed in the window");
-        // the taps' squares sum to one; the dense IR may lose a little
-        // when two taps land on the same sample
         std::printf("  generated IR energy %.4f\n", energy);
         check(std::fabs(energy - 1.0f) < 0.02f,
               "the IR's energy is normalised to one");
@@ -70,10 +69,10 @@ int main() {
         const float decay = 0.5f;
         const int taps    = 100;
         effects::Reverb rv;
-        rv.set_tone(1.0f, 24000.0f);
+        rv.set_tone(1.0f, 12000.0f);
         rv.build(decay, taps);
         const std::size_t ir_len =
-                static_cast<std::size_t>(decay * effects::sample_rate);
+                static_cast<std::size_t>(decay * effects::reverb_rate);
         check(rv.decay() == decay && rv.tap_count() == taps,
               "build keeps the decay and the tap count");
         check(rv.partitions()
@@ -82,33 +81,47 @@ int main() {
               "the IR is partitioned into blocks of the FFT's block size");
 
         const std::vector<float> ir = effects::make_plate_ir(decay, taps);
-        // The filtered impulse, as the Reverb's input filters make it.
-        const std::size_t n = 6 * effects::Reverb::block; // 12288 samples
+        const std::size_t n = 6 * effects::Reverb::period; // 48 kHz samples
+        // The reference chain: the impulse, the tone filters, the
+        // decimator's low-pass, every second sample.
         std::vector<float> x(n, 0.0f);
         x[0] = 1.0f;
         effects::HighPass hp;
         effects::LowPass lp;
+        effects::LowPass dec;
         hp.set_corner(1.0f);
-        lp.set_corner(24000.0f);
-        for (auto &v : x) {
-            v = lp.process(hp.process(v));
-        }
-        // Direct convolution: reference = filtered impulse * IR.
-        std::vector<float> ref(n, 0.0f);
+        lp.set_corner(12000.0f);
+        dec.set_corner(10000.0f);
+        std::vector<float> x24;
+        x24.reserve(n / 2);
         for (std::size_t i = 0; i < n; i++) {
-            float sum = 0.0f;
-            for (std::size_t j = 0; j < ir.size() && j <= i; j++) {
-                sum += ir[j] * x[i - j];
+            const float v = dec.process(lp.process(hp.process(x[i])));
+            if ((i & 1) == 0) {
+                x24.push_back(v);
             }
-            ref[i] = sum;
+        }
+        // Direct convolution at 24 kHz.
+        std::vector<float> y24(x24.size() + ir.size(), 0.0f);
+        for (std::size_t i = 0; i < x24.size(); i++) {
+            for (std::size_t j = 0; j < ir.size(); j++) {
+                y24[i + j] += x24[i] * ir[j];
+            }
+        }
+        // Interpolate back to 48 kHz.
+        std::vector<float> ref(n, 0.0f);
+        for (std::size_t i = 0; i < x24.size(); i++) {
+            ref[2 * i] = y24[i];
+            if (2 * i + 1 < n) {
+                ref[2 * i + 1] = 0.5f * (y24[i] + (i == 0 ? 0.0f : y24[i - 1]));
+            }
         }
 
         std::vector<float> in_l(n, 0.0f), in_r(n, 0.0f), out_l(n, 0.0f),
                 out_r(n, 0.0f);
-        in_l[0] = 1.0f; // the raw impulse; the Reverb filters it itself
+        in_l[0] = 1.0f;
         rv.process(in_l.data(), in_r.data(), out_l.data(), out_r.data(), n);
 
-        const std::size_t latency = effects::Reverb::block;
+        const std::size_t latency = effects::Reverb::period;
         float peak = 0.0f, worst = 0.0f;
         bool quiet_before = true;
         for (std::size_t i = 0; i < n; i++) {
@@ -135,34 +148,35 @@ int main() {
     // 3. load_ir: a loaded impulse response (a one at sample 100)
     {
         effects::Reverb rv;
-        rv.set_tone(1.0f, 24000.0f);
+        rv.set_tone(1.0f, 12000.0f);
         std::vector<float> ir(512, 0.0f);
         ir[100] = 1.0f;
         rv.load_ir(ir.data(), ir.size());
         check(rv.partitions() == 1, "a 512-sample IR is one partition");
-        const std::size_t n = 4 * effects::Reverb::block;
+        const std::size_t n = 4 * effects::Reverb::period;
         std::vector<float> in_l(n, 0.0f), in_r(n, 0.0f), out_l(n, 0.0f),
                 out_r(n, 0.0f);
         in_l[0] = 1.0f;
         rv.process(in_l.data(), in_r.data(), out_l.data(), out_r.data(), n);
-        const std::size_t want_at = effects::Reverb::block + 100;
-        std::size_t at            = 0;
-        float peak                = 0.0f;
+        std::size_t at = 0;
+        float peak     = 0.0f;
         for (std::size_t i = 0; i < n; i++) {
             if (std::fabs(out_l[i]) > peak) {
                 peak = std::fabs(out_l[i]);
                 at   = i;
             }
         }
-        std::printf("  loaded IR: peak %.4f at %zu (want %zu)\n", peak, at,
-                    want_at);
-        check(at == want_at && peak > 0.8f,
-              "the loaded response comes out at its offset plus one block");
+        const std::size_t want_at = effects::Reverb::period + 200;
+        std::printf("  loaded IR: peak %.4f at %zu (want about %zu)\n", peak,
+                    at, want_at);
+        check(std::fabs(static_cast<float>(at) - want_at) < 4.0f
+                      && peak > 0.05f,
+              "the loaded response comes out one block later, at its offset");
     }
 
     // 4. the input's band: a 50 Hz tone vs a 1 kHz tone
     {
-        const std::size_t n = 48000; // a second
+        const std::size_t n = 48000; // a second at 48 kHz
         float lo = 0.0f, hi = 0.0f;
         for (int pass = 0; pass < 2; pass++) {
             effects::Reverb band;

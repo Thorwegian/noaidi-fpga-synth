@@ -12,7 +12,9 @@
 // input history are stored as 16-bit pairs (the memory saving: 4 bytes a
 // bin, not 8; one table for the response, one a channel for the history,
 // all in the PSRAM); the multiply-accumulate and the transforms are float
-// (esp-dsp's FFT). The wet is one block late (43 ms at block 2048).
+// (esp-dsp's FFT). The convolution runs at 24 kHz: the send is decimated
+// by two (a one-pole 10 kHz low-pass first) and the wet interpolated back
+// to 48 kHz; a block is 42.7 ms and the wet is one block late.
 //
 // The input passes a one-pole high-pass (default 350 Hz) and low-pass
 // (14 kHz) first, so the wet has little bass and stays bright.
@@ -67,6 +69,10 @@ inline int64_t now_us() {
 #endif
 }
 
+// The reverb's own sample rate: the send is decimated by two from 48 kHz
+// and the wet interpolated back up.
+inline constexpr float reverb_rate = 24000.0f;
+
 // A generated plate tap: a position in the decay window and its gain.
 struct PlateTap {
     uint32_t pos;
@@ -86,7 +92,7 @@ inline int make_plate_taps(float decay_seconds, int taps, PlateTap *out) {
     }
     taps = taps < 1 ? 1 : (taps > 1000 ? 1000 : taps);
     const std::size_t window =
-            static_cast<std::size_t>(decay_seconds * sample_rate);
+            static_cast<std::size_t>(decay_seconds * reverb_rate);
     uint32_t state    = 0x9E3779B9u;
     const auto random = [&state]() {
         state ^= state << 13;
@@ -131,7 +137,7 @@ inline std::vector<float> make_plate_ir(float decay_seconds, int taps) {
     PlateTap points[1000];
     const int n = make_plate_taps(decay_seconds, taps, points);
     const std::size_t window =
-            static_cast<std::size_t>(decay_seconds * sample_rate);
+            static_cast<std::size_t>(decay_seconds * reverb_rate);
     std::vector<float> ir(window, 0.0f);
     for (int i = 0; i < n; i++) {
         ir[points[i].pos] += points[i].gain;
@@ -141,10 +147,11 @@ inline std::vector<float> make_plate_ir(float decay_seconds, int taps) {
 
 class Reverb {
 public:
-    static constexpr std::size_t block = 2048; // 48 kHz samples a block
-    static constexpr std::size_t fft_size =
-            4096; // complex points: twice the block
-    static constexpr std::size_t bins = fft_size / 2 + 1; // 2049
+    // 24 kHz: a block is 1024 samples (42.7 ms); the wet is one block late.
+    static constexpr std::size_t block    = 1024;
+    static constexpr std::size_t period   = 2 * block; // 48 kHz samples a block
+    static constexpr std::size_t fft_size = 2 * block; // 2048 complex points
+    static constexpr std::size_t bins     = fft_size / 2 + 1; // 1025
     static constexpr std::size_t row =
             bins * 2; // int16 in a partition's spectrum
     static constexpr float max_decay_seconds = 6.0f;
@@ -155,7 +162,7 @@ public:
     static constexpr float default_highpass  = 350.0f;
     static constexpr float default_lowpass   = 14000.0f;
     static constexpr std::size_t max_partitions =
-            (static_cast<std::size_t>(max_decay_seconds * sample_rate) + block
+            (static_cast<std::size_t>(max_decay_seconds * reverb_rate) + block
              - 1)
             / block;
 
@@ -167,9 +174,13 @@ public:
             hist_[ch].assign(max_partitions * row, 0);
             hist_inv_gain_[ch].assign(max_partitions, 0.0f);
             in_[ch].assign(block, 0.0f);
-            out_[ch].assign(block, 0.0f);
+            out_[ch].assign(period, 0.0f);
+            pending_[ch].assign(period, 0.0f);
             tail_[ch].assign(block, 0.0f);
         }
+        scratch_.assign(block, 0.0f);
+        dec_l_.set_corner(decimator_corner);
+        dec_r_.set_corner(decimator_corner);
         set_tone(default_highpass, default_lowpass);
         build(default_decay, default_taps);
     }
@@ -194,7 +205,7 @@ public:
         decay_ = decay_seconds;
         tap_   = taps;
         const std::size_t window =
-                static_cast<std::size_t>(decay_seconds * sample_rate);
+                static_cast<std::size_t>(decay_seconds * reverb_rate);
         partitions_ = (window + block - 1) / block;
         if (partitions_ == 0) {
             partitions_ = 1;
@@ -240,13 +251,30 @@ public:
         for (std::size_t i = 0; i < frames; i++) {
             out_l[i] += out_[0][read_];
             out_r[i] += out_[1][read_];
-            in_[0][fill_] = lp_l_.process(hp_l_.process(in_l[i]));
-            in_[1][fill_] = lp_r_.process(hp_r_.process(in_r[i]));
-            fill_++;
             read_++;
-            if (fill_ == block) {
-                finalize();
-                fill_ = 0;
+            // The tone filters and the decimator run at 48 kHz; every
+            // second sample goes on to the 24 kHz block.
+            const float l =
+                    dec_l_.process(lp_l_.process(hp_l_.process(in_l[i])));
+            const float r =
+                    dec_r_.process(lp_r_.process(hp_r_.process(in_r[i])));
+            if (half_ == 0) {
+                in_[0][fill_] = l;
+                in_[1][fill_] = r;
+                fill_++;
+                if (fill_ == block) {
+                    finalize();
+                    fill_ = 0;
+                }
+            }
+            half_ ^= 1;
+            if (read_ == period) {
+                // The next block's wet takes over from its first sample.
+                if (pending_ready_) {
+                    out_[0].swap(pending_[0]);
+                    out_[1].swap(pending_[1]);
+                    pending_ready_ = false;
+                }
                 read_ = 0;
             }
         }
@@ -259,15 +287,22 @@ public:
                       0.0f);
             std::fill(in_[ch].begin(), in_[ch].end(), 0.0f);
             std::fill(out_[ch].begin(), out_[ch].end(), 0.0f);
+            std::fill(pending_[ch].begin(), pending_[ch].end(), 0.0f);
             std::fill(tail_[ch].begin(), tail_[ch].end(), 0.0f);
         }
-        fill_      = 0;
-        read_      = 0;
-        hist_head_ = 0;
+        fill_             = 0;
+        read_             = 0;
+        half_             = 0;
+        hist_head_        = 0;
+        upsample_prev_[0] = 0.0f;
+        upsample_prev_[1] = 0.0f;
+        pending_ready_    = false;
         hp_l_.reset();
         hp_r_.reset();
         lp_l_.reset();
         lp_r_.reset();
+        dec_l_.reset();
+        dec_r_.reset();
     }
 
 private:
@@ -438,13 +473,23 @@ private:
             }
             fft_complex(acc_.data(), static_cast<int>(fft_size));
             const float scale = output_gain_ / static_cast<float>(fft_size);
+            // The 24 kHz block: overlap-add, then interpolate to 48 kHz.
             for (std::size_t i = 0; i < block; i++) {
-                out_[ch][i]  = tail_[ch][i] + acc_[2 * i] * scale;
+                scratch_[i]  = tail_[ch][i] + acc_[2 * i] * scale;
                 tail_[ch][i] = acc_[2 * (block + i)] * scale;
             }
+            float previous = upsample_prev_[ch];
+            for (std::size_t i = 0; i < block; i++) {
+                const float v           = scratch_[i];
+                pending_[ch][2 * i]     = v;
+                pending_[ch][2 * i + 1] = 0.5f * (v + previous);
+                previous                = v;
+            }
+            upsample_prev_[ch] = previous;
             fft_us += static_cast<uint64_t>(t1 - t0)
                       + static_cast<uint64_t>(now_us() - t2);
         }
+        pending_ready_       = true;
         const uint32_t total = static_cast<uint32_t>(now_us() - block_start);
         (void) total;
         stat_finalises.fetch_add(1, std::memory_order_relaxed);
@@ -466,13 +511,19 @@ private:
     std::vector<float> hist_inv_gain_[2];
     float *fftw_ = nullptr;
     std::vector<float> acc_;
-    std::vector<float> in_[2], out_[2], tail_[2];
-    std::size_t partitions_ = 0;
-    std::size_t hist_head_  = 0;
-    std::size_t fill_       = 0;
-    std::size_t read_       = 0;
-    float decay_            = default_decay;
-    int tap_                = default_taps;
+    std::vector<float> in_[2], out_[2], pending_[2], tail_[2];
+    bool pending_ready_ = false;
+    std::vector<float> scratch_;
+    LowPass dec_l_, dec_r_;
+    float upsample_prev_[2]                 = {0.0f, 0.0f};
+    int half_                               = 0;
+    static constexpr float decimator_corner = 10000.0f;
+    std::size_t partitions_                 = 0;
+    std::size_t hist_head_                  = 0;
+    std::size_t fill_                       = 0;
+    std::size_t read_                       = 0;
+    float decay_                            = default_decay;
+    int tap_                                = default_taps;
     HighPass hp_l_, hp_r_;
     LowPass lp_l_, lp_r_;
 };
