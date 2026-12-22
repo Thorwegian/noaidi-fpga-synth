@@ -177,7 +177,7 @@ int main() {
         float lo = 0.0f, hi = 0.0f;
         for (int pass = 0; pass < 2; pass++) {
             effects::Reverb band;
-            band.build(0.5f, 400);
+            band.build(0.5f);
             const float hz = pass == 0 ? 50.0f : 1000.0f;
             std::vector<float> in(n), out_l(n, 0.0f), out_r(n, 0.0f);
             for (std::size_t i = 0; i < n; i++) {
