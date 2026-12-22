@@ -106,10 +106,10 @@ struct Scene {
         reset();
     }
 
+    // The standard scene: Reverb on send 1, Delay on send 2.
     void reset() {
-        for (auto &slot : send) {
-            select_effect(slot, Id::off);
-        }
+        select_effect(send[0], Id::reverb);
+        select_effect(send[1], Id::delay);
     }
 };
 

@@ -74,6 +74,14 @@ float peak_at(const std::vector<float> &x, std::size_t from, std::size_t to,
 } // namespace
 
 int main() {
+    // 0. the standard scene: Reverb on send 1, Delay on send 2
+    {
+        effects::Scene standard;
+        check(standard.send[0].effect == effects::Id::reverb
+                      && standard.send[1].effect == effects::Id::delay,
+              "the standard scene runs Reverb on send 1 and Delay on send 2");
+    }
+
     // 1. the Delay's defaults
     effects::Scene scene;
     effects::select_effect(scene.send[0], effects::Id::delay);
@@ -120,6 +128,8 @@ int main() {
     // 4. every effect off: silent
     {
         effects::Scene idle;
+        effects::select_effect(idle.send[0], effects::Id::off);
+        effects::select_effect(idle.send[1], effects::Id::off);
         effects::Engine engine;
         engine.configure(idle, 120.0f);
         const Wet wet = run(engine, 20);
