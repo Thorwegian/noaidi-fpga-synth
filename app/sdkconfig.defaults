@@ -1,5 +1,8 @@
 # The target: an ESP32-S3R8 module (docs/esp32s3_hw678.md) with 16 MB of
 # QIO flash, both memories at 80 MHz and the CPU at 240 MHz.
+# Optimised for speed (-O2): the effects task's reverb works on the edge
+# of a core's time and the debug (-Og) build is not fast enough for it.
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_IDF_TARGET="esp32s3"
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y

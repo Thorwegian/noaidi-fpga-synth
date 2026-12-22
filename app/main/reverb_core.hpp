@@ -25,16 +25,44 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 #include "effects_core.hpp"
 #include "fft_complex.hpp"
 
 #if defined(ESP_PLATFORM)
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 #endif
 
 namespace effects {
+
+// The FFT's working buffers live in the internal RAM: the transforms run
+// off them every block, and the external RAM's latency halves the speed of
+// an FFT (or a walk of the spectrum) that misses the cache.
+inline float *internal_floats(std::size_t n) {
+#if defined(ESP_PLATFORM)
+    return static_cast<float *>(heap_caps_calloc(
+            n, sizeof(float), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+#else
+    return new float[n]();
+#endif
+}
+
+inline void free_internal_floats(float *p) {
+#if defined(ESP_PLATFORM)
+    heap_caps_free(p);
+#else
+    delete[] p;
+#endif
+}
+
+struct FloatDeleter {
+    void operator()(float *p) const {
+        free_internal_floats(p);
+    }
+};
 
 inline int64_t now_us() {
 #if defined(ESP_PLATFORM)
@@ -268,14 +296,14 @@ private:
                 finish_partition_scale(max_bin);
             }
             for (std::size_t p = 0; p < partitions_; p++) {
-                std::fill(fftw_.begin(), fftw_.end(), 0.0f);
+                std::fill(fftw_.get(), fftw_.get() + 2 * fft_size, 0.0f);
                 for (std::size_t i = 0; i < block; i++) {
                     const std::size_t at = p * block + i;
                     if (at < length && ir[at] != 0.0f) {
                         fftw_[2 * i] = ir[at] * ir_gain_;
                     }
                 }
-                fft_complex(fftw_.data(), static_cast<int>(fft_size));
+                fft_complex(fftw_.get(), static_cast<int>(fft_size));
                 store_partition(p, pass == 0, max_bin);
             }
         }
@@ -296,14 +324,14 @@ private:
             }
             std::size_t next = 0;
             for (std::size_t p = 0; p < partitions_; p++) {
-                std::fill(fftw_.begin(), fftw_.end(), 0.0f);
+                std::fill(fftw_.get(), fftw_.get() + 2 * fft_size, 0.0f);
                 while (next < static_cast<std::size_t>(count)
                        && points[next].pos / block == p) {
                     fftw_[2 * (points[next].pos - p * block)] +=
                             points[next].gain * ir_gain_;
                     next++;
                 }
-                fft_complex(fftw_.data(), static_cast<int>(fft_size));
+                fft_complex(fftw_.get(), static_cast<int>(fft_size));
                 store_partition(p, pass == 0, max_bin);
             }
         }
@@ -343,11 +371,11 @@ private:
         for (int ch = 0; ch < 2; ch++) {
             const int64_t t0 = now_us();
             // The input block's spectrum into the history ring.
-            std::fill(fftw_.begin(), fftw_.end(), 0.0f);
+            std::fill(fftw_.get(), fftw_.get() + 2 * fft_size, 0.0f);
             for (std::size_t i = 0; i < block; i++) {
                 fftw_[2 * i] = in_[ch][i] * input_gain;
             }
-            fft_complex(fftw_.data(), static_cast<int>(fft_size));
+            fft_complex(fftw_.get(), static_cast<int>(fft_size));
             // Block floating point: this block's spectrum is scaled so its
             // largest bin fills int16; the row keeps the inverse scale.
             float max_bin = 0.0f;
@@ -397,7 +425,7 @@ private:
             for (std::size_t k = 0; k < fft_size; k++) {
                 acc_[2 * k + 1] = -acc_[2 * k + 1];
             }
-            fft_complex(acc_.data(), static_cast<int>(fft_size));
+            fft_complex(acc_.get(), static_cast<int>(fft_size));
             const float scale = output_gain_ / static_cast<float>(fft_size);
             for (std::size_t i = 0; i < block; i++) {
                 out_[ch][i]  = tail_[ch][i] + acc_[2 * i] * scale;
@@ -425,8 +453,8 @@ private:
     std::vector<int16_t> h_;
     std::vector<int16_t> hist_[2];
     std::vector<float> hist_inv_gain_[2];
-    std::vector<float> fftw_;
-    std::vector<float> acc_;
+    std::unique_ptr<float[], FloatDeleter> fftw_;
+    std::unique_ptr<float[], FloatDeleter> acc_;
     std::vector<float> in_[2], out_[2], tail_[2];
     std::size_t partitions_ = 0;
     std::size_t hist_head_  = 0;
