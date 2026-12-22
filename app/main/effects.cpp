@@ -96,6 +96,16 @@ void print_scene() {
                 static_cast<unsigned long>(
                         chunk_worst_us.load(std::memory_order_relaxed)));
     }
+    const uint32_t fin = effects::Reverb::stat_finalises.load();
+    if (fin > 0) {
+        std::printf(
+                "  reverb finalises %lu, mean fft %lu us, mean mac %lu us\n",
+                static_cast<unsigned long>(fin),
+                static_cast<unsigned long>(effects::Reverb::stat_fft_us.load()
+                                           / fin),
+                static_cast<unsigned long>(effects::Reverb::stat_mac_us.load()
+                                           / fin));
+    }
     for (int s = 0; s < effects::sends; s++) {
         const effects::SendState &slot = snapshot.send[s];
         std::printf("  send %d: %s", s + 1, effects::id_name(slot.effect));

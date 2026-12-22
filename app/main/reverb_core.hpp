@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -29,7 +30,19 @@
 #include "effects_core.hpp"
 #include "fft_complex.hpp"
 
+#if defined(ESP_PLATFORM)
+#include "esp_timer.h"
+#endif
+
 namespace effects {
+
+inline int64_t now_us() {
+#if defined(ESP_PLATFORM)
+    return esp_timer_get_time();
+#else
+    return 0;
+#endif
+}
 
 // A generated plate tap: a position in the decay window and its gain.
 struct PlateTap {
@@ -186,6 +199,11 @@ public:
         return partitions_;
     }
 
+    // Where a finalise's time goes (the console prints them).
+    inline static std::atomic<uint32_t> stat_finalises{0};
+    inline static std::atomic<uint64_t> stat_fft_us{0};
+    inline static std::atomic<uint64_t> stat_mac_us{0};
+
     // Adds the wet signal to out_l/out_r and advances the block buffers.
     void process(const float *in_l, const float *in_r, float *out_l,
                  float *out_r, std::size_t frames) {
@@ -318,8 +336,12 @@ private:
     // One block of input is complete: convolve both channels and fill the
     // output block for the next one.
     void finalize() {
-        hist_head_ = (hist_head_ + 1) % partitions_;
+        const int64_t block_start = now_us();
+        uint64_t fft_us           = 0;
+        uint64_t mac_us           = 0;
+        hist_head_                = (hist_head_ + 1) % partitions_;
         for (int ch = 0; ch < 2; ch++) {
+            const int64_t t0 = now_us();
             // The input block's spectrum into the history ring.
             std::fill(fftw_.begin(), fftw_.end(), 0.0f);
             for (std::size_t i = 0; i < block; i++) {
@@ -342,6 +364,7 @@ private:
                 dst[1] = to_i16(fftw_[2 * k + 1] * row_gain);
             }
 
+            const int64_t t1 = now_us();
             // Bin by bin: every partition against the history row that many
             // blocks back, in one walk of that bin's slice of both tables.
             for (std::size_t k = 0; k < bins; k++) {
@@ -363,6 +386,8 @@ private:
                 acc_[2 * k]     = ar;
                 acc_[2 * k + 1] = ai;
             }
+            const int64_t t2 = now_us();
+            mac_us += static_cast<uint64_t>(t2 - t1);
 
             // The conjugate half, then the inverse FFT by conjugation.
             for (std::size_t k = bins; k < fft_size; k++) {
@@ -378,7 +403,14 @@ private:
                 out_[ch][i]  = tail_[ch][i] + acc_[2 * i] * scale;
                 tail_[ch][i] = acc_[2 * (block + i)] * scale;
             }
+            fft_us += static_cast<uint64_t>(t1 - t0)
+                      + static_cast<uint64_t>(now_us() - t2);
         }
+        const uint32_t total = static_cast<uint32_t>(now_us() - block_start);
+        (void) total;
+        stat_finalises.fetch_add(1, std::memory_order_relaxed);
+        stat_fft_us.fetch_add(fft_us, std::memory_order_relaxed);
+        stat_mac_us.fetch_add(mac_us, std::memory_order_relaxed);
     }
 
     // input_gain maps the sends' +/- 8.0 to +/- 32768; g_h_ scales the
