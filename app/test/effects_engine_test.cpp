@@ -37,7 +37,7 @@ struct Wet {
     std::vector<float> left, right;
 };
 
-Wet run(effects::Engine &engine, std::size_t chunks) {
+Wet run(effects::Engine &engine, std::size_t chunks, int send = 0) {
     Wet wet;
     wet.left.assign(chunks * chunk, 0.0f);
     wet.right.assign(chunks * chunk, 0.0f);
@@ -46,8 +46,8 @@ Wet run(effects::Engine &engine, std::size_t chunks) {
         in_l[s].assign(chunks * chunk, 0.0f);
         in_r[s].assign(chunks * chunk, 0.0f);
     }
-    in_l[0][0] = 1.0f;
-    in_r[0][0] = 1.0f;
+    in_l[send][0] = 1.0f;
+    in_r[send][0] = 1.0f;
     for (std::size_t c = 0; c < chunks; c++) {
         const float *left[2]  = {&in_l[0][c * chunk], &in_l[1][c * chunk]};
         const float *right[2] = {&in_r[0][c * chunk], &in_r[1][c * chunk]};
@@ -131,6 +131,24 @@ int main() {
             silent = silent && v == 0.0f;
         }
         check(silent, "with both sends off the return stays silent");
+    }
+
+    // 5. the Reverb's defaults, and a send through it is not silent
+    {
+        effects::Scene plate;
+        effects::select_effect(plate.send[1], effects::Id::reverb);
+        check(plate.send[1].param[effects::reverb_param_decay] == 90
+                      && plate.send[1].param[effects::reverb_param_taps] == 47,
+              "selecting the Reverb loads decay 1.50 s, 402 taps");
+        effects::Engine engine;
+        engine.configure(plate, 120.0f);
+        const Wet wet = run(engine, 40, 1);
+        float peak    = 0.0f;
+        for (float v : wet.left) {
+            peak = std::fmax(peak, std::fabs(v));
+        }
+        std::printf("  reverb: wet peak over 40 chunks %.4f\n", peak);
+        check(peak > 0.01f, "a send through the Reverb comes back in the wet");
     }
 
     std::printf("\n");

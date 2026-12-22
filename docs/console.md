@@ -66,8 +66,8 @@ working that hard.
 - **The effects:** `effects` shows each send's effect and parameters;
   `effects <1|2> <off|delay|reverb|chorus>` selects the send's effect (its
   defaults load with it); `effects <1|2> <param 0..7> <value 0..127>` sets
-  a parameter (Delay: 0 time left, 1 time right, 2 feedback; Chorus: 0
-  rate).
+  a parameter (Delay: 0 time left, 1 time right, 2 feedback; Reverb: 0
+  decay, 1 taps; Chorus: 0 rate).
 - **Paths:** absolute from the storage root (`/Presets/User`) or
   relative to the working folder in the prompt, with `.` and `..`,
   taken literally (extensions included). Quote names with spaces, or let

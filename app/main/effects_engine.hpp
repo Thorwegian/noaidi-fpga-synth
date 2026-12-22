@@ -16,6 +16,7 @@
 
 #include "effects_core.hpp"
 #include "effects_state.hpp"
+#include "reverb_core.hpp"
 
 namespace effects {
 
@@ -55,6 +56,13 @@ public:
                 chorus_[s].set_rate(
                         chorus_rate_from_param(slot.param[chorus_param_rate]));
                 break;
+            case Id::reverb:
+                reverb_[s].build(
+                        reverb_decay_from_param(slot.param[reverb_param_decay]),
+                        reverb_taps_from_param(slot.param[reverb_param_taps]));
+                reverb_[s].set_tone(Reverb::default_highpass,
+                                    Reverb::default_lowpass);
+                break;
             default:
                 break;
             }
@@ -89,6 +97,10 @@ public:
                 chorus_[s].process(in_l[s].data(), in_r[s].data(), wet_l.data(),
                                    wet_r.data(), frames_48);
                 break;
+            case Id::reverb:
+                reverb_[s].process(in_l[s].data(), in_r[s].data(), wet_l.data(),
+                                   wet_r.data(), frames_48);
+                break;
             default:
                 break;
             }
@@ -109,6 +121,7 @@ public:
         for (int s = 0; s < sends; s++) {
             delay_[s].reset();
             chorus_[s].reset();
+            reverb_[s].reset();
             down_l_[s].reset();
             down_r_[s].reset();
         }
@@ -134,6 +147,7 @@ private:
     float bpm_ = 120.0f;
     Delay delay_[sends];
     Chorus chorus_[sends];
+    Reverb reverb_[sends];
     Biquad down_l_[sends], down_r_[sends];
     float prev_l_ = 0.0f;
     float prev_r_ = 0.0f;
