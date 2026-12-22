@@ -424,11 +424,15 @@ void tdm_link_init(void) {
     console_register(&tdm_command);
     // The bus task on core 0; the effects (and the reverb's FFT blocks) on
     // core 1, so the I2S feed is never held up by them.
-    if (xTaskCreate(tdm_task, "tdm_link", 6144, nullptr, 5, nullptr)
+    // The bus task and the effects task are the audio path: above the
+    // housekeeping tasks (engine link 6, MIDI 5, voice allocation 5) so
+    // that a shared core never takes their time. The effects task has core
+    // 1 to itself.
+    if (xTaskCreate(tdm_task, "tdm_link", 6144, nullptr, 12, nullptr)
         != pdPASS) {
         ESP_ERROR_CHECK(ESP_ERR_NO_MEM);
     }
-    if (xTaskCreatePinnedToCore(effects_task, "effects", 6144, nullptr, 5,
+    if (xTaskCreatePinnedToCore(effects_task, "effects", 6144, nullptr, 10,
                                 nullptr, 1)
         != pdPASS) {
         ESP_ERROR_CHECK(ESP_ERR_NO_MEM);
