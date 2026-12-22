@@ -35,6 +35,7 @@
 #include "driver/i2s_tdm.h"
 #include "esp_err.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 
 #include "console.h"
@@ -82,16 +83,39 @@ i2s_chan_handle_t rx1_handle = nullptr;
 
 std::unique_ptr<tdm::DelayLine> delay_line;
 
-// The effects' wet pair for a chunk, and the chunk's send pairs.
-using Pair   = std::array<int32_t, dma_frame_num>;
-Pair send1_l = {}, send1_r = {}, send2_l = {}, send2_r = {};
-Pair wet_l = {}, wet_r = {};
+// The effects run on the second core, off this I2S task: each chunk's
+// sends go over `send_queue`, the wet comes back over `wet_queue`, and
+// the TDM task places it in a jitter ring `return_lag` chunks ahead, so
+// the wet is sample-exact and a reverb block's finalise (a few ms on
+// core 1) never stalls the bus feed. A chunk is 32 frames at 96 kHz,
+// 0.333 ms: the ring is 32 ms of bus.
+constexpr int return_lag  = 96;
+constexpr int queue_depth = 24;
+
+struct SendChunk {
+    uint32_t seq;
+    int32_t left[2][dma_frame_num];
+    int32_t right[2][dma_frame_num];
+};
+
+struct WetChunk {
+    uint32_t seq;
+    int32_t left[dma_frame_num];
+    int32_t right[dma_frame_num];
+};
+
+QueueHandle_t send_queue = nullptr;
+QueueHandle_t wet_queue  = nullptr;
+WetChunk return_ring[return_lag];
+bool return_ready[return_lag] = {};
+uint32_t chunk_seq            = 0; // the TDM task's own count
 
 // What the console reads and writes; the task is the only writer of the
 // counters and the words.
 struct Status {
     std::atomic<uint32_t> frames{0};
     std::atomic<uint32_t> gaps{0};
+    std::atomic<uint32_t> wet_misses{0};
     std::atomic<tdm::ReturnSource> source{tdm::ReturnSource::effects};
     std::array<std::atomic<uint32_t>, tdm::slots_per_frame * 2> words{};
 };
@@ -142,6 +166,22 @@ void restart_return() {
     i2s_channel_enable(tx_handle);
 }
 
+// The effects task (core 1): one chunk's sends in, its wet pair out.
+void effects_task(void *) {
+    SendChunk sc;
+    WetChunk wc;
+    for (;;) {
+        if (xQueueReceive(send_queue, &sc, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+        const int32_t *const left[2]  = {sc.left[0], sc.left[1]};
+        const int32_t *const right[2] = {sc.right[0], sc.right[1]};
+        effects_process_chunk(left, right, wc.left, wc.right, dma_frame_num);
+        wc.seq = sc.seq;
+        xQueueSend(wet_queue, &wc, portMAX_DELAY);
+    }
+}
+
 void tdm_task(void *) {
     Chunk line0 = {};
     Chunk line1 = {};
@@ -163,37 +203,56 @@ void tdm_task(void *) {
             continue;
         }
 
+        // The chunk's sends to the effects task on core 1.
+        SendChunk sc;
+        sc.seq = chunk_seq;
+        for (int i = 0; i < dma_frame_num; i++) {
+            const size_t frame = static_cast<size_t>(i) * tdm::slots_per_frame;
+            sc.left[0][i] =
+                    static_cast<int32_t>(line0[frame + tdm::send1_left]);
+            sc.right[0][i] =
+                    static_cast<int32_t>(line0[frame + tdm::send1_right]);
+            sc.left[1][i] =
+                    static_cast<int32_t>(line1[frame + tdm::send2_left]);
+            sc.right[1][i] =
+                    static_cast<int32_t>(line1[frame + tdm::send2_right]);
+        }
+        xQueueSend(send_queue, &sc, 0);
+        // Any finished wet chunks go into the ring at their sequence.
+        WetChunk wc;
+        while (xQueueReceive(wet_queue, &wc, 0) == pdTRUE) {
+            const size_t slot  = wc.seq % return_lag;
+            return_ring[slot]  = wc;
+            return_ready[slot] = true;
+        }
+
         const tdm::ReturnSource source =
                 status.source.load(std::memory_order_relaxed);
         tdm::build_return(line0, line1, back, source);
+        const size_t due = chunk_seq % return_lag;
+        const bool have_wet =
+                return_ready[due] && return_ring[due].seq == chunk_seq;
+        return_ready[due] = false;
         if (source == tdm::ReturnSource::effects) {
-            for (int i = 0; i < dma_frame_num; i++) {
-                const size_t frame =
-                        static_cast<size_t>(i) * tdm::slots_per_frame;
-                send1_l[i] =
-                        static_cast<int32_t>(line0[frame + tdm::send1_left]);
-                send1_r[i] =
-                        static_cast<int32_t>(line0[frame + tdm::send1_right]);
-                send2_l[i] =
-                        static_cast<int32_t>(line1[frame + tdm::send2_left]);
-                send2_r[i] =
-                        static_cast<int32_t>(line1[frame + tdm::send2_right]);
+            if (!have_wet) {
+                status.wet_misses.fetch_add(1, std::memory_order_relaxed);
             }
-            const int32_t *const left[2]  = {send1_l.data(), send2_l.data()};
-            const int32_t *const right[2] = {send1_r.data(), send2_r.data()};
-            effects_process_chunk(left, right, wet_l.data(), wet_r.data(),
-                                  dma_frame_num);
             for (int i = 0; i < dma_frame_num; i++) {
                 const size_t frame =
                         static_cast<size_t>(i) * tdm::slots_per_frame;
                 back[frame + tdm::return_left] =
-                        static_cast<uint32_t>(wet_l[i]);
+                        have_wet ? static_cast<uint32_t>(
+                                           return_ring[due].left[i])
+                                 : 0;
                 back[frame + tdm::return_right] =
-                        static_cast<uint32_t>(wet_r[i]);
+                        have_wet ? static_cast<uint32_t>(
+                                           return_ring[due].right[i])
+                                 : 0;
             }
         } else {
             tdm::delay_return(back, *delay_line);
         }
+        chunk_seq++;
 
         size_t written        = 0;
         const esp_err_t wrote = i2s_channel_write(
@@ -266,10 +325,12 @@ int cmd_tdm(int argc, char **argv) {
 
     const unsigned long frames = status.frames.load(std::memory_order_relaxed);
     const unsigned long gaps   = status.gaps.load(std::memory_order_relaxed);
+    const unsigned long misses =
+            status.wet_misses.load(std::memory_order_relaxed);
     std::printf(
-            "tdm: %lu frames, %lu gaps; the return echoes %s, "
+            "tdm: %lu frames, %lu gaps, %lu wet misses; the return echoes %s, "
             "%lu ms delayed\n",
-            frames, gaps,
+            frames, gaps, misses,
             source_name(status.source.load(std::memory_order_relaxed)),
             static_cast<unsigned long>(delay_line->delay() / frames_per_ms));
     const auto word = [](int index) {
@@ -347,8 +408,20 @@ void tdm_link_init(void) {
     ESP_ERROR_CHECK(i2s_channel_enable(rx0_handle));
     ESP_ERROR_CHECK(i2s_channel_enable(rx1_handle));
 
+    send_queue = xQueueCreate(queue_depth, sizeof(SendChunk));
+    wet_queue  = xQueueCreate(queue_depth, sizeof(WetChunk));
+    if (send_queue == nullptr || wet_queue == nullptr) {
+        ESP_ERROR_CHECK(ESP_ERR_NO_MEM);
+    }
     console_register(&tdm_command);
+    // The bus task on core 0; the effects (and the reverb's FFT blocks) on
+    // core 1, so the I2S feed is never held up by them.
     if (xTaskCreate(tdm_task, "tdm_link", 6144, nullptr, 5, nullptr)
+        != pdPASS) {
+        ESP_ERROR_CHECK(ESP_ERR_NO_MEM);
+    }
+    if (xTaskCreatePinnedToCore(effects_task, "effects", 6144, nullptr, 5,
+                                nullptr, 1)
         != pdPASS) {
         ESP_ERROR_CHECK(ESP_ERR_NO_MEM);
     }
