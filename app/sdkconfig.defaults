@@ -16,10 +16,10 @@ CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_USE_MALLOC=y
 
-# One of the chip's two cores. The firmware is written for one core, where
-# only one task runs at a time; whether the state its tasks share holds with
-# two of them running at once has not been examined.
-CONFIG_FREERTOS_UNICORE=y
+# Both of the chip's two cores: the TDM bus task on core 0, the effects
+# (the reverb's FFT blocks among them) on core 1. State shared across the
+# two is either behind a spinlock (the effects scene, the tempo clock) or
+# passed by queue (the sends and the wet return, tdm_link.cpp).
 
 # The console is on the module's CH343 USB-to-UART bridge, the socket marked
 # COM: UART0 on GPIO43 and GPIO44 at 115200, the rate the ROM prints its boot
