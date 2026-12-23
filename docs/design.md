@@ -24,7 +24,7 @@ MIDI in ──► ESP32-S3 ──SPI master──► Tang Nano 20K (GW2AR-18C)
                                          ──► I2S @ 96 kHz ──► DAC module ──► line out
                                          ──► S/PDIF @ 96 kHz, coaxial
                                          ──► S/PDIF @ 48 kHz, the lab's optical capture
-                                         ◄──► TDM audio @ 96 kHz with the ESP32: the
+                                         ◄──► TDM audio @ 48 kHz with the ESP32: the
                                               output and two stereo effects sends go
                                               out, the effects return comes back
 ```
@@ -171,13 +171,15 @@ MIDI in ──► ESP32-S3 ──SPI master──► Tang Nano 20K (GW2AR-18C)
   listening path; the 48 kHz stream on pin 86, a TOSLINK into the lab
   computer's ICUSBAUDIO7D optical input, is the lab's bit-perfect capture
   (tone −0.0 dBFS on the exact FFT bin, tone-off capture bit-exact zeros).
-  **Everything inside the FPGA runs at 96 kHz**; only the
-  48 kHz tap decimates by 2, through a 63-tap half-band FIR
-  (`rtl/dsp/halfband_decimator.sv`): flat to 20 kHz, 78 dB down
-  from 28 kHz, computed serially with one multiplier and a 64-sample
-  history in the shadow SRAM. The pair average it replaced (a 2-tap
-  boxcar, 3 dB down at 24 kHz) let the upper partials fold back into
-  the band as inharmonic mirrors.
+  **Everything inside the FPGA runs at 96 kHz.** What leaves it at
+  48 kHz (this tap, and the bus to the ESP32) comes down by 2, and the
+  effects return, which arrives at 48 kHz, goes up by 2, all through one
+  63-tap half-band FIR (`rtl/dsp/halfband_resampler.sv`): flat to
+  20 kHz, 78 dB down from 28 kHz, computed serially with one multiplier
+  and a history a word in the shadow SRAM. A plainer change of rate (a
+  pair's average on the way down, a repeat or a mean on the way up) is
+  only a few dB down at 24 kHz, so the upper partials fold back into the
+  band as inharmonic mirrors, or stand above it as images.
 - Sample rate **96 kHz**; SYSCLK **73.728 MHz = 768 × 96 kHz**, from
   the board's MS5351 CLK0 on FPGA package pin 10.
 - Per-board one-time setup: `pll_clk O0=73728K -s` (whole kHz only —
@@ -428,10 +430,11 @@ subtract = linear scaling) and just gains a sensitivity amount.
 - Both latch the same stereo mix on the timebase's sample tick.
 - **The TDM bus to the ESP32** (`rtl/tdm/tdm_transceiver.sv`): the output
   and the two effects sends go to the ESP32, and an effects return comes
-  back. The FPGA makes the bit clock (pin 31, sysclk/6 = 12.288 MHz) and
-  the word select (pin 30, 96 kHz, half a frame low and half high). A
-  frame is one sample: four 32-bit slots a line, MSB first, in I2S
-  timing, which is the Philips format of ESP-IDF's TDM mode.
+  back. The FPGA makes the bit clock (pin 31, sysclk/12 = 6.144 MHz) and
+  the word select (pin 30, 48 kHz, half a frame low and half high). A
+  frame is one 48 kHz sample: four 32-bit slots a line, MSB first, in I2S
+  timing, which is the Philips format of ESP-IDF's TDM mode. The words
+  are the resampler's, each one 48 kHz sample on its way, down or up.
 
   | Slot | 0 | 1 | 2 | 3 |
   |---|---|---|---|---|
@@ -441,8 +444,9 @@ subtract = linear scaling) and just gains a sensitivity amount.
 
   A pair has its left word in the frame's first half and its right in the
   second, in the two slots an I2S receiver reads, so each line is also an
-  I2S stream of its first pair. The output is the sample the S/PDIF and
-  I2S outputs carry, its 24 bits at the top of the slot. A send is its
+  I2S stream of its first pair. The output is the sample the 48 kHz
+  S/PDIF output carries, its 24 bits at the top of the slot and the
+  filter's own fraction in the 8 below. A send is its
   sum as it stands, Q18.14 in 32 bits, and the return has the same
   format. The return joins the mix at the master limiter's input: the
   mix (Q4.14 + guard) and the return (Q18.14) share the 14 fraction

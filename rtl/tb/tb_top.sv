@@ -24,11 +24,11 @@
 //   5. every other status slot reads the signal it packs (the passes,
 //      the limiter's envelope, the probe pair, the stream's frames)
 //   6. silence: with every pointer at the zero word, every output
-//      carries zeros on both channels (the 48 kHz one after its
-//      decimator's unreset delay line has flushed)
+//      carries zeros on both channels (the 48 kHz one from the reset
+//      on: the resampler holds its outputs until its histories are its own)
 //   7. the test tone: I2S and the 96 kHz S/PDIF carry the sine table at
 //      a stride of 16, bit-exact, both channels; the 48 kHz S/PDIF
-//      carries it through the decimator with a 32-frame period and the
+//      carries it through the resampler with a 32-frame period and the
 //      extremes within 1 % of the tone's
 //   8. the data stream on the 48 kHz output: the frames slot climbs as
 //      the transmitter counts, and the output is no longer silence
@@ -44,16 +44,18 @@
 //      first send's sum the mix's and the second's half of it, their
 //      right sides silent; CTRL's monitor puts each on the outputs in the
 //      mix's place, round the limiter, and gives the mix back
-//  12. the TDM bus, with the right side sounding at half the left so
-//      that no two slots carry one word: every slot of both lines out
-//      is top's word for it (the output, the two sends, zeros in the
-//      two slots left over), read at the bit clock's rising edges by a
-//      decoder that counts 128 of them a frame; a sender on the line in
-//      that follows the two clocks gives a pair a frame, which top
-//      holds as its return, slot for slot, and CTRL's monitor puts on
+//  12. the TDM bus, a frame a 48 kHz sample, with the right side
+//      sounding at half the left so that no two slots carry one word:
+//      every slot of both lines out is the resampler's word for it (the
+//      output, the two sends, zeros in the two slots left over), read at
+//      the bit clock's rising edges by a decoder that counts 128 of them
+//      a frame; a sender on the line in that follows the two clocks
+//      gives a pair a frame, which top holds slot for slot and takes up
+//      to 96 kHz, where every second sample is the pair of 16 frames
+//      before (the half-band's centre tap), and CTRL's monitor puts on
 //      the outputs at a send's scale, clipped where it passes the rails
 //
-// About 13 ms of chip time, two seconds under Verilator.
+// About 16 ms of chip time, three seconds under Verilator.
 //------------------------------------------------------------------------
 `timescale 1ns / 1ps
 `default_nettype none
@@ -325,6 +327,11 @@ module tb_top;
     integer return_frames = 0;
     logic [TDM_FRAME_BITS-1:0] return_frame = '0;
     logic signed [TDM_SLOT_BITS-1:0] return_left_sent = '0, return_right_sent = '0;   // the pair of the frame on the line
+    localparam int RETURN_FRAMES = 4096;     // more frames than the run has
+    localparam int RETURN_DELAY  = 16;       // frames from the line in to the return's every second sample
+    logic signed [TDM_SLOT_BITS-1:0] sent_left [RETURN_FRAMES], sent_right [RETURN_FRAMES];   // every frame's pair
+    logic frame_began = 0;                   // the 96 kHz sample under way began a frame of the bus
+    always @(posedge sysclk) if (dut.sample_tick) frame_began <= dut.sample_tick48;
     function automatic logic signed [TDM_SLOT_BITS-1:0] return_word(input integer frame, input logic right);
         if (frame % 16 == 5) return_word = right ? 32'sh8000_0000 : 32'sh7FFF_FFFF;
         else                 return_word = right ? -(32'sd2000 + 32'sd53 * frame) : 32'sd1000 + 32'sd37 * frame;
@@ -348,13 +355,13 @@ module tb_top;
         tdm_bck_q <= tdm_bck;
         tdm_ws_q  <= tdm_ws;
         if (dut.slot == 10'd20) begin
-            tdm_expect[0][0] <= {dut.out_left, 8'b0};
-            tdm_expect[0][1] <= dut.send_left[0];
-            tdm_expect[0][2] <= {dut.out_right, 8'b0};
-            tdm_expect[0][3] <= dut.send_right[0];
-            tdm_expect[1][0] <= dut.send_left[1];
+            tdm_expect[0][0] <= dut.words_48[0];       // the output's pair
+            tdm_expect[0][1] <= dut.words_48[2];       // the first send's
+            tdm_expect[0][2] <= dut.words_48[1];
+            tdm_expect[0][3] <= dut.words_48[3];
+            tdm_expect[1][0] <= dut.words_48[4];       // the second send's
             tdm_expect[1][1] <= '0;
-            tdm_expect[1][2] <= dut.send_right[1];
+            tdm_expect[1][2] <= dut.words_48[5];
             tdm_expect[1][3] <= '0;
         end
         if (tdm_bck && !tdm_bck_q) begin
@@ -387,6 +394,8 @@ module tb_top;
                     return_right_sent = '0;
                 end
                 return_frame      = {return_left_sent, 32'hA5A5_5A5A, return_right_sent, 32'h5A5A_A5A5};
+                sent_left[return_frames]  = return_left_sent;
+                sent_right[return_frames] = return_right_sent;
                 return_frames    <= return_frames + 1;
             end
             tdm_esp_d0      <= return_frame[TDM_FRAME_BITS - 1 - next];
@@ -494,9 +503,10 @@ module tb_top;
     integer j;
     integer send_faults;
     logic signed [SUM_W-1:0] send_whole, send_half;   // the mix's sum as a send's, and half of it
-    integer return_faults, return_clipped;
+    integer return_faults, return_clipped, delay_faults;
     integer mix_faults, mix_clamped;
     logic signed [25:0] prev_mix_left, prev_mix_right;
+    logic signed [SUM_W-1:0] prev_return_left, prev_return_right;
 
     initial begin
         #1 rst = 1;                         // the falling edge of rst_n the async resets need
@@ -574,8 +584,8 @@ module tb_top;
         checkn("the build hash slot ignores a write", value[31:0], `BUILD_HASH);
 
         $display("--- 6. silence on every output: every pointer at the zero word ---");
-        // the 48 kHz path first flushes the decimator's delay line, which has no reset
-        // and starts at the run's random: 32 frames for 63 taps
+        // the 48 kHz side is silent from the reset: the resampler's histories have none and
+        // start at the run's random, and it holds its outputs until they are its own
         wait (i2s_nl >= 64 && i2s_nr >= 64 && frames96 >= 64 && frames48 >= 80);
         check_silence("I2S left", i2s_l, 0, 64);
         check_silence("I2S right", i2s_r, 0, 64);
@@ -797,14 +807,14 @@ module tb_top;
             for (int slot = 0; slot < TDM_SLOTS; slot++) tdm_sounding[line][slot] = 0;
         end
         tdm_checking = 1;
-        repeat (64 * 768) @(posedge sysclk);
+        repeat (64 * 1536) @(posedge sysclk);
         tdm_checking = 0;
-        checkn("every slot of both lines out is top's word for it", tdm_faults, 0);
+        checkn("every slot of both lines out is the resampler's word for it", tdm_faults, 0);
         checkn("every frame is 128 bit clocks from one fall of the word select to the next", tdm_length_faults, 0);
         if (tdm_slots_checked < 63 * TDM_LINES * TDM_SLOTS) begin
-            $display("FAIL: %0d slots read off the bus in 64 samples (expect %0d)", tdm_slots_checked, 64 * TDM_LINES * TDM_SLOTS);
+            $display("FAIL: %0d slots read off the bus in 64 frames (expect %0d)", tdm_slots_checked, 64 * TDM_LINES * TDM_SLOTS);
             errors = errors + 1;
-        end else $display("pass: %0d slots read off the bus in 64 samples", tdm_slots_checked);
+        end else $display("pass: %0d slots read off the bus in 64 frames", tdm_slots_checked);
         j = 0;
         for (int slot = 0; slot < TDM_SLOTS; slot++) if (tdm_sounding[0][slot] < 56) j++;
         if (tdm_sounding[1][0] < 56 || tdm_sounding[1][2] < 56) j++;
@@ -815,44 +825,66 @@ module tb_top;
         end else $display("pass: the note sounds in the output's and both sends' slots, both sides");
         checkn("the second line's two slots left over carry zeros", tdm_sounding[1][1] + tdm_sounding[1][3], 0);
         // the return: what the bench's sender put on the line in, held slot for slot at the
-        // tick, summed with the mix at the master limiter's input
+        // frame's end, taken up to 96 kHz and summed with the mix at the master limiter's
+        // input. Every second sample at 96 kHz is the half-band's centre tap alone: the pair
+        // the line carried RETURN_DELAY frames before, bit for bit (the samples between are
+        // tb_halfband's to check).
         return_driving = 1;
-        repeat (2 * 768) @(posedge sysclk);
+        repeat ((RETURN_DELAY + 4) * 1536) @(posedge sysclk);
         return_faults = 0;
+        delay_faults = 0;
         send_faults = 0;
         mix_faults = 0;
         mix_clamped = 0;
-        for (int k = 0; k < 48; k++) begin
+        for (int k = 0; k < 96; k++) begin
             do @(posedge sysclk); while (dut.slot != 10'd2);
-            if (dut.return_left !== return_left_sent || dut.return_right !== return_right_sent) return_faults++;
-            if (dut.sample_left !== dut.limited_left || dut.sample_right !== dut.limited_right) send_faults++;
-            // master_left is the sum registered at the tick: the mix that mix_left held a
-            // sample ago and the return word the frame ending at that tick carried
-            if (k > 0) begin
-                if (dut.master_left !== limiter_input_expect(prev_mix_left, return_left_sent) ||
-                    dut.master_right !== limiter_input_expect(prev_mix_right, return_right_sent)) mix_faults++;
+            if (frame_began) begin
+                // the frame that ended at this sample's tick is the last the sender began
+                if (dut.return_48[0] !== sent_left[return_frames - 1] || dut.return_48[1] !== sent_right[return_frames - 1]) return_faults++;
+                if (dut.return_left !== sent_left[return_frames - 1 - RETURN_DELAY] ||
+                    dut.return_right !== sent_right[return_frames - 1 - RETURN_DELAY]) delay_faults++;
             end
-            prev_mix_left  = dut.mix_left;
-            prev_mix_right = dut.mix_right;
+            if (dut.sample_left !== dut.limited_left || dut.sample_right !== dut.limited_right) send_faults++;
+            // master_left is the sum registered at the tick: the mix and the return that
+            // mix_left and return_left held a sample ago
+            if (k > 0) begin
+                if (dut.master_left !== limiter_input_expect(prev_mix_left, prev_return_left) ||
+                    dut.master_right !== limiter_input_expect(prev_mix_right, prev_return_right)) mix_faults++;
+            end
+            prev_mix_left     = dut.mix_left;
+            prev_mix_right    = dut.mix_right;
+            prev_return_left  = dut.return_left;
+            prev_return_right = dut.return_right;
             if (dut.master_left === 26'sh1FFFFFF || dut.master_left === 26'sh2000000) mix_clamped++;
             if (dut.master_right === 26'sh1FFFFFF || dut.master_right === 26'sh2000000) mix_clamped++;
         end
-        checkn("the return is the pair the line in carried, frame for frame", return_faults, 0);
+        checkn("the return's pair is the pair the line in carried, frame for frame", return_faults, 0);
+        checkn("the return at 96 kHz: every second sample the pair of 16 frames before", delay_faults, 0);
         checkn("the limiter's input is the mix plus the return, clamped to its rails", mix_faults, 0);
-        checkn("the rail-sized return words clamp the limiter's input, both sides", mix_clamped, 6);
+        if (mix_clamped < 6) begin
+            $display("FAIL: the rail-sized return words clamp the limiter's input, both sides: %0d samples clamped, at least 6 wanted", mix_clamped);
+            errors = errors + 1;
+        end else $display("pass: the rail-sized return words clamp the limiter's input, both sides (%0d samples)", mix_clamped);
         checkn("the outputs carry the limiter's sample while the return comes in", send_faults, 0);
         write_dwords[0] = 36'(MONITOR_RETURN) << CTRL_MONITOR_LOW;
         write_burst(MAP_CTRL, 1, 1);
-        repeat (2 * 768) @(posedge sysclk);
+        repeat (2 * 1536) @(posedge sysclk);
         return_faults = 0;
+        delay_faults = 0;
         return_clipped = 0;
-        for (int k = 0; k < 48; k++) begin
+        for (int k = 0; k < 96; k++) begin
             do @(posedge sysclk); while (dut.slot != 10'd2);
-            if (dut.sample_left !== monitor_sample(return_left_sent) || dut.sample_right !== monitor_sample(return_right_sent)) return_faults++;
+            if (dut.sample_left !== monitor_sample(dut.return_left) || dut.sample_right !== monitor_sample(dut.return_right)) return_faults++;
+            if (frame_began && (dut.sample_left !== monitor_sample(sent_left[return_frames - 1 - RETURN_DELAY]) ||
+                                dut.sample_right !== monitor_sample(sent_right[return_frames - 1 - RETURN_DELAY]))) delay_faults++;
             if (dut.sample_left === 24'sh7FFFFF && dut.sample_right === 24'sh800000) return_clipped++;
         end
         checkn("the return on the outputs: its pair at the monitor's scale", return_faults, 0);
-        checkn("the pairs past the rails among them, clipped at both", return_clipped, 3);
+        checkn("every second sample of it the pair the line carried 16 frames before", delay_faults, 0);
+        if (return_clipped < 3) begin
+            $display("FAIL: the pairs past the rails clip at both rails: %0d samples, at least 3 wanted", return_clipped);
+            errors = errors + 1;
+        end else $display("pass: the pairs past the rails clip at both rails (%0d samples)", return_clipped);
         write_dwords[0] = 36'(MONITOR_MIX) << CTRL_MONITOR_LOW;
         write_burst(MAP_CTRL, 1, 1);
 

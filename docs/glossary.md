@@ -84,8 +84,9 @@ a bit count follows only where a reader needs it.
 - **delay line** — a fixed delay of N clocks built in shadow SRAM
   (`delay_line.sv`).
 - **half-band tap** — the 48 kHz TOSLINK output: the 96 kHz stream
-  decimated by two through a 63-tap half-band FIR
-  (`halfband_decimator.sv`). The lab's capture path.
+  brought down by two through a 63-tap half-band FIR
+  (`halfband_resampler.sv`, which also makes the bus's words). The lab's
+  capture path.
 - **resonance limiter** — the feedback limiter around each partial's filter
   (`partial_pipeline.sv`, section L): the filter's output over a threshold
   turns the oscillator down, in the master's form, with the attack matched to

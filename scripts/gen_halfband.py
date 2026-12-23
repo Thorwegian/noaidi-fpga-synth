@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-# The 48 kHz path's decimator: a half-band FIR, 96 -> 48 kHz.
+# The 48 kHz side's resampler: a half-band FIR, 96 -> 48 kHz and back.
 #
 #   Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 #   License: CERN-OHL-S v2
@@ -13,7 +13,7 @@
 # The taps are stored Q1.17 (18 bits, two's complement, the centre 0x10000
 # = 65536), one line a tap, 64 lines (the 64th is zero) so that the RTL
 # indexes them by tap number with a 6-bit counter
-# (rtl/dsp/halfband_decimator.sv). The quantised filter's own response is
+# (rtl/dsp/halfband_resampler.sv). The quantised filter's own response is
 # printed: the passband ripple to 20 kHz and the stopband from 28 kHz.
 # tools/lab/spdif_capture.py takes the same taps from quantised_taps(), so
 # its model of the hardware needs no build product.

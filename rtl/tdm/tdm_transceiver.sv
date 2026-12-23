@@ -25,11 +25,13 @@
 //   - a slot's word goes MSB first, and the slots follow each other
 //     with no bit between them
 //
-// Every flip-flop runs on the system clock. The timebase's cell_tick is
-// the bit's boundary (CLOCKS_PER_BIT system clocks, 12.288 MHz) and its
-// sample_tick the frame's (one frame a sample), as for the S/PDIF
-// transmitter: the bit clock is a register that falls at the boundary and
-// rises CLOCKS_PER_BIT/2 clocks on, and it clocks nothing in this chip.
+// Every flip-flop runs on the system clock. The caller's bit_tick is the
+// bit's boundary, CLOCKS_PER_BIT system clocks apart, and its sample_tick
+// the frame's, CLOCKS_PER_FRAME apart: a pair of the timebase's ticks, as
+// for the S/PDIF transmitters (the bus to the ESP32 runs on the 48 kHz
+// pair, a bit of 12 clocks, 6.144 MHz). The bit clock is a register that
+// falls at the boundary and rises CLOCKS_PER_BIT/2 clocks on, and it
+// clocks nothing in this chip.
 //
 // The circuits are the specification's (section 6, figures 5 and 6) with
 // their clock replaced by an enable at the same edge, and extended in one
@@ -61,13 +63,14 @@ module tdm_transceiver #(
     parameter int SLOT_BITS      = 32,
     parameter int TRANSMIT_LINES = 2,
     parameter int RECEIVE_LINES  = 1,
-    parameter int CLOCKS_PER_BIT = synth_pkg::CELL_DIV,
-    parameter int RECEIVE_PHASE  = CLOCKS_PER_BIT / 2
+    parameter int CLOCKS_PER_BIT   = synth_pkg::CELL_DIV,
+    parameter int CLOCKS_PER_FRAME = synth_pkg::CYCLES_PER_SAMPLE,
+    parameter int RECEIVE_PHASE    = CLOCKS_PER_BIT / 2
 ) (
     input  logic clk,
     input  logic rst_n,
-    input  logic sample_tick,   // the frame's boundary: the timebase's
-    input  logic bit_tick,      // the bit's boundary: the timebase's cell_tick
+    input  logic sample_tick,   // the frame's boundary: a sample tick of the timebase's
+    input  logic bit_tick,      // the bit's boundary: the cell tick that goes with it
 
     input  logic [TRANSMIT_LINES-1:0][SLOTS-1:0][SLOT_BITS-1:0] transmit_words,
     output logic [RECEIVE_LINES-1:0][SLOTS-1:0][SLOT_BITS-1:0]  received_words,
@@ -90,8 +93,8 @@ module tdm_transceiver #(
         $error("tdm_transceiver: the word select halves the frame, so SLOTS is even");
     if (CLOCKS_PER_BIT < 2 || CLOCKS_PER_BIT % 2 != 0)
         $error("tdm_transceiver: the bit clock is half low and half high, so CLOCKS_PER_BIT is even");
-    if (SLOTS * SLOT_BITS * CLOCKS_PER_BIT != synth_pkg::CYCLES_PER_SAMPLE)
-        $error("tdm_transceiver: a frame is one sample");
+    if (SLOTS * SLOT_BITS * CLOCKS_PER_BIT != CLOCKS_PER_FRAME)
+        $error("tdm_transceiver: a frame is one sample of the bus");
     if (RECEIVE_PHASE < 1 || RECEIVE_PHASE >= CLOCKS_PER_BIT)
         $error("tdm_transceiver: a line in is read inside its bit");
 

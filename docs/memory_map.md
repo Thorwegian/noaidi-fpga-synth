@@ -60,7 +60,7 @@ flowchart TD
         PIPE --> LIM["master limiter + clip"]
         LIM --> LPF["output low-pass"]
         LPF --> OUT96["96 kHz S/PDIF + I2S master"]
-        LPF --> DEC["half-band decimator ÷ 2"]
+        LPF --> DEC["half-band resampler ÷ 2"]
         DEC --> OUT48["48 kHz S/PDIF (pin 86, the lab's TOSLINK)"]
         STREAM["data stream (CTRL[3])"] --> OUT48
     end

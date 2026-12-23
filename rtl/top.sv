@@ -420,9 +420,55 @@ module top (
     );
 
     //----------------------------------------------------------------
+    // The 48 kHz side (dsp/halfband_resampler.sv). What leaves the
+    // chip at 48 kHz, the output's pair and the sends' pairs, comes
+    // down from 96 kHz, and the effects return, which arrives at
+    // 48 kHz, goes up to it: all through one 63-tap half-band FIR, flat
+    // to 20 kHz and 78 dB down from 28 kHz, on one multiplier. The
+    // words are the bus's 32 bits: the output with its 24 bits at the
+    // top, a send and the return as their sums stand, Q18.14. A word is
+    // one 48 kHz sample on its way, down or up.
+    //----------------------------------------------------------------
+    localparam int WORD_W     = 32;
+    localparam int WORDS_DOWN = 2 + 2 * synth_pkg::SENDS;   // the output's pair, then each send's
+    localparam int WORDS_UP   = 2;                          // the return's pair
+
+    if (synth_pkg::SUM_W != WORD_W)
+        $error("top: a send's sum is a word of the 48 kHz side");
+
+    logic signed [WORDS_DOWN-1:0][WORD_W-1:0] words_96, words_48;
+    logic signed [WORDS_UP-1:0][WORD_W-1:0]   return_48, return_96;
+    always_comb begin
+        words_96[0] = {out_left, 8'b0};
+        words_96[1] = {out_right, 8'b0};
+        for (int send = 0; send < synth_pkg::SENDS; send++) begin
+            words_96[2 + 2 * send]     = send_left[send];
+            words_96[2 + 2 * send + 1] = send_right[send];
+        end
+    end
+
+    halfband_resampler #(
+        .DOWN   (WORDS_DOWN),
+        .UP     (WORDS_UP),
+        .WORD_W (WORD_W)
+    ) u_resampler (
+        .clk           (sysclk),
+        .rst_n         (rst_n),
+        .sample_tick   (sample_tick),
+        .sample_tick48 (sample_tick48),
+        .down_in       (words_96),
+        .down_out      (words_48),
+        .up_in         (return_48),
+        .up_out        (return_96)
+    );
+    assign return_left  = return_96[0];
+    assign return_right = return_96[1];
+
+    //----------------------------------------------------------------
     // The TDM bus to the ESP32 (tdm/tdm_transceiver.sv): a frame a
-    // sample, four 32-bit slots a line, two lines out and one in, this
-    // chip making the bit clock and the word select.
+    // 48 kHz sample, four 32-bit slots a line, two lines out and one
+    // in, this chip making the bit clock (6.144 MHz) and the word
+    // select.
     //
     //   slot              0             1             2              3
     //   tdm_apu_d[0]   output left   send 1 left   output right   send 1 right
@@ -431,24 +477,22 @@ module top (
     //
     // A stereo pair has its left word in the frame's first half and its
     // right in the second, in the slots an I2S receiver reads, so each
-    // line is also an I2S stream of its first pair. The output is the
-    // sample the S/PDIF and I2S outputs carry, its 24 bits at the top of
-    // the slot; a send is its sum as it stands, Q18.14, and the return
-    // has the sends' format.
+    // line is also an I2S stream of its first pair. The words are the
+    // resampler's: the output is the sample the 48 kHz S/PDIF output
+    // carries in its top 24 bits, with the filter's own fraction in the 8
+    // below; a send is its sum, Q18.14, and the return has the sends'
+    // format.
     //
-    // The words out hold from one frame's first slot to its last: the
-    // output changes with the tick or a clock after it, a send with the
-    // tick, and the transceiver takes slot 0 CELL_DIV clocks after it.
-    // The return's pair is read at the tick, when slots 0 and 2 are both
-    // the frame's that ends there.
+    // The words out change at the 48 kHz tick and hold for the frame,
+    // and the transceiver takes slot 0 a bit after the tick. The
+    // return's pair is read at the tick, when slots 0 and 2 are both the
+    // frame's that ends there.
     //----------------------------------------------------------------
     localparam int TDM_SLOTS     = 4;
-    localparam int TDM_SLOT_BITS = 32;
+    localparam int TDM_SLOT_BITS = WORD_W;
     localparam int TDM_LINES_OUT = 2;
     localparam int TDM_LINES_IN  = 1;
 
-    if (synth_pkg::SUM_W != TDM_SLOT_BITS)
-        $error("top: a send's sum fills a slot of the TDM bus");
     if (synth_pkg::SENDS != 2)
         $error("top: the TDM bus's slots are laid out for two sends");
 
@@ -456,31 +500,36 @@ module top (
     logic [TDM_LINES_IN-1:0][TDM_SLOTS-1:0][TDM_SLOT_BITS-1:0]  tdm_words_in;
     always_comb begin
         tdm_words_out       = '0;
-        tdm_words_out[0][0] = {out_left, 8'b0};
-        tdm_words_out[0][1] = send_left[0];
-        tdm_words_out[0][2] = {out_right, 8'b0};
-        tdm_words_out[0][3] = send_right[0];
-        tdm_words_out[1][0] = send_left[1];
-        tdm_words_out[1][2] = send_right[1];
+        tdm_words_out[0][0] = words_48[0];
+        tdm_words_out[0][1] = words_48[2];
+        tdm_words_out[0][2] = words_48[1];
+        tdm_words_out[0][3] = words_48[3];
+        tdm_words_out[1][0] = words_48[4];
+        tdm_words_out[1][2] = words_48[5];
     end
-    assign return_left  = tdm_words_in[0][0];
-    assign return_right = tdm_words_in[0][2];
+    assign return_48[0] = tdm_words_in[0][0];
+    assign return_48[1] = tdm_words_in[0][2];
 
     tdm_transceiver #(
-        .SLOTS          (TDM_SLOTS),
-        .SLOT_BITS      (TDM_SLOT_BITS),
-        .TRANSMIT_LINES (TDM_LINES_OUT),
-        .RECEIVE_LINES  (TDM_LINES_IN),
-        // The return line's sample point: 5 system clocks into the bit (68
-        // of its 81 ns). The ESP32 sends as a slave and its data arrives
-        // late in the bit; read at the middle (3 clocks) the return words
-        // carried a 1261 Hz disturbance. 5 is the latest of the six clocks.
-        .RECEIVE_PHASE  (5)
+        .SLOTS            (TDM_SLOTS),
+        .SLOT_BITS        (TDM_SLOT_BITS),
+        .TRANSMIT_LINES   (TDM_LINES_OUT),
+        .RECEIVE_LINES    (TDM_LINES_IN),
+        .CLOCKS_PER_BIT   (2 * synth_pkg::CELL_DIV),
+        .CLOCKS_PER_FRAME (2 * synth_pkg::CYCLES_PER_SAMPLE),
+        // The return line's sample point: 9 system clocks into the bit
+        // (122 of its 163 ns). The ESP32 sends as a slave and its data
+        // arrives late: measured with a bit of 6 clocks, the return words
+        // read 3 clocks in (41 ns) carried a 1261 Hz disturbance and read
+        // 5 clocks in (68 ns) they were clean. So a bit is on the line from
+        // about 5 clocks after the bit clock falls until that long after
+        // its next fall, 12 clocks on: 9 is well inside both ends.
+        .RECEIVE_PHASE    (9)
     ) u_tdm (
         .clk             (sysclk),
         .rst_n           (rst_n),
-        .sample_tick     (sample_tick),
-        .bit_tick        (cell_tick),
+        .sample_tick     (sample_tick48),
+        .bit_tick        (cell_tick48),
         .transmit_words  (tdm_words_out),
         .received_words  (tdm_words_in),
         .received_strobe (),
@@ -497,26 +546,14 @@ module top (
     // the 96 kHz stream on pin 27 is the listening path).
     // Two things can be on it:
     //
-    //  - the audio, decimated by two through the half-band FIR
-    //    (dsp/halfband_decimator.sv): 63 taps, flat to 20 kHz,
-    //    78 dB down from 28 kHz, computed once a 48 kHz sample from the
-    //    96 kHz samples with one multiplier. The pair average that was
-    //    here let everything above 24 kHz fold back into the band;
+    //  - the audio: the resampler's output pair, the top 24 bits of its
+    //    words;
     //  - the data stream (CTRL[3]): one 32-bit word a sample, the left
     //    channel's top 16 bits its high half and the right's its low
     //    half, straight onto the transmitter, unfiltered.
     //----------------------------------------------------------------
-    logic signed [23:0] dec48_l, dec48_r;
-    halfband_decimator u_decimator48 (
-        .clk           (sysclk),
-        .rst_n         (rst_n),
-        .sample_tick   (sample_tick),
-        .sample_tick48 (sample_tick48),
-        .in_left       (out_left),
-        .in_right      (out_right),
-        .out_left      (dec48_l),
-        .out_right     (dec48_r)
-    );
+    wire signed [23:0] dec48_l = words_48[0][WORD_W-1 -: 24];
+    wire signed [23:0] dec48_r = words_48[1][WORD_W-1 -: 24];
 
     logic [31:0] stream_word;
     logic [15:0] stream_frames;

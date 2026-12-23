@@ -5,7 +5,7 @@
 // tb_tdm_transceiver.sv — the TDM bus, as three receivers see it
 //
 // The transceiver as the bus instantiates it (two lines out, one in, four
-// 32-bit slots a line) on the timebase's ticks, its first line out looped
+// 32-bit slots a line) on the timebase's 48 kHz ticks, its first line out looped
 // back to its line in through LAG system clocks of delay, as a sender
 // that answers the bit clock late would be. Every word out is a register
 // written at the sample tick. Over NFRAMES frames:
@@ -41,7 +41,8 @@ module tb_tdm_transceiver;
     always #5 clk = ~clk;    // ratios are all internal; absolute rate is moot
 
     localparam int SLOTS = 4, SLOT_BITS = 32, TRANSMIT_LINES = 2, RECEIVE_LINES = 1;
-    localparam int CLOCKS_PER_BIT = synth_pkg::CELL_DIV;
+    localparam int CLOCKS_PER_BIT   = 2 * synth_pkg::CELL_DIV;            // the 48 kHz cell
+    localparam int CLOCKS_PER_FRAME = 2 * synth_pkg::CYCLES_PER_SAMPLE;   // the 48 kHz sample
     localparam int FRAME_BITS     = SLOTS * SLOT_BITS;
     localparam int NFRAMES        = 200;
     localparam int SETTLE         = 3;     // frames before every register on the bus is the bus's own
@@ -50,8 +51,8 @@ module tb_tdm_transceiver;
     logic sample_tick, cell_tick;
     timebase u_timebase (
         .clk(clk), .rst_n(rst_n),
-        .sample_tick(sample_tick), .cell_tick(cell_tick), .slot(),
-        .slot_issue(), .sample_tick48(), .cell_tick48(), .sample_tick24()
+        .sample_tick(), .cell_tick(), .slot(),
+        .slot_issue(), .sample_tick48(sample_tick), .cell_tick48(cell_tick), .sample_tick24()
     );
 
     // ---- the words, a new set at every tick ------------------------------
@@ -88,7 +89,8 @@ module tb_tdm_transceiver;
     wire [RECEIVE_LINES-1:0][SLOTS-1:0][SLOT_BITS-1:0] received_words;
 
     tdm_transceiver #(
-        .SLOTS(SLOTS), .SLOT_BITS(SLOT_BITS), .TRANSMIT_LINES(TRANSMIT_LINES), .RECEIVE_LINES(RECEIVE_LINES)
+        .SLOTS(SLOTS), .SLOT_BITS(SLOT_BITS), .TRANSMIT_LINES(TRANSMIT_LINES), .RECEIVE_LINES(RECEIVE_LINES),
+        .CLOCKS_PER_BIT(CLOCKS_PER_BIT), .CLOCKS_PER_FRAME(CLOCKS_PER_FRAME)
     ) u_bus (
         .clk(clk), .rst_n(rst_n), .sample_tick(sample_tick), .bit_tick(cell_tick),
         .transmit_words(transmit_words), .received_words(received_words), .received_strobe(received_strobe),
@@ -211,9 +213,9 @@ module tb_tdm_transceiver;
         // 4. the line in
         since_strobe <= since_strobe + 1;
         if (rst_n && received_strobe) begin
-            if (received_frame >= 0 && since_strobe != synth_pkg::CYCLES_PER_SAMPLE) begin
+            if (received_frame >= 0 && since_strobe != CLOCKS_PER_FRAME) begin
                 $display("FAIL line in: %0d system clocks between two strobes (expect %0d)",
-                         since_strobe, synth_pkg::CYCLES_PER_SAMPLE);
+                         since_strobe, CLOCKS_PER_FRAME);
                 errors++;
             end
             since_strobe   <= 1;
@@ -278,7 +280,7 @@ module tb_tdm_transceiver;
     end
 
     initial begin
-        #((NFRAMES + 20) * 768 * 10 * 2);
+        #((NFRAMES + 20) * CLOCKS_PER_FRAME * 10 * 2);
         $display("TIMEOUT: %0d frames decoded, %0d received, %0d by the I2S receiver", frames_decoded, frames_received, frames_witnessed);
         $finish;
     end

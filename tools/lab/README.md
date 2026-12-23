@@ -68,7 +68,7 @@ flowchart LR
   TOSLINK stream on pin 86 (`spdif48_out` in `rtl/constraints.cst`), not the
   96 kHz stream on pin 27, which is the listening path. The tap is there to
   measure what the engine computes, and that is why it halves
-  the rate through a half-band filter (`rtl/dsp/halfband_decimator.sv`; its
+  the rate through a half-band filter (`rtl/dsp/halfband_resampler.sv`; its
   figures are in `docs/design.md`): a product that the halving folded back
   would stand in the measurement as if the engine had made it.
 - **The capture card must be told which input to use.** The saved ALSA state

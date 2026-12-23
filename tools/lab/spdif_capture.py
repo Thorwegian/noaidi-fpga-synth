@@ -16,7 +16,7 @@ The known stream is the gateware's test tone until the data mode exists: a
 1500 Hz sine from the oscillator's quarter-wave table, enabled by MIDI CC 119,
 whose samples at 48 kHz repeat every 32 and whose values this script derives
 from `scripts/gen_sine_lut.py` and `rtl/dsp/osc_core.sv` with the same
-integer arithmetic, through the 48 kHz path's half-band decimator with its
+integer arithmetic, through the 48 kHz side's half-band resampler with its
 taps (from `scripts/gen_halfband.py`, the table's generator). Which 96 kHz sample is the newest at a
 48 kHz tick is either parity, so the tone has two possible phase sets;
 whichever matches is reported.
@@ -54,7 +54,7 @@ import numpy as np
 SAMPLE_RATE = 48000
 TONE_PERIOD = 32                 # samples at 48 kHz: phase step 2^19 of 2^24
 TONE_CC = 119
-HALFBAND_TAPS = 63               # rtl/dsp/halfband_decimator.sv
+HALFBAND_TAPS = 63               # rtl/dsp/halfband_resampler.sv
 LUT_ENTRIES = 256
 LUT_PEAK = (1 << 23) - 1
 
@@ -77,7 +77,7 @@ def tone_sample(phase, lut):
 
 
 def halfband_taps():
-    """The decimator's 63 taps, Q1.17 two's complement, from the table's own generator (scripts/gen_halfband.py)."""
+    """The resampler's 63 taps, Q1.17 two's complement, from the table's own generator (scripts/gen_halfband.py)."""
     here = os.path.dirname(os.path.abspath(__file__))
     spec = importlib.util.spec_from_file_location("gen_halfband", os.path.join(here, "..", "..", "scripts", "gen_halfband.py"))
     generator = importlib.util.module_from_spec(spec)
@@ -88,12 +88,13 @@ def halfband_taps():
 def tone_sequences():
     """The two candidate 32-sample sequences at 48 kHz.
 
-    The 48 kHz transmitter sends the half-band decimator's output
-    (rtl/dsp/halfband_decimator.sv): for each 48 kHz sample the 63 taps
-    over the top 18 bits of the 96 kHz samples back from the newest, rounded
-    half up to 24 bits and saturated, as the hardware does it; the card keeps
-    the top 16. Which 96 kHz sample is the newest at the 48 kHz tick is either
-    parity, so both are tried.
+    The 48 kHz transmitter sends the half-band resampler's output
+    (rtl/dsp/halfband_resampler.sv): for each 48 kHz sample the 63 taps
+    over the 96 kHz samples back from the newest, each as the bus's 32-bit
+    word (its 24 bits at the top), the sum rounded half up to 32 bits and
+    saturated, as the hardware does it; the transmitter takes the top 24 and
+    the card keeps the top 16. Which 96 kHz sample is the newest at the
+    48 kHz tick is either parity, so both are tried.
     """
     lut = sine_lut()
     taps = halfband_taps()
@@ -104,10 +105,10 @@ def tone_sequences():
     for parity, name in ((0, "even newest"), (1, "odd newest")):
         filtered = []
         for m in range(TONE_PERIOD):
-            acc = sum(taps[k] * (samples_96k[(2 * m + parity - k) % period_96k] >> 6) for k in range(HALFBAND_TAPS))
-            value = (acc + (1 << 10)) >> 11                          # Q1.35 -> Q0.24; Python's >> floors, as the RTL's >>>
-            value = max(-(1 << 23), min((1 << 23) - 1, value))
-            filtered.append(value >> 8)                               # the top 16 bits
+            acc = sum(taps[k] * (samples_96k[(2 * m + parity - k) % period_96k] << 8) for k in range(HALFBAND_TAPS))
+            value = (acc + (1 << 16)) >> 17                          # the taps' 17 fraction bits; Python's >> floors, as the RTL's >>>
+            value = max(-(1 << 31), min((1 << 31) - 1, value))
+            filtered.append(value >> 16)                              # the top 16 bits
         sequences[name] = np.array(filtered, dtype=np.int64)
     return sequences
 

@@ -50,7 +50,7 @@ MOD = \
 	$(TOP).sv \
 	dsp/timebase.sv \
 	dsp/shadow_ram.sv \
-	dsp/halfband_decimator.sv \
+	dsp/halfband_resampler.sv \
 	dsp/osc_core.sv \
 	spi/spi_bus.sv \
 	spdif/spdif_tx.sv \
@@ -409,10 +409,11 @@ obj_dir/tb_output_lpf/sim: dsp/output_lpf.sv tb/tb_output_lpf.sv Makefile
 sim-output-lpf: obj_dir/tb_output_lpf/sim
 	$(call run_sim,$<,tb/sim-output-lpf.out)
 
-# The 48 kHz decimator: the impulse response is the table at both parities, 1.5 kHz
-# passes within 0.02 dB, 30 kHz is 75 dB down, DC and full scale come through, both channels.
-obj_dir/tb_halfband/sim: dsp/shadow_ram.sv dsp/halfband_decimator.sv tb/tb_halfband.sv dsp/halfband_lut.hex Makefile
-	$(VERILATE) dsp/shadow_ram.sv dsp/halfband_decimator.sv tb/tb_halfband.sv
+# The 48 kHz side's resampler: every output of its six words down and two up is the
+# table's sum on noise, full scale and tones; 1.5 kHz passes within 0.02 dB both ways,
+# 30 kHz comes down 75 dB under, and the image of 20 kHz on the way up is 75 dB under it.
+obj_dir/tb_halfband/sim: $(PKG) dsp/shadow_ram.sv dsp/halfband_resampler.sv tb/tb_halfband.sv dsp/halfband_lut.hex Makefile
+	$(VERILATE) $(PKG) dsp/shadow_ram.sv dsp/halfband_resampler.sv tb/tb_halfband.sv
 sim-halfband: obj_dir/tb_halfband/sim
 	$(call run_sim,$<,tb/sim-halfband.out)
 
