@@ -324,19 +324,29 @@ part_widgets = [
 ]
 
 
-def fx_button(send, effect, name):
-    # SysEx op 0x20 (docs/midi_schema.md "SysEx"): send (1..2), effect
-    # 0 off, 1 delay, 2 reverb, 3 chorus.
-    w = sysex_button(f"fx_{send}_{name}",
-                     f"f0 7d 4e 4f 20 {send:02x} {effect:02x} f7")
-    w["id"] = f"fx_{send}_{name}"
-    w["label"] = f"S{send} {name.upper()}"
-    return w
+def fx_switch(send):
+    # A toggle group like the LFO destination switches: one of OFF, DELAY,
+    # REVERB, CHORUS lit, sending SysEx op 0x20 on change.
+    script = (
+        "var h = function (n) { var x = n.toString(16); "
+        "return x.length < 2 ? '0' + x : x; }\n"
+        f"send('{TARGET}', '/sysex', 'f0 7d 4e 4f 20 ' + h({send}) + ' ' "
+        "+ h(Math.round(value) & 127) + ' f7')\n"
+    )
+    w = {
+        "type": "switch",
+        "id": f"fx{send}_effect",
+        "label": False,
+        "values": {"OFF": 0, "DELAY": 1, "REVERB": 2, "CHORUS": 3},
+        "default": 2 if send == 1 else 1,
+        "bypass": True,
+        "onValue": script,
+        "expand": True,
+    }
+    return captioned(w, f"send {send} effect")
 
 
-def fx_param(send, param, caption, default=0):
-    # SysEx op 0x21: send, param, value; built in the widget's script from
-    # its knob value.
+def fx_param(send, tag, param, caption, default, lo=0, hi=127):
     script = (
         "var v = Math.round(value) & 127\n"
         "var h = function (n) { var x = n.toString(16); "
@@ -346,9 +356,9 @@ def fx_param(send, param, caption, default=0):
     )
     w = {
         "type": "knob",
-        "id": f"fx{send}_p{param}",
+        "id": f"fx{send}_{tag}_p{param}",
         "label": False,
-        "range": {"min": 0, "max": 127},
+        "range": {"min": lo, "max": hi},
         "decimals": 0,
         "default": default,
         "doubleTap": True,
@@ -362,14 +372,18 @@ def fx_param(send, param, caption, default=0):
 def fx_tab():
     widgets = []
     for s in (1, 2):
-        widgets.append(section(f"send {s} effect", [
-            fx_button(s, 0, "off"), fx_button(s, 1, "delay"),
-            fx_button(s, 2, "reverb"), fx_button(s, 3, "chorus"),
+        widgets.append(section(f"send {s} effect", [fx_switch(s)]))
+        widgets.append(section(f"send {s} reverb", [
+            fx_param(s, "rv", 0, f"Decay, 0.3-6 s (@{{fx{s}_rv_p0}})", 27),
+            fx_param(s, "rv", 1, f"Taps, 50-1000 (@{{fx{s}_rv_p1}})", 47),
         ]))
-        widgets.append(section(f"send {s} parameters", [
-            fx_param(s, 0, f"p0 time L / decay / rate (@{{fx{s}_p0}})"),
-            fx_param(s, 1, f"p1 time R / taps (@{{fx{s}_p1}})"),
-            fx_param(s, 2, f"p2 feedback (@{{fx{s}_p2}})"),
+        widgets.append(section(f"send {s} delay", [
+            fx_param(s, "dl", 0, f"Time L, 0-9 (@{{fx{s}_dl_p0}})", 2, 0, 9),
+            fx_param(s, "dl", 1, f"Time R, 0-9 (@{{fx{s}_dl_p1}})", 1, 0, 9),
+            fx_param(s, "dl", 2, f"Feedback, 0-95 % (@{{fx{s}_dl_p2}})", 47),
+        ]))
+        widgets.append(section(f"send {s} chorus", [
+            fx_param(s, "ch", 0, f"Rate, 0.05-2 Hz (@{{fx{s}_ch_p0}})", 36),
         ]))
     return {
         "type": "tab",
