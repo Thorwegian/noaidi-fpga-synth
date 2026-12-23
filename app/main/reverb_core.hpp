@@ -21,6 +21,7 @@
 #include "effects_core.hpp"
 
 #if defined(ESP_PLATFORM)
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 #endif
 
@@ -54,6 +55,14 @@ public:
 
     Reverb() {
         init_sine_table();
+        for (int i = 0; i < lines; i++) {
+            buf_[i] = alloc_line(base_[i] + 16);
+        }
+        for (int ch = 0; ch < 2; ch++) {
+            for (int a = 0; a < ap_count; a++) {
+                ap_buf_[ch][a] = alloc_line(ap_len[a] + 4);
+            }
+        }
         for (int i = 0; i < lines; i++) {
             lfo_inc_[i] = static_cast<uint32_t>(
                     (0.31f + 0.05f * static_cast<float>(i)) / reverb_rate
@@ -105,14 +114,20 @@ public:
     }
 
     void reset() {
-        std::fill(&buf_[0][0], &buf_[0][0] + lines * max_len, int16_t{0});
+        for (int i = 0; i < lines; i++) {
+            std::fill(buf_[i], buf_[i] + base_[i] + 16, int16_t{0});
+        }
         for (int i = 0; i < lines; i++) {
             w_[i]  = 0;
             z_[i]  = 0;
             ph_[i] = 0;
         }
-        std::fill(&ap_buf_[0][0][0],
-                  &ap_buf_[0][0][0] + 2 * ap_count * ap_max_len, int16_t{0});
+        for (int ch = 0; ch < 2; ch++) {
+            for (int a = 0; a < ap_count; a++) {
+                std::fill(ap_buf_[ch][a], ap_buf_[ch][a] + ap_len[a] + 4,
+                          int16_t{0});
+            }
+        }
         for (int ch = 0; ch < 2; ch++) {
             for (int a = 0; a < ap_count; a++) {
                 ap_w_[ch][a] = 0;
@@ -246,19 +261,30 @@ private:
     static constexpr int ap_max_len = 787 + 4;
     static constexpr int32_t mix15  = 11585; // 1/sqrt(8) Q15
     static constexpr int32_t ap_g15 = 21299; // 0.65 Q15
-    int16_t buf_[lines][max_len]    = {};
-    int w_[lines]                   = {};
-    int32_t z_[lines]               = {};
-    uint32_t ph_[lines]             = {};
-    uint32_t lfo_inc_[lines]        = {};
-    int32_t gain15_[lines]          = {};
-    int32_t damping15_              = 7209;
-    const int base_[lines] = {1427, 1619, 1879, 2137, 2411, 2689, 2971, 3253};
-    const int ap_len[ap_count]               = {211, 367, 541, 787};
-    const int sign_a[lines]                  = {1, 1, 1, 1, -1, -1, -1, -1};
-    const int sign_b[lines]                  = {1, 1, -1, -1, 1, -1, 1, -1};
-    int16_t ap_buf_[2][ap_count][ap_max_len] = {};
-    int ap_w_[2][ap_count]                   = {};
+    // The tank's storage lives on the heap (PSRAM on the chip): the
+    // Reverb object stays small enough for the engine to sit in internal
+    // RAM, where every sample's other state is then a cache hit.
+    static int16_t *alloc_line(std::size_t n) {
+#if defined(ESP_PLATFORM)
+        return static_cast<int16_t *>(
+                heap_caps_malloc(n * sizeof(int16_t), MALLOC_CAP_SPIRAM));
+#else
+        return new int16_t[n]();
+#endif
+    }
+    int16_t *buf_[lines]     = {};
+    int w_[lines]            = {};
+    int32_t z_[lines]        = {};
+    uint32_t ph_[lines]      = {};
+    uint32_t lfo_inc_[lines] = {};
+    int32_t gain15_[lines]   = {};
+    int32_t damping15_       = 7209;
+    const int base_[lines]   = {1427, 1619, 1879, 2137, 2411, 2689, 2971, 3253};
+    const int ap_len[ap_count]    = {211, 367, 541, 787};
+    const int sign_a[lines]       = {1, 1, 1, 1, -1, -1, -1, -1};
+    const int sign_b[lines]       = {1, 1, -1, -1, 1, -1, 1, -1};
+    int16_t *ap_buf_[2][ap_count] = {};
+    int ap_w_[2][ap_count]        = {};
     HighPass hp_l_, hp_r_;
     LowPass lp_l_, lp_r_;
     float decay_ = default_decay;
