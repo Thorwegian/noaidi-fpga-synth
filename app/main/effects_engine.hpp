@@ -57,7 +57,9 @@ public:
                 if (!reverb_used) {
                     reverb_used = true;
                     reverb_.set_decay(reverb_decay_from_param(
-                            slot.param[reverb_param_decay]));
+                                              slot.param[reverb_param_decay]),
+                                      reverb_noise_from_param(
+                                              slot.param[reverb_param_noise]));
                 }
                 break;
             default:

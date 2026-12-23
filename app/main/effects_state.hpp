@@ -43,6 +43,7 @@ inline constexpr int delay_param_time_right = 1; // division index 0..9
 inline constexpr int delay_param_feedback   = 2; // 0..127 -> 0..0.95
 inline constexpr int chorus_param_rate      = 0; // 0..127 -> 0.05..2.0 Hz
 inline constexpr int reverb_param_decay     = 0; // 0..127 -> 0.3..2.0 s
+inline constexpr int reverb_param_noise     = 1; // 0 uniform, 1 sign, 2 velvet
 
 // 47/127 of the feedback range is 0.35, the Delay's default.
 inline constexpr uint8_t delay_feedback_default = 47;
@@ -61,6 +62,30 @@ inline float chorus_rate_from_param(uint8_t value) {
 
 inline float reverb_decay_from_param(uint8_t value) {
     return 0.3f + static_cast<float>(value) / 127.0f * 1.7f;
+}
+
+// The noise under the plate's envelope: a value of any size at every
+// sample; a sign at every sample, all of one size; or velvet noise, one
+// signed pulse of that size at a random place in each short frame and
+// nothing between.
+enum class Noise : uint8_t { uniform, sign, velvet };
+
+inline Noise reverb_noise_from_param(uint8_t value) {
+    return value == 0   ? Noise::uniform
+           : value == 1 ? Noise::sign
+                        : Noise::velvet;
+}
+
+inline const char *noise_name(Noise noise) {
+    switch (noise) {
+    case Noise::uniform:
+        return "uniform";
+    case Noise::sign:
+        return "sign";
+    case Noise::velvet:
+        return "velvet";
+    }
+    return "?";
 }
 
 struct SendState {

@@ -198,7 +198,7 @@ engine link can do, addressable from a sequencer):
 | 0x03 | pc, w36 | CSP program word write (while the CSP is held) |
 | 0x10 | — | **state request** (implemented): the synth sends the whole preset as CCs to every output, the asker's included ("Parameter feedback" above), then the effects scene as `0x20` and `0x21` frames (the effects belong to no part, so no CC carries them); the O.S.C. runner sends it after it links, the panel's SYNC button too |
 | 0x20 | send (1..2), effect (0..3) | **effect select**: the send's slot runs the effect — 0 off, 1 delay, 2 reverb, 3 chorus; selecting loads the effect's defaults (Delay: 1/4 left, 1/8 right, feedback 0.35; Reverb: decay 1.50 s; Chorus: 0.60 Hz). There is one Reverb: a send that selects it takes it from the send that has it, whose slot goes off |
-| 0x21 | send (1..2), param (0..7), value (0..127) | **effect parameter**: Delay 0 time left, 1 time right (division index 0..9), 2 feedback (0..127 → 0..0.95); Reverb 0 decay (0.3..2.0 s); Chorus 0 rate (0..127 → 0.05..2.0 Hz) |
+| 0x21 | send (1..2), param (0..7), value (0..127) | **effect parameter**: Delay 0 time left, 1 time right (division index 0..9), 2 feedback (0..127 → 0..0.95); Reverb 0 decay (0.3..2.0 s), 1 noise (0 uniform, 1 sign, 2 velvet); Chorus 0 rate (0..127 → 0.05..2.0 Hz) |
 | 0x7F | — | identity request → reply with the firmware build name (branch@commit, the boot banner's string) |
 
 The raw ops reach everything the engine link can write. Structured
