@@ -65,12 +65,17 @@ inline int64_t rshift64_s(int64_t v, int shift) {
     const int64_t half = 1LL << (shift - 1);
     return v >= 0 ? (v + half) >> shift : -(((-v) + half) >> shift);
 }
-// Q18.14 sample times a Q14 gain, 32-bit throughout: the sample is halved
-// first so the product stays inside int32 (no 64-bit multiply on the S3).
+// Q18.14 sample times a Q15 gain in 32-bit arithmetic: the gain carries one
+// bit less (Q14) while the sample keeps all 14 fractional bits; the sample
+// is clamped just below the product's int32 limit.
 inline int32_t mul_q15(int32_t v, int32_t g15) {
     const int32_t g14 = g15 >> 1;
-    const int32_t p   = (v >> 1) * g14;
-    return rshift_s(p, 13);
+    if (v > 131000) {
+        v = 131000;
+    } else if (v < -131000) {
+        v = -131000;
+    }
+    return rshift_s(v * g14, 14);
 }
 
 // The shared sine table, Q15 (±32767), 1024 entries; built once.
@@ -182,7 +187,7 @@ public:
         const float b1    = (1.0f - cosw0) / a0;
         const float a1    = -2.0f * cosw0 / a0;
         const float a2    = (1.0f - alpha) / a0;
-        const float s     = 8192.0f; // Q13
+        const float s     = 32768.0f; // Q15
         b0_               = static_cast<int32_t>(b0 * s);
         b1_               = static_cast<int32_t>(b1 * s);
         b2_               = static_cast<int32_t>(b0 * s);
@@ -190,14 +195,17 @@ public:
         a2_               = static_cast<int32_t>(a2 * s);
     }
     int32_t process(int32_t x) {
-        const int32_t xs = x >> 3;
+        // Rounded, not truncated: a floor shift here puts a DC bias on the
+        // decimated send. The two-bit shift keeps the accumulator inside
+        // int32 for this filter's coefficient magnitudes.
+        const int32_t xs = rshift_s(x, 2);
         const int32_t acc =
                 b0_ * xs + b1_ * x1_ + b2_ * x2_ - a1_ * y1_ - a2_ * y2_;
         x2_             = x1_;
         x1_             = xs;
-        const int32_t y = rshift_s(acc, 10);
+        const int32_t y = rshift_s(acc, 13);
         y2_             = y1_;
-        y1_             = rshift_s(y, 3);
+        y1_             = rshift_s(y, 2);
         return y;
     }
     void reset() {
@@ -208,7 +216,7 @@ public:
     }
 
 private:
-    int32_t b0_ = 8192, b1_ = 0, b2_ = 0, a1_ = 0, a2_ = 0;
+    int32_t b0_ = 32768, b1_ = 0, b2_ = 0, a1_ = 0, a2_ = 0;
     int32_t x1_ = 0, x2_ = 0, y1_ = 0, y2_ = 0;
 };
 
