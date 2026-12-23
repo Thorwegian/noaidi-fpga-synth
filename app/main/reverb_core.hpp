@@ -51,8 +51,6 @@ public:
 
     inline static bool tank_internal = false;
     inline static std::atomic<uint32_t> stat_finalises{0};
-    inline static std::atomic<uint32_t> sec_filter{0}, sec_ap{0}, sec_line{0},
-            sec_had{0}, sec_out{0}, sec_chunks{0};
     inline static std::atomic<uint64_t> stat_fft_us{0};
     inline static std::atomic<uint64_t> stat_mac_us{0};
 
@@ -181,28 +179,16 @@ public:
     // Adds the wet signal to out_l/out_r, at 48 kHz, `frames` a call.
     void process(const int32_t *in_l, const int32_t *in_r, int32_t *out_l,
                  int32_t *out_r, std::size_t frames) {
-#if defined(ESP_PLATFORM)
-        uint32_t a_filter = 0, a_ap = 0, a_line = 0, a_had = 0, a_out = 0;
-#endif
         for (std::size_t n = 0; n < frames; n++) {
-#if defined(ESP_PLATFORM)
-            const int64_t t0 = esp_timer_get_time();
-#endif
             // Q18.14 words to the tank's Q12 (16384 -> 2048, shift 3: 6 dB of headroom).
             int32_t dl =
                     sat16(rshift(lp_l_.process(hp_l_.process(in_l[n])), 3));
             int32_t dr =
                     sat16(rshift(lp_r_.process(hp_r_.process(in_r[n])), 3));
-#if defined(ESP_PLATFORM)
-            const int64_t t1 = esp_timer_get_time();
-#endif
             for (int a = 0; a < ap_count; a++) {
                 dl = allpass(0, a, dl);
                 dr = allpass(1, a, dr);
             }
-#if defined(ESP_PLATFORM)
-            const int64_t t2 = esp_timer_get_time();
-#endif
             int32_t y[lines];
             for (int i = 0; i < lines; i++) {
                 ph_[i] += lfo_inc_[i];
@@ -226,9 +212,6 @@ public:
                 int32_t zz       = rd + qmul(damping15_, z_[i] - rd);
                 z_[i]            = (zz > -2 && zz < 2) ? 0 : zz;
             }
-#if defined(ESP_PLATFORM)
-            const int64_t t3 = esp_timer_get_time();
-#endif
             int32_t h[lines];
             for (int i = 0; i < lines; i++) {
                 h[i] = z_[i];
@@ -261,9 +244,6 @@ public:
                 }
                 w_[i] = nw;
             }
-#if defined(ESP_PLATFORM)
-            const int64_t t4 = esp_timer_get_time();
-#endif
             const int32_t sol =
                     y[0] - y[1] + y[2] + y[3] - y[4] + y[5] - y[6] - y[7];
             const int32_t sor =
@@ -271,23 +251,7 @@ public:
             // The tank's Q12 back to the Q18.14 word.
             out_l[n] = sat32(out_l[n] + 8 * rshift(rshift(sol, 3) * mix15, 12));
             out_r[n] = sat32(out_r[n] + 8 * rshift(rshift(sor, 3) * mix15, 12));
-#if defined(ESP_PLATFORM)
-            const int64_t t5 = esp_timer_get_time();
-            a_filter += static_cast<uint32_t>(t1 - t0);
-            a_ap += static_cast<uint32_t>(t2 - t1);
-            a_line += static_cast<uint32_t>(t3 - t2);
-            a_had += static_cast<uint32_t>(t4 - t3);
-            a_out += static_cast<uint32_t>(t5 - t4);
-#endif
         }
-#if defined(ESP_PLATFORM)
-        sec_filter.fetch_add(a_filter, std::memory_order_relaxed);
-        sec_ap.fetch_add(a_ap, std::memory_order_relaxed);
-        sec_line.fetch_add(a_line, std::memory_order_relaxed);
-        sec_had.fetch_add(a_had, std::memory_order_relaxed);
-        sec_out.fetch_add(a_out, std::memory_order_relaxed);
-        sec_chunks.fetch_add(1, std::memory_order_relaxed);
-#endif
         stat_finalises.fetch_add(1, std::memory_order_relaxed);
     }
 

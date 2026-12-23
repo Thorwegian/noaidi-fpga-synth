@@ -90,20 +90,6 @@ void print_scene() {
     snapshot = scene;
     portEXIT_CRITICAL(&scene_mux);
     const uint32_t done = chunks_done.load(std::memory_order_relaxed);
-    if (effects::Reverb::sec_chunks.load() > 0) {
-        const uint32_t c = effects::Reverb::sec_chunks.load();
-        std::printf(
-                "  reverb us a chunk: filter %lu, allpass %lu, lines %lu, "
-                "hadamard+write %lu, out %lu\n",
-                static_cast<unsigned long>(effects::Reverb::sec_filter.load()
-                                           / c),
-                static_cast<unsigned long>(effects::Reverb::sec_ap.load() / c),
-                static_cast<unsigned long>(effects::Reverb::sec_line.load()
-                                           / c),
-                static_cast<unsigned long>(effects::Reverb::sec_had.load() / c),
-                static_cast<unsigned long>(effects::Reverb::sec_out.load()
-                                           / c));
-    }
     if (done > 0) {
         if (!effects::Reverb::tank_internal) {
             std::printf(
