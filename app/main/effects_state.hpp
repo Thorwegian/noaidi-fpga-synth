@@ -66,8 +66,10 @@ inline float reverb_decay_from_param(uint8_t value) {
     return 0.3f + static_cast<float>(value) / 127.0f * 5.7f;
 }
 
-inline int reverb_taps_from_param(uint8_t value) {
-    return 50 + static_cast<int>(value) * 950 / 127;
+// Taps per second of decay: 100 at 0 to 800 at 127. The count follows the
+// decay length, so one setting stays smooth across the whole range.
+inline float reverb_density_from_param(uint8_t value) {
+    return 100.0f + static_cast<float>(value) * (700.0f / 127.0f);
 }
 
 struct SendState {

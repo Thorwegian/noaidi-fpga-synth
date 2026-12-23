@@ -101,7 +101,7 @@ inline int make_plate_taps(float decay_seconds, int taps, PlateTap *out) {
     if (decay_seconds > 6.0f) {
         decay_seconds = 6.0f;
     }
-    taps = taps < 1 ? 1 : (taps > 1000 ? 1000 : taps);
+    taps = taps < 1 ? 1 : (taps > 4096 ? 4096 : taps);
     const std::size_t window =
             static_cast<std::size_t>(decay_seconds * reverb_rate);
     uint32_t state    = 0x9E3779B9u;
@@ -145,7 +145,7 @@ inline std::vector<float> make_plate_ir(float decay_seconds, int taps) {
     if (decay_seconds > 6.0f) {
         decay_seconds = 6.0f;
     }
-    PlateTap points[1000];
+    PlateTap points[4096];
     const int n = make_plate_taps(decay_seconds, taps, points);
     const std::size_t window =
             static_cast<std::size_t>(decay_seconds * reverb_rate);
@@ -170,7 +170,7 @@ public:
             bins * 2; // int16 in a partition's spectrum
     static constexpr float max_decay_seconds = 6.0f;
     static constexpr float min_decay_seconds = 0.3f;
-    static constexpr int max_taps            = 1000;
+    static constexpr int max_taps            = 4096;
     static constexpr int default_taps        = 400;
     static constexpr float default_decay     = 1.5f;
     static constexpr float default_highpass  = 350.0f;
