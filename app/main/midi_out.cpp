@@ -81,15 +81,20 @@ public:
         return true;
     }
 
-    // A complete SysEx frame, status included, after a timestamp.
+    // A complete SysEx frame, F0 to F7. Both are status bytes, so each has
+    // a timestamp before it (the specification's section 8, rules 1 and
+    // 7): a receiver drops a frame whose F7 has none.
     bool add_raw(const uint8_t *bytes, size_t n) {
-        if (length_ + 1 + n > capacity_) {
+        if (n < 2 || length_ + n + 2 > capacity_) {
             return false;
         }
-        buffer_[length_++] = static_cast<uint8_t>(0x80 | (now_ms() & 0x7F));
-        for (size_t i = 0; i < n; ++i) {
+        const uint8_t stamp = static_cast<uint8_t>(0x80 | (now_ms() & 0x7F));
+        buffer_[length_++]  = stamp;
+        for (size_t i = 0; i + 1 < n; ++i) {
             buffer_[length_++] = bytes[i];
         }
+        buffer_[length_++] = stamp;
+        buffer_[length_++] = bytes[n - 1];
         return true;
     }
 
