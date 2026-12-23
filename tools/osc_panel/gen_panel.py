@@ -327,11 +327,16 @@ part_widgets = [
 def fx_switch(send):
     # A toggle group like the LFO destination switches: one of OFF, DELAY,
     # REVERB, CHORUS lit, sending SysEx op 0x20 on change.
+    # O.S.C. hands a switch's onValue its label ("REVERB"), not the
+    # mapped number; map either form to the effect number.
     script = (
+        "var names = {OFF: 0, DELAY: 1, REVERB: 2, CHORUS: 3}\n"
+        "var e = names[value] !== undefined ? names[value] "
+        ": (Math.round(Number(value)) & 127)\n"
         "var h = function (n) { var x = n.toString(16); "
         "return x.length < 2 ? '0' + x : x; }\n"
         f"send('{TARGET}', '/sysex', 'f0 7d 4e 4f 20 ' + h({send}) + ' ' "
-        "+ h(Math.round(value) & 127) + ' f7')\n"
+        "+ h(e) + ' f7')\n"
     )
     w = {
         "type": "switch",
