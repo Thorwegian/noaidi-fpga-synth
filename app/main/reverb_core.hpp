@@ -36,6 +36,8 @@
 #if defined(ESP_PLATFORM)
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #endif
 
 namespace effects {
@@ -355,6 +357,11 @@ private:
                 }
                 fft_complex(fftw_, static_cast<int>(fft_size));
                 store_partition(p, pass == 0, max_bin);
+#if defined(ESP_PLATFORM)
+                if ((p & 7) == 7) {
+                    vTaskDelay(1); // the build is long: let IDLE run
+                }
+#endif
             }
         }
         reset();
@@ -383,6 +390,11 @@ private:
                 }
                 fft_complex(fftw_, static_cast<int>(fft_size));
                 store_partition(p, pass == 0, max_bin);
+#if defined(ESP_PLATFORM)
+                if ((p & 7) == 7) {
+                    vTaskDelay(1); // the build is long: let IDLE run
+                }
+#endif
             }
         }
         reset();
