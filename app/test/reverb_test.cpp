@@ -42,9 +42,10 @@ int main() {
                 e3 += v;
             }
         }
-        std::printf("  energies: 0.1-0.3s %.4g, 1.0-1.2s %.4g, 2.0-2.2s %.4g\n",
-                    e1, e2, e3);
-        check(e1 > 0.0 && e2 > 0.0, "the tail is sounding at 1 s");
+        std::printf(
+                "  energies: 0.1-0.3s %.4g, 0.4-0.6s %.4g, 0.8-0.95s %.4g\n",
+                e1, e2, e3);
+        check(e1 > 0.0 && e2 > 0.0, "the tail is sounding at 0.5 s");
         check(e2 < e1, "the tail decays");
         check(e3 < e2, "the tail keeps decaying");
         float pk = 0;

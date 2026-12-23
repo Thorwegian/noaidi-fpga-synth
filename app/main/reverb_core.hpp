@@ -48,20 +48,19 @@ public:
     static constexpr int lines               = 8;
     static constexpr float default_damping   = 0.22f;
 
-    // Where a finalise's time goes (the console prints them if set).
     inline static std::atomic<uint32_t> stat_finalises{0};
     inline static std::atomic<uint64_t> stat_fft_us{0};
     inline static std::atomic<uint64_t> stat_mac_us{0};
 
     Reverb() {
-        for (int i = 0; i < lines; i++) {
-            buf_[i].assign(static_cast<std::size_t>(base_[i]) + 16, 0.0f);
-            lfo_rate_[i] = 0.31f + 0.05f * static_cast<float>(i);
+        for (int k = 0; k < 1024; k++) {
+            sin_tab[k] = static_cast<int16_t>(
+                    32767.0 * std::sin(2.0 * 3.14159265358979 * k / 1024.0));
         }
-        for (int ch = 0; ch < 2; ch++) {
-            for (int a = 0; a < ap_count; a++) {
-                ap_[ch][a].buf.assign(ap_len[a] + 4, 0.0f);
-            }
+        for (int i = 0; i < lines; i++) {
+            lfo_inc_[i] = static_cast<uint32_t>(
+                    (0.31f + 0.05f * static_cast<float>(i)) / reverb_rate
+                    * 4294967296.0);
         }
         set_tone(default_highpass, default_lowpass);
         build(default_decay, default_taps);
@@ -82,8 +81,9 @@ public:
         const float ln1000 = 6.907755f;
         for (int i = 0; i < lines; i++) {
             const float L = static_cast<float>(base_[i]);
-            gain_[i]      = std::exp(-ln1000 * L
-                                     / (decay_ * static_cast<float>(reverb_rate)));
+            const float g = std::exp(
+                    -ln1000 * L / (decay_ * static_cast<float>(reverb_rate)));
+            gain15_[i] = static_cast<int32_t>(g * 32768.0f);
         }
         reset();
     }
@@ -96,7 +96,8 @@ public:
     }
 
     void set_damping(float d) {
-        damping_ = std::max(0.0f, std::min(0.9f, d));
+        damping15_ = static_cast<int32_t>(std::max(0.0f, std::min(0.9f, d))
+                                          * 32768.0f);
     }
 
     float decay() const {
@@ -107,16 +108,17 @@ public:
     }
 
     void reset() {
+        std::fill(&buf_[0][0], &buf_[0][0] + lines * max_len, int16_t{0});
         for (int i = 0; i < lines; i++) {
-            std::fill(buf_[i].begin(), buf_[i].end(), 0.0f);
-            w_[i]     = 0;
-            z_[i]     = 0.0f;
-            phase_[i] = 0.1f * static_cast<float>(i);
+            w_[i]  = 0;
+            z_[i]  = 0;
+            ph_[i] = 0;
         }
+        std::fill(&ap_buf_[0][0][0],
+                  &ap_buf_[0][0][0] + 2 * ap_count * ap_max_len, int16_t{0});
         for (int ch = 0; ch < 2; ch++) {
             for (int a = 0; a < ap_count; a++) {
-                std::fill(ap_[ch][a].buf.begin(), ap_[ch][a].buf.end(), 0.0f);
-                ap_[ch][a].w = 0;
+                ap_w_[ch][a] = 0;
             }
         }
         hp_l_.reset();
@@ -125,104 +127,146 @@ public:
         lp_r_.reset();
     }
 
+    static inline int16_t sat16(int32_t v) {
+        if (v > 32767) {
+            return 32767;
+        }
+        if (v < -32768) {
+            return -32768;
+        }
+        return static_cast<int16_t>(v);
+    }
+    // Arithmetic right shift with symmetric rounding: no DC bias, so the
+    // feedback tank has no steady-state offset.
+    static inline int32_t rshift(int32_t v, int shift) {
+        const int32_t half = 1 << (shift - 1);
+        return v >= 0 ? (v + half) >> shift : -(((-v) + half) >> shift);
+    }
+    // Q15 multiply with symmetric rounding (no DC bias into the feedback).
+    static inline int32_t qmul(int32_t a, int32_t b) {
+        return rshift(a * b, 15);
+    }
+
     // Adds the wet signal to out_l/out_r, at 48 kHz, `frames` a call.
     void process(const float *in_l, const float *in_r, float *out_l,
                  float *out_r, std::size_t frames) {
         for (std::size_t n = 0; n < frames; n++) {
-            const float xl = lp_l_.process(hp_l_.process(in_l[n]));
-            const float xr = lp_r_.process(hp_r_.process(in_r[n]));
-            float dl = xl, dr = xr;
+            int32_t dl = sat16(static_cast<int32_t>(
+                    lp_l_.process(hp_l_.process(in_l[n])) * 4096.0f));
+            int32_t dr = sat16(static_cast<int32_t>(
+                    lp_r_.process(hp_r_.process(in_r[n])) * 4096.0f));
             for (int a = 0; a < ap_count; a++) {
-                dl = allpass(ap_[0][a], dl);
-                dr = allpass(ap_[1][a], dr);
+                dl = allpass(0, a, dl);
+                dr = allpass(1, a, dr);
             }
-            float y[lines];
+            int32_t y[lines];
             for (int i = 0; i < lines; i++) {
-                phase_[i] += two_pi * lfo_rate_[i] / reverb_rate;
-                if (phase_[i] > two_pi) {
-                    phase_[i] -= two_pi;
+                ph_[i] += lfo_inc_[i];
+                const int32_t s  = sin_tab[ph_[i] >> 22];
+                const int32_t d8 = (base_[i] << 8) + qmul_9(s);
+                const int len    = base_[i] + 16;
+                int32_t pos8     = (w_[i] << 8) - d8;
+                if (pos8 < 0) {
+                    pos8 += len << 8;
                 }
-                const float d = static_cast<float>(base_[i])
-                                + mod_depth * std::sin(phase_[i]);
-                const std::size_t size = buf_[i].size();
-                float wp               = static_cast<float>(w_[i]) - d;
-                while (wp < 0.0f) {
-                    wp += static_cast<float>(size);
+                const int i0     = pos8 >> 8;
+                const int32_t f8 = pos8 & 255;
+                int i1           = i0 + 1;
+                if (i1 == len) {
+                    i1 = 0;
                 }
-                const std::size_t i0 = static_cast<std::size_t>(wp) % size;
-                const std::size_t i1 = (i0 + 1) % size;
-                const float frac     = wp - std::floor(wp);
-                const float rd =
-                        buf_[i][i0] * (1.0f - frac) + buf_[i][i1] * frac;
-                y[i]  = rd;
-                z_[i] = rd + damping_ * (z_[i] - rd);
+                const int32_t a0 = buf_[i][i0];
+                const int32_t a1 = buf_[i][i1];
+                const int32_t rd = a0 + rshift((a1 - a0) * f8, 8);
+                y[i]             = rd;
+                int32_t zz       = rd + qmul(damping15_, z_[i] - rd);
+                z_[i]            = (zz > -2 && zz < 2) ? 0 : zz;
             }
-            // Hadamard 8 butterfly (1/sqrt(8)).
-            float h[lines];
+            int32_t h[lines];
             for (int i = 0; i < lines; i++) {
                 h[i] = z_[i];
             }
             for (int step = 1; step < lines; step <<= 1) {
                 for (int i = 0; i < lines; i += 2 * step) {
                     for (int j = 0; j < step; j++) {
-                        const float a   = h[i + j];
-                        const float b   = h[i + j + step];
+                        const int32_t a = h[i + j];
+                        const int32_t b = h[i + j + step];
                         h[i + j]        = a + b;
                         h[i + j + step] = a - b;
                     }
                 }
             }
-            const float mix = 1.0f / std::sqrt(static_cast<float>(lines));
             for (int i = 0; i < lines; i++) {
-                const float inj = 0.5f * (sign_a[i] * dl + sign_b[i] * dr);
-                const float v   = inj + gain_[i] * mix * h[i];
-                buf_[i][w_[i]]  = v;
-                w_[i]           = (w_[i] + 1) % buf_[i].size();
+                const int32_t inj = (sign_a[i] * dl + sign_b[i] * dr) >> 1;
+                const int32_t sc  = rshift(rshift(h[i], 3) * mix15, 12);
+                const int32_t v   = inj + qmul(gain15_[i], sat16(sc));
+                // Flush the very small values: rounding makes any gain
+                // look like 1 below a few LSB, which would hold a steady
+                // offset in the tank forever.
+                int16_t vv = sat16(v);
+                if (vv > -4 && vv < 4) {
+                    vv = 0;
+                }
+                buf_[i][w_[i]] = vv;
+                int nw         = w_[i] + 1;
+                if (nw == base_[i] + 16) {
+                    nw = 0;
+                }
+                w_[i] = nw;
             }
-            const float ol =
-                    mix
-                    * (y[0] - y[1] + y[2] + y[3] - y[4] + y[5] - y[6] - y[7]);
-            const float orr =
-                    mix
-                    * (y[0] + y[1] - y[2] + y[3] + y[4] - y[5] + y[6] - y[7]);
-            out_l[n] += ol;
-            out_r[n] += orr;
+            const int32_t sol =
+                    y[0] - y[1] + y[2] + y[3] - y[4] + y[5] - y[6] - y[7];
+            const int32_t sor =
+                    y[0] + y[1] - y[2] + y[3] + y[4] - y[5] + y[6] - y[7];
+            out_l[n] += static_cast<float>(rshift(rshift(sol, 3) * mix15, 12))
+                        * (1.0f / 4096.0f);
+            out_r[n] += static_cast<float>(rshift(rshift(sor, 3) * mix15, 12))
+                        * (1.0f / 4096.0f);
         }
         stat_finalises.fetch_add(1, std::memory_order_relaxed);
     }
 
 private:
-    struct Allpass {
-        std::vector<float> buf;
-        std::size_t w = 0;
-    };
-    float allpass(Allpass &ap, float x) {
-        const float d = ap.buf[ap.w];
-        const float g = 0.65f;
-        ap.buf[ap.w]  = x + g * d;
-        ap.w          = (ap.w + 1) % ap.buf.size();
-        return d - g * x;
+    // 3.5 samples of modulation in Q8 (896) times a Q15 sine, to Q15.
+    static inline int32_t qmul_9(int32_t s) {
+        return rshift(s * 896, 15);
+    }
+    int32_t allpass(int ch, int a, int32_t x) {
+        int16_t *b      = ap_buf_[ch][a];
+        const int32_t d = b[ap_w_[ch][a]];
+        int16_t vv      = sat16(x + qmul(ap_g15, d));
+        b[ap_w_[ch][a]] = (vv > -2 && vv < 2) ? 0 : vv;
+        int nw          = ap_w_[ch][a] + 1;
+        if (nw == ap_len[a] + 4) {
+            nw = 0;
+        }
+        ap_w_[ch][a] = nw;
+        return d - qmul(ap_g15, x);
     }
 
-    static constexpr int ap_count    = 4;
-    static constexpr float two_pi    = 6.28318530718f;
-    static constexpr float mod_depth = 3.5f;
-    std::vector<float> buf_[lines];
-    std::size_t w_[lines]  = {};
-    float z_[lines]        = {};
-    float phase_[lines]    = {};
-    float lfo_rate_[lines] = {};
-    float gain_[lines]     = {};
+    static constexpr int ap_count   = 4;
+    static constexpr int max_len    = 3253 + 16;
+    static constexpr int ap_max_len = 787 + 4;
+    static constexpr int32_t mix15  = 11585; // 1/sqrt(8) Q15
+    static constexpr int32_t ap_g15 = 21299; // 0.65 Q15
+    int16_t buf_[lines][max_len]    = {};
+    int w_[lines]                   = {};
+    int32_t z_[lines]               = {};
+    uint32_t ph_[lines]             = {};
+    uint32_t lfo_inc_[lines]        = {};
+    int32_t gain15_[lines]          = {};
+    int32_t damping15_              = 7209;
+    int16_t sin_tab[1024]           = {};
     const int base_[lines] = {1427, 1619, 1879, 2137, 2411, 2689, 2971, 3253};
-    const int ap_len[ap_count] = {211, 367, 541, 787};
-    const int sign_a[lines]    = {1, 1, 1, 1, -1, -1, -1, -1};
-    const int sign_b[lines]    = {1, 1, -1, -1, 1, -1, 1, -1};
-    Allpass ap_[2][ap_count];
+    const int ap_len[ap_count]               = {211, 367, 541, 787};
+    const int sign_a[lines]                  = {1, 1, 1, 1, -1, -1, -1, -1};
+    const int sign_b[lines]                  = {1, 1, -1, -1, 1, -1, 1, -1};
+    int16_t ap_buf_[2][ap_count][ap_max_len] = {};
+    int ap_w_[2][ap_count]                   = {};
     HighPass hp_l_, hp_r_;
     LowPass lp_l_, lp_r_;
-    float decay_   = default_decay;
-    int tap_       = default_taps;
-    float damping_ = default_damping;
+    float decay_ = default_decay;
+    int tap_     = default_taps;
 };
 
 } // namespace effects
