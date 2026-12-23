@@ -208,6 +208,17 @@ void tdm_task(void *) {
             continue;
         }
 
+        // Any finished wet chunks go into the ring at their sequence. This
+        // comes before the chunk's sends leave: the ring has return_lag
+        // slots, so this chunk's wet and the wet due now share one, and the
+        // effects task can finish a chunk before this one reads its slot.
+        WetChunk wc;
+        while (xQueueReceive(wet_queue, &wc, 0) == pdTRUE) {
+            const size_t slot  = wc.seq % return_lag;
+            return_ring[slot]  = wc;
+            return_ready[slot] = true;
+        }
+
         // The chunk's sends to the effects task on core 1.
         SendChunk sc;
         sc.seq = chunk_seq;
@@ -224,13 +235,6 @@ void tdm_task(void *) {
         }
         if (xQueueSend(send_queue, &sc, 0) != pdTRUE) {
             status.sends_dropped.fetch_add(1, std::memory_order_relaxed);
-        }
-        // Any finished wet chunks go into the ring at their sequence.
-        WetChunk wc;
-        while (xQueueReceive(wet_queue, &wc, 0) == pdTRUE) {
-            const size_t slot  = wc.seq % return_lag;
-            return_ring[slot]  = wc;
-            return_ready[slot] = true;
         }
 
         const tdm::ReturnSource source =
