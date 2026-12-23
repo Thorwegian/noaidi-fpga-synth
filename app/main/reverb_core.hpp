@@ -20,6 +20,11 @@
 // FFT). The convolution runs at 24 kHz: the send is decimated by two (a
 // one-pole 10 kHz low-pass first) and the wet interpolated back to 48 kHz;
 // a block is 85.3 ms and the wet is one block late.
+//
+// The work is spread over the block. Every partition but the first meets
+// blocks that are already in the history, so their products for the next
+// wet block are summed a slice of bins at a time while its input arrives.
+// The end of the block is left with the transforms and the first partition.
 #pragma once
 
 #include <algorithm>
@@ -147,13 +152,19 @@ public:
     static constexpr std::size_t bins     = fft_size / 2 + 1; // 2049
     static constexpr std::size_t row =
             bins * 2; // int16 in a partition's spectrum
-    static constexpr float max_decay_seconds = 6.0f;
+    static constexpr float max_decay_seconds = 2.0f;
     static constexpr float min_decay_seconds = 0.3f;
     static constexpr float default_decay     = 1.5f;
     static constexpr std::size_t max_partitions =
             (static_cast<std::size_t>(max_decay_seconds * reverb_rate) + block
              - 1)
             / block;
+    // The multiply-accumulate takes the bins a slice at a time, and the
+    // tail's slices are due this many input samples apart: the last one
+    // is done before the block is full.
+    static constexpr std::size_t slice       = 32;
+    static constexpr std::size_t slices      = (bins + slice - 1) / slice;
+    static constexpr std::size_t tail_period = block / slices;
 
     Reverb() : h_(max_partitions * row, 0) {
         fft_complex_init(static_cast<int>(fft_size));
@@ -222,6 +233,9 @@ public:
                 in_[0][fill_] = l;
                 in_[1][fill_] = r;
                 fill_++;
+                if (fill_ % tail_period == 0) {
+                    accumulate_tail(fill_ / tail_period - 1);
+                }
                 if (fill_ == block) {
                     finalize();
                     fill_ = 0;
@@ -323,7 +337,6 @@ private:
     // output block for the next one.
     void finalize() {
         uint64_t fft_us = 0;
-        uint64_t mac_us = 0;
         hist_head_      = (hist_head_ + 1) % partitions_;
         // Forward transforms and history rows for both channels first.
         for (int ch = 0; ch < 2; ch++) {
@@ -347,51 +360,18 @@ private:
             }
             fft_us += static_cast<uint64_t>(now_us() - t0);
         }
+        // The block just stored is the newest: the first partition's
+        // products with it complete the sums the tail has left.
+        for (std::size_t age = 0; age < partitions_; age++) {
+            back_of_[age] = (hist_head_ + partitions_ - age) % partitions_;
+            sx0_[age]     = hist_inv_gain_[0][back_of_[age]];
+            sx1_[age]     = hist_inv_gain_[1][back_of_[age]];
+        }
         const int64_t t1 = now_us();
-        // Partition-major tiled MAC: the response row is loaded and
-        // converted once and applied to both channels' history rows.
-        for (std::size_t p = 0; p < partitions_; p++) {
-            back_of_[p] = (hist_head_ + partitions_ - p) % partitions_;
-            sx0_[p]     = hist_inv_gain_[0][back_of_[p]];
-            sx1_[p]     = hist_inv_gain_[1][back_of_[p]];
+        for (std::size_t k = 0; k < bins; k += slice) {
+            accumulate(0, 1, k, std::min(k + slice, bins));
         }
-        constexpr std::size_t tile = 64;
-        float ar0[tile], ai0[tile], ar1[tile], ai1[tile];
-        for (std::size_t kb = 0; kb < bins; kb += tile) {
-            const std::size_t n = (bins - kb) < tile ? (bins - kb) : tile;
-            for (std::size_t j = 0; j < n; j++) {
-                ar0[j] = 0.0f;
-                ai0[j] = 0.0f;
-                ar1[j] = 0.0f;
-                ai1[j] = 0.0f;
-            }
-            for (std::size_t p = 0; p < partitions_; p++) {
-                const int16_t *hp = &h_[(p * bins + kb) * 2];
-                const int16_t *x0 = &hist_[0][(back_of_[p] * bins + kb) * 2];
-                const int16_t *x1 = &hist_[1][(back_of_[p] * bins + kb) * 2];
-                const float s0    = sx0_[p];
-                const float s1    = sx1_[p];
-                for (std::size_t j = 0; j < n; j++) {
-                    const float hr_re = static_cast<float>(hp[2 * j]);
-                    const float hr_im = static_cast<float>(hp[2 * j + 1]);
-                    const float a_re  = static_cast<float>(x0[2 * j]);
-                    const float a_im  = static_cast<float>(x0[2 * j + 1]);
-                    const float b_re  = static_cast<float>(x1[2 * j]);
-                    const float b_im  = static_cast<float>(x1[2 * j + 1]);
-                    ar0[j] += s0 * (hr_re * a_re - hr_im * a_im);
-                    ai0[j] += s0 * (hr_re * a_im + hr_im * a_re);
-                    ar1[j] += s1 * (hr_re * b_re - hr_im * b_im);
-                    ai1[j] += s1 * (hr_re * b_im + hr_im * b_re);
-                }
-            }
-            for (std::size_t j = 0; j < n; j++) {
-                acc_[2 * (kb + j)]       = ar0[j];
-                acc_[2 * (kb + j) + 1]   = ai0[j];
-                acc_b_[2 * (kb + j)]     = ar1[j];
-                acc_b_[2 * (kb + j) + 1] = ai1[j];
-            }
-        }
-        mac_us += static_cast<uint64_t>(now_us() - t1);
+        mac_us_ += static_cast<uint64_t>(now_us() - t1);
         // Inverse per channel: conjugate half, conjugate, FFT.
         for (int ch = 0; ch < 2; ch++) {
             const int64_t t2 = now_us();
@@ -422,7 +402,66 @@ private:
         pending_ready_ = true;
         stat_finalises.fetch_add(1, std::memory_order_relaxed);
         stat_fft_us.fetch_add(fft_us, std::memory_order_relaxed);
-        stat_mac_us.fetch_add(mac_us, std::memory_order_relaxed);
+        stat_mac_us.fetch_add(mac_us_, std::memory_order_relaxed);
+        mac_us_ = 0;
+    }
+
+    // One slice of the tail's bins for the next wet block: the partitions
+    // after the first, against the blocks in the history.
+    void accumulate_tail(std::size_t index) {
+        const std::size_t k_begin = index * slice;
+        if (k_begin >= bins) {
+            return;
+        }
+        const std::size_t k_end = std::min(k_begin + slice, bins);
+        const int64_t started   = now_us();
+        std::fill(acc_ + 2 * k_begin, acc_ + 2 * k_end, 0.0f);
+        std::fill(acc_b_ + 2 * k_begin, acc_b_ + 2 * k_end, 0.0f);
+        accumulate(1, partitions_, k_begin, k_end);
+        mac_us_ += static_cast<uint64_t>(now_us() - started);
+    }
+
+    // Adds, to the bins [k_begin, k_end) of both channels' sums, the
+    // products of the response's partitions [p_begin, p_end) and the
+    // history: the first partition of the range meets the newest block
+    // there, the next the block before it. At most `slice` bins. A row of
+    // the response is loaded and converted once for both channels.
+    void accumulate(std::size_t p_begin, std::size_t p_end, std::size_t k_begin,
+                    std::size_t k_end) {
+        const std::size_t n = k_end - k_begin;
+        float ar0[slice], ai0[slice], ar1[slice], ai1[slice];
+        for (std::size_t j = 0; j < n; j++) {
+            ar0[j] = acc_[2 * (k_begin + j)];
+            ai0[j] = acc_[2 * (k_begin + j) + 1];
+            ar1[j] = acc_b_[2 * (k_begin + j)];
+            ai1[j] = acc_b_[2 * (k_begin + j) + 1];
+        }
+        for (std::size_t p = p_begin; p < p_end; p++) {
+            const std::size_t at = back_of_[p - p_begin] * bins + k_begin;
+            const int16_t *hp    = &h_[(p * bins + k_begin) * 2];
+            const int16_t *x0    = &hist_[0][at * 2];
+            const int16_t *x1    = &hist_[1][at * 2];
+            const float s0       = sx0_[p - p_begin];
+            const float s1       = sx1_[p - p_begin];
+            for (std::size_t j = 0; j < n; j++) {
+                const float hr_re = static_cast<float>(hp[2 * j]);
+                const float hr_im = static_cast<float>(hp[2 * j + 1]);
+                const float a_re  = static_cast<float>(x0[2 * j]);
+                const float a_im  = static_cast<float>(x0[2 * j + 1]);
+                const float b_re  = static_cast<float>(x1[2 * j]);
+                const float b_im  = static_cast<float>(x1[2 * j + 1]);
+                ar0[j] += s0 * (hr_re * a_re - hr_im * a_im);
+                ai0[j] += s0 * (hr_re * a_im + hr_im * a_re);
+                ar1[j] += s1 * (hr_re * b_re - hr_im * b_im);
+                ai1[j] += s1 * (hr_re * b_im + hr_im * b_re);
+            }
+        }
+        for (std::size_t j = 0; j < n; j++) {
+            acc_[2 * (k_begin + j)]       = ar0[j];
+            acc_[2 * (k_begin + j) + 1]   = ai0[j];
+            acc_b_[2 * (k_begin + j)]     = ar1[j];
+            acc_b_[2 * (k_begin + j) + 1] = ai1[j];
+        }
     }
 
     // input_gain maps the sends' +/- 8.0 to +/- 32768; g_h_ scales the
@@ -432,9 +471,12 @@ private:
     float g_h_                        = 1.0f;
     float output_gain_                = 1.0f;
 
+    // By age in blocks, the newest first: the history's row and each
+    // channel's inverse row scale.
     std::size_t back_of_[max_partitions] = {};
     float sx0_[max_partitions]           = {};
     float sx1_[max_partitions]           = {};
+    uint64_t mac_us_                     = 0; // this block's MAC time so far
     std::vector<int16_t> h_;
     std::vector<int16_t> hist_[2];
     std::vector<float> hist_inv_gain_[2];

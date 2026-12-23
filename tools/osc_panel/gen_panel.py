@@ -381,7 +381,7 @@ def fx_tab():
     for s in (1, 2):
         widgets.append(section(f"send {s} effect", [fx_switch(s)]))
         rev = section(f"send {s} reverb", [
-            fx_param(s, "rv", 0, f"Decay, 0.3-6 s (@{{fx{s}_rv_p0}})", 27),
+            fx_param(s, "rv", 0, f"Decay, 0.3-2 s (@{{fx{s}_rv_p0}})", 90),
         ])
         rev["visible"] = f"#{{@{{fx{s}_effect}} == 2}}"
         widgets.append(rev)

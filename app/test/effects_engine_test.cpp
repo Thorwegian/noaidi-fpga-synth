@@ -147,8 +147,8 @@ int main() {
     {
         effects::Scene plate;
         effects::select_effect(plate.send[1], effects::Id::reverb);
-        check(plate.send[1].param[effects::reverb_param_decay] == 27,
-              "selecting the Reverb loads decay 1.51 s");
+        check(plate.send[1].param[effects::reverb_param_decay] == 90,
+              "selecting the Reverb loads decay 1.50 s");
         effects::Engine engine;
         engine.configure(plate, 120.0f);
         // the Reverb's wet is one block late (2*Reverb::block samples at

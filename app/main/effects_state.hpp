@@ -42,14 +42,14 @@ inline constexpr int delay_param_time_left  = 0; // division index 0..9
 inline constexpr int delay_param_time_right = 1; // division index 0..9
 inline constexpr int delay_param_feedback   = 2; // 0..127 -> 0..0.95
 inline constexpr int chorus_param_rate      = 0; // 0..127 -> 0.05..2.0 Hz
-inline constexpr int reverb_param_decay     = 0; // 0..127 -> 0.3..6.0 s
+inline constexpr int reverb_param_decay     = 0; // 0..127 -> 0.3..2.0 s
 
 // 47/127 of the feedback range is 0.35, the Delay's default.
 inline constexpr uint8_t delay_feedback_default = 47;
 // 36/127 of the rate range is 0.60 Hz, the Chorus's default.
 inline constexpr uint8_t chorus_rate_default = 36;
-// 27/127 of the decay range is 1.51 s, the plate's default.
-inline constexpr uint8_t reverb_decay_default = 27;
+// 90/127 of the decay range is 1.50 s, the plate's default.
+inline constexpr uint8_t reverb_decay_default = 90;
 
 inline float delay_feedback_from_param(uint8_t value) {
     return static_cast<float>(value) / 127.0f * 0.95f;
@@ -60,7 +60,7 @@ inline float chorus_rate_from_param(uint8_t value) {
 }
 
 inline float reverb_decay_from_param(uint8_t value) {
-    return 0.3f + static_cast<float>(value) / 127.0f * 5.7f;
+    return 0.3f + static_cast<float>(value) / 127.0f * 1.7f;
 }
 
 struct SendState {
