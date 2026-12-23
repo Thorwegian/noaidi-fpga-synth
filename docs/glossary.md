@@ -78,7 +78,7 @@ a bit count follows only where a reader needs it.
   `effective = base + dmem[ptr]`, the voice's value plus the channel's,
   both read from the sink area.
 - **shadow SRAM** — the filter's carried values waiting in distributed
-  RAM (RAM16SDP4 cells, `rtl/dsp/shadow_ram.sv`) instead of a
+  RAM (RAM16SDP4 cells, `rtl/dsp/delay_line.sv`) instead of a
   register per partial. Not the shadow *page* below: the two "shadow"s
   are unrelated.
 - **delay line** — a fixed delay of N clocks built in shadow SRAM

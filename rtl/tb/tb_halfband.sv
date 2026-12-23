@@ -19,7 +19,9 @@
 //   3. on the way down a 1.5 kHz sine passes within 0.02 dB, and a 30 kHz
 //      sine, which would fold onto 18 kHz, comes out at least 75 dB down;
 //   4. on the way up a 1.5 kHz sine and a 20 kHz sine pass within 0.02 dB,
-//      and the 20 kHz sine's image at 28 kHz is at least 75 dB under it.
+//      and the 20 kHz sine's image at 28 kHz is at least 75 dB under it;
+//   5. through all of it no row of the histories' block is read in the
+//      clock it is written.
 //------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
@@ -216,6 +218,11 @@ module tb_halfband;
         image   = level(1'b1, 1, 28000.0, 96000.0, TONE, 1);
         in_range("20 kHz on the way up", 20.0 * $log10(passed / real'(AMPLITUDE)), -0.02, 0.02);
         in_range("its image at 28 kHz, against it", 20.0 * $log10(image / passed + 1e-12), -400.0, -75.0);
+
+        if (dut.row_rule_violations != 0) begin
+            $display("FAIL row rule: the histories' block counted %0d read-while-written rows", dut.row_rule_violations);
+            errors++;
+        end else $display("pass: no row of the histories' block read in the clock it is written");
 
         if (errors == 0) $display("PASS: all half-band checks passed");
         else $display("FAILURE: %0d half-band check(s) failed", errors);

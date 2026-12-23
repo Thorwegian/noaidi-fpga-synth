@@ -28,35 +28,49 @@
 // The DOWN words take 2 × 63 products each and the UP words 2 × (32 + 31),
 // about 1,010 clocks with six down and two up, so ONE multiplier does all
 // of it in a run that starts at the 48 kHz tick and is over before the
-// next. Every word has its history in the shadow SRAM (shadow_ram.sv): 64
-// rows for a word that comes down, 32 for one that goes up. The taps are in
-// LUTs (64 × 18 bits). No block RAM.
+// next. The words' histories share ONE block RAM (an SDPX9B, 512 × 36):
+// 64 rows a word, of which a word that goes up uses 32. In the shadow SRAM
+// the same rows are 224 cells, and a cell takes six flip-flop sites with it
+// (docs/csp2_architecture.md, the budget): more than the fabric has to
+// spare. The taps are in LUTs (64 × 18 bits).
 //
-// Schedule. Every 96 kHz sample_tick writes the DOWN words at the write
-// pointer, and the sample_tick48 the UP words at theirs. The sample_tick48
-// starts the run: the UP words' two outputs each, then the DOWN words, an
-// output at a time, the word's top bits and then its low bits, a tap a
-// clock. A pipeline (the address, the read's two clocks, the word, the
-// operand, the product, the sum) accumulates, and an output's last sum is
-// rounded, saturated and kept. The outputs change at the ticks:
+// Schedule. A tick moves the pointers, and its words go into the block
+// through the one write port, a word a clock, from the second clock after
+// the tick: by then the caller's words are the new sample's (what the tick
+// registers, and the output filter's clock after it), and they hold for
+// the sample. The UP words are written after a sample_tick48, the DOWN
+// words after every sample_tick. The sample_tick48 also starts the run:
+// the UP words' two outputs each, then the DOWN words, an output at a time,
+// the word's top bits and then its low bits, a tap a clock. A pipeline (the
+// row, the block's two clocks, the word, the operand, the product, the sum)
+// accumulates, and an output's last sum is rounded, saturated and kept. The
+// outputs change at the ticks:
 //
 //   - down_out at the sample_tick48 after the run, and holds for the frame;
 //   - up_out at the next 96 kHz tick (y[2m]) and at the sample_tick48 after
 //     it (y[2m+1]).
 //
-// So a word is a 48 kHz sample late on its way down, as on its way up. A
-// write and the run never meet on a history: the run reads a DOWN word's 63
-// newest rows, and the 96 kHz tick inside the run writes the 64th.
+// So a word is a 48 kHz sample late on its way down, as on its way up.
+//
+// The block's two ports never meet on a row (UG285-1.4E p6, note 1). The
+// run's first read is the first UP word's newest row, the clock after that
+// row is written, and the other writes of that tick are to other words'
+// rows while the run is on the first. The 96 kHz tick inside the run
+// writes each DOWN word's 64th row, and the run reads its 63 newest. The
+// block reads the row on its pins on every clock, so between runs the read
+// is parked on a row nothing writes, in the half of the first UP word's 64
+// that it does not use. In simulation a read and a write of one row in the
+// same clock is counted in row_rule_violations, which a bench asserts is
+// zero.
 //
 // Pins (docs/gowin_oss_notes.md): the multiplier's operands are the
 // operand register and the coefficient register, each feeding the
-// multiplier alone; its product lands in a register before the adder. A
-// history's address pins come from that history's own copy of the run's
-// row and of the write pointer, so no address net reaches more than one
-// memory's banks.
+// multiplier alone; its product lands in a register before the adder. The
+// block's write enable, write row, word in and read row each come from a
+// register that feeds that pin alone, and its word out lands in a register.
 //
 // Only the control registers have a reset: the pointers, the run's
-// state, the pipeline's flags and the outputs. The histories have none, so
+// state, the pipeline's flags and the outputs. The block has none, so
 // the outputs stay silent after a reset until every row a run reads has
 // been written since: 33 frames. The rest is plain flip-flops.
 //------------------------------------------------------------------------
@@ -69,8 +83,8 @@ module halfband_resampler #(
 ) (
     input  wire                                clk,
     input  wire                                rst_n,
-    input  wire                                sample_tick,      // the 96 kHz sample: down_in is the new words
-    input  wire                                sample_tick48,    // every other sample_tick: up_in is the new words
+    input  wire                                sample_tick,      // the 96 kHz sample: down_in is the new words two clocks on
+    input  wire                                sample_tick48,    // every other sample_tick: up_in likewise
     input  wire  signed [DOWN-1:0][WORD_W-1:0] down_in,
     output logic signed [DOWN-1:0][WORD_W-1:0] down_out,
     input  wire  signed [UP-1:0][WORD_W-1:0]   up_in,
@@ -86,22 +100,29 @@ module halfband_resampler #(
     localparam int ACC_W      = WORD_W + COEF_W + 6;   // 63 terms of a word by a tap, no overflow
     localparam int DOWN_SHIFT = COEF_W - 1;       // the taps' 17 fraction bits
     localparam int UP_SHIFT   = COEF_W - 2;       // and twice the sum
-    localparam int DOWN_ROW_W = TAP_W;            // 64 rows: the 63 the run reads and the one the next sample takes
-    localparam int UP_ROW_W   = TAP_W - 1;        // 32 rows, the taps that meet a sample
+    localparam int ROW_W      = TAP_W;            // a word's 64 rows: the 63 the run reads and the one the next sample takes
+    localparam int UP_ROW_W   = TAP_W - 1;        // of which an UP word uses 32, the taps that meet a sample
     localparam int SOURCES    = UP + DOWN;        // the histories: the UP words', then the DOWN words'
     localparam int SOURCE_W   = $clog2(SOURCES);
     localparam int OUTPUTS    = 2 * UP + DOWN;    // an UP word's two, y[2m] then y[2m+1], then the DOWN words'
     localparam int OUTPUT_W   = $clog2(OUTPUTS + 1);
+    localparam int LEAD       = 2;                // clocks from the 48 kHz tick to the run's first tap
     localparam int STAGES     = 7;                // from a tap's issue to its sum
     localparam int WORD_CLOCKS = 2 * TAPS;        // a word's products: two operands by 63 taps, down or up
     localparam int PRIME_FRAMES = (1 << UP_ROW_W) + 1;   // 48 kHz ticks until a run reads only rows written since the reset
     localparam int PRIME_W      = $clog2(PRIME_FRAMES + 1);
+    localparam int BLOCK_ROW_W  = 9;              // the block: 512 rows
+    localparam int BLOCK_WORD_W = 36;             // of 36 bits
 
     if (LOW_W < 1 || LOW_W >= OPERAND_W)
         $error("halfband_resampler: a word is two operands, its top 18 bits and fewer than 18 below them");
-    if (SOURCES * WORD_CLOCKS + STAGES + 4 > 2 * CLOCKS_PER_SAMPLE)
+    if (WORD_W > BLOCK_WORD_W || SOURCE_W + ROW_W > BLOCK_ROW_W)
+        $error("halfband_resampler: the histories are 64 rows a word in one block of 512 × 36");
+    if (UP < 1)
+        $error("halfband_resampler: the read is parked in the rows an UP word leaves unused");
+    if (LEAD + SOURCES * WORD_CLOCKS + STAGES >= 2 * CLOCKS_PER_SAMPLE)
         $error("halfband_resampler: the run is over before the next 48 kHz tick");
-    if (UP * WORD_CLOCKS + STAGES + 4 > CLOCKS_PER_SAMPLE)
+    if (LEAD + UP * WORD_CLOCKS + STAGES >= CLOCKS_PER_SAMPLE)
         $error("halfband_resampler: the UP words' outputs are ready at the 96 kHz tick inside the run");
 
     function automatic logic is_up(input logic [OUTPUT_W-1:0] index);
@@ -112,42 +133,55 @@ module halfband_resampler #(
     (* rom_style = "logic", ram_style = "logic" *) logic [COEF_W-1:0] coef_rom [1 << TAP_W];
     initial $readmemh("dsp/halfband_lut.hex", coef_rom);
 
-    // ---- the histories: a shadow RAM a word, each with its own copy of the address pins ----
-    logic [DOWN_ROW_W-1:0] down_pointer, down_newest;   // the row the next sample takes, and the newest at the run's start
-    logic [UP_ROW_W-1:0]   up_pointer,   up_newest;
-    logic [DOWN_ROW_W-1:0] row;                         // the row the run reads: an UP word's is its low bits
-    logic [SOURCES-1:0][WORD_W-1:0] history;
+    // ---- the histories' rows: a block row is the word and its row ----
+    logic [ROW_W-1:0]    down_pointer, down_newest;   // the row of the newest sample, and of the newest at the run's start
+    logic [UP_ROW_W-1:0] up_pointer;                  // likewise: it moves only at the tick that starts a run
 
-    for (genvar source = 0; source < SOURCES; source++) begin : g_history
-        if (source < UP) begin : g_up
-            logic [UP_ROW_W-1:0] write_address_q, read_address_q;
-            (* keep *)
-            always_ff @(posedge clk) begin
-                write_address_q <= up_pointer;
-                read_address_q  <= row[UP_ROW_W-1:0];
+    function automatic logic [BLOCK_ROW_W-1:0] block_row(input logic [SOURCE_W-1:0] source, input logic [ROW_W-1:0] of_row);
+        block_row = BLOCK_ROW_W'({source, source < SOURCE_W'(UP) ? ROW_W'(of_row[UP_ROW_W-1:0]) : of_row});
+    endfunction
+    localparam logic [BLOCK_ROW_W-1:0] PARKED_ROW = BLOCK_ROW_W'(1 << UP_ROW_W);   // the first UP word's row 32, which nothing writes
+
+    // ---- the writes: a tick's words, one a clock, from the second clock after it ----
+    wire [SOURCES-1:0][WORD_W-1:0] source_in = {down_in, up_in};
+    logic                tick_q, tick48_q;        // the ticks, a clock later
+    logic                writing;
+    logic [SOURCE_W-1:0] write_source;
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            tick_q       <= 1'b0;
+            tick48_q     <= 1'b0;
+            writing      <= 1'b0;
+            write_source <= '0;
+        end else begin
+            tick_q   <= sample_tick;
+            tick48_q <= sample_tick48;
+            if (tick_q) begin
+                writing      <= 1'b1;
+                write_source <= tick48_q ? '0 : SOURCE_W'(UP);
+            end else if (writing) begin
+                write_source <= write_source + 1'b1;
+                if (write_source == SOURCE_W'(SOURCES - 1)) begin
+                    writing <= 1'b0;
+                end
             end
-            shadow_ram #(.WIDTH (WORD_W), .DEPTH (1 << UP_ROW_W)) u_ram (
-                .clk (clk), .write_enable (sample_tick48), .write_address (write_address_q),
-                .write_data (up_in[source]), .read_address (read_address_q), .read_data (history[source]));
-        end else begin : g_down
-            logic [DOWN_ROW_W-1:0] write_address_q, read_address_q;
-            (* keep *)
-            always_ff @(posedge clk) begin
-                write_address_q <= down_pointer;
-                read_address_q  <= row;
-            end
-            shadow_ram #(.WIDTH (WORD_W), .DEPTH (1 << DOWN_ROW_W)) u_ram (
-                .clk (clk), .write_enable (sample_tick), .write_address (write_address_q),
-                .write_data (down_in[source - UP]), .read_address (read_address_q), .read_data (history[source]));
         end
     end
 
+    // the block's pins, each from a register of its own
+    logic                    write_enable_q;
+    logic [BLOCK_ROW_W-1:0]  write_row_q, read_row_q;
+    logic [BLOCK_WORD_W-1:0] write_word_q;
+    logic [BLOCK_WORD_W-1:0] block_word;          // the word at read_row_q, two clocks after
+
     // ---- the run: an output at a time, the word's top bits then its low bits, a tap a clock ----
-    logic                start;                   // the 48 kHz tick, a clock later: its writes are on their way
+    logic                start;                   // the 48 kHz tick, two clocks later: its first write is on its way
     logic                running;
     logic [OUTPUT_W-1:0] index;                   // the output the run is on
     logic                low;                     // 0 the word's top bits, 1 its low bits
     logic [TAP_W-1:0]    tap;
+    logic [ROW_W-1:0]    row;                     // the row the run reads: an UP word's is its low bits
 
     wire [TAP_W-1:0] step     = is_up(index) ? TAP_W'(2) : TAP_W'(1);   // an UP word meets every second tap
     wire             last_tap = tap >= TAP_W'(TAPS) - step;
@@ -157,8 +191,8 @@ module halfband_resampler #(
     function automatic logic [TAP_W-1:0] first_tap(input logic [OUTPUT_W-1:0] of_index);
         first_tap = is_up(of_index) ? TAP_W'(of_index[0]) : '0;         // y[2m] from tap 0, y[2m+1] from tap 1
     endfunction
-    function automatic logic [DOWN_ROW_W-1:0] newest_row(input logic [OUTPUT_W-1:0] of_index);
-        newest_row = is_up(of_index) ? DOWN_ROW_W'(up_newest) : down_newest;
+    function automatic logic [ROW_W-1:0] newest_row(input logic [OUTPUT_W-1:0] of_index);
+        newest_row = is_up(of_index) ? ROW_W'(up_pointer) : down_newest;
     endfunction
     function automatic logic [SOURCE_W-1:0] source_of(input logic [OUTPUT_W-1:0] of_index);
         source_of = is_up(of_index) ? SOURCE_W'(of_index >> 1) : SOURCE_W'(of_index - OUTPUT_W'(UP));
@@ -169,7 +203,6 @@ module halfband_resampler #(
             down_pointer <= '0;
             down_newest  <= '0;
             up_pointer   <= '0;
-            up_newest    <= '0;
             start        <= 1'b0;
             running      <= 1'b0;
             index        <= '0;
@@ -182,10 +215,9 @@ module halfband_resampler #(
             end
             if (sample_tick48) begin
                 up_pointer  <= up_pointer + 1'b1;
-                down_newest <= down_pointer;      // the rows this tick's words take
-                up_newest   <= up_pointer;
+                down_newest <= down_pointer + 1'b1;   // the rows this tick's words take
             end
-            start <= sample_tick48;
+            start <= tick48_q;
             if (running) begin
                 if (last_tap) begin
                     low   <= ~low;
@@ -209,15 +241,65 @@ module halfband_resampler #(
         end
     end
 
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) write_enable_q <= 1'b0;
+        else        write_enable_q <= writing;
+    end
+    always_ff @(posedge clk) begin
+        write_row_q  <= block_row(write_source, write_source < SOURCE_W'(UP) ? ROW_W'(up_pointer) : down_pointer);
+        write_word_q <= BLOCK_WORD_W'(source_in[write_source]);
+        read_row_q   <= running ? block_row(source_of(index), row) : PARKED_ROW;
+    end
+
+`ifdef SYNTHESIS
+    // A 36-bit word's address is AD[13:5] (UG285-1.4E p4, table 2-2); the
+    // four low bits of ADA are the write's lane enables, all on.
+    SDPX9B #(
+        .READ_MODE   (1'b1),         // pipeline: the block's output register
+        .BIT_WIDTH_0 (36),
+        .BIT_WIDTH_1 (36),
+        .BLK_SEL_0   (3'b000),
+        .BLK_SEL_1   (3'b000),
+        .RESET_MODE  ("SYNC")
+    ) u_histories (
+        .CLKA    (clk),
+        .CEA     (write_enable_q),
+        .RESETA  (1'b0),
+        .ADA     ({write_row_q, 1'b0, 4'b1111}),
+        .DI      (write_word_q),
+        .BLKSELA (3'b000),
+        .CLKB    (clk),
+        .CEB     (1'b1),
+        .RESETB  (1'b0),
+        .OCE     (1'b1),
+        .ADB     ({read_row_q, 5'b00000}),
+        .BLKSELB (3'b000),
+        .DO      (block_word)
+    );
+`else
+    // The block as the benches see it: the array, the read at the row's
+    // register and the pipeline register after it. The rows start
+    // undefined, as they are after a reset that is not a power-up.
+    logic [BLOCK_WORD_W-1:0] rows [1 << BLOCK_ROW_W];
+    logic [BLOCK_WORD_W-1:0] read_stage;
+    int row_rule_violations;
+    initial row_rule_violations = 0;
+    always_ff @(posedge clk) begin
+        if (write_enable_q) rows[write_row_q] <= write_word_q;
+        read_stage <= rows[read_row_q];
+        block_word <= read_stage;
+        // the row rule: one row of the block, read and written in the same clock
+        if (write_enable_q && read_row_q == write_row_q) row_rule_violations <= row_rule_violations + 1;
+    end
+`endif
+
     // ---- the pipeline ----
-    // a tap issued at clock c: its history's address copy at c+1, the bank's at c+2, the
-    // word out of the memory at c+3, the word chosen among the histories at c+4, the
-    // operand and the coefficient at c+5, the product at c+6, the sum at c+7. x_d[i] is
-    // the issue's x, i clocks later.
+    // a tap issued at clock c: its row's register at c+1, the block's two clocks to the
+    // word at its pins at c+3, the word at c+4, the operand and the coefficient at c+5,
+    // the product at c+6, the sum at c+7. x_d[i] is the issue's x, i clocks later.
     logic [STAGES:1]               valid_d, final_d;
     logic [STAGES:1]               low_d;
     logic [STAGES:1][OUTPUT_W-1:0] index_d;
-    logic [3:1][SOURCE_W-1:0]      source_d;
     logic [4:1][TAP_W-1:0]         tap_d;
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -229,10 +311,9 @@ module halfband_resampler #(
         end
     end
     always_ff @(posedge clk) begin
-        low_d    <= {low_d[STAGES-1:1], low};
-        index_d  <= {index_d[STAGES-1:1], index};
-        source_d <= {source_d[2:1], source_of(index)};
-        tap_d    <= {tap_d[3:1], tap};
+        low_d   <= {low_d[STAGES-1:1], low};
+        index_d <= {index_d[STAGES-1:1], index};
+        tap_d   <= {tap_d[3:1], tap};
     end
 
     logic signed [WORD_W-1:0]    word_q;          // c+4
@@ -240,7 +321,7 @@ module halfband_resampler #(
     logic signed [COEF_W-1:0]    coef_q;          // c+5
     logic signed [PRODUCT_W-1:0] product_q;       // c+6
     always_ff @(posedge clk) begin
-        word_q    <= history[source_d[3]];
+        word_q    <= block_word[WORD_W-1:0];
         operand_q <= low_d[4] ? OPERAND_W'({1'b0, word_q[LOW_W-1:0]}) : word_q[WORD_W-1 -: OPERAND_W];
         coef_q    <= coef_rom[tap_d[4]];
         product_q <= operand_q * coef_q;
