@@ -127,13 +127,9 @@ void print_scene() {
                                 static_cast<uint8_t>(fb)));
         } else if (slot.effect == effects::Id::reverb) {
             const int decay = slot.param[effects::reverb_param_decay];
-            const int noise = slot.param[effects::reverb_param_noise];
-            std::printf(", decay %d (%.2f s), noise %d (%s)", decay,
+            std::printf(", decay %d (%.2f s)", decay,
                         effects::reverb_decay_from_param(
-                                static_cast<uint8_t>(decay)),
-                        noise,
-                        effects::noise_name(effects::reverb_noise_from_param(
-                                static_cast<uint8_t>(noise))));
+                                static_cast<uint8_t>(decay)));
         } else if (slot.effect == effects::Id::chorus) {
             const int rate = slot.param[effects::chorus_param_rate];
             std::printf(", rate %d (%.2f Hz)", rate,

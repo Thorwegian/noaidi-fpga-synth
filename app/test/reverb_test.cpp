@@ -3,18 +3,15 @@
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-//   1. the generated response: a value at every sample, 60 dB down across
-//      the decay window, the same noise whatever the decay
+//   1. the generated response: a value at every sample, each the
+//      envelope's size, 60 dB down across the decay window, the same noise
+//      whatever the decay
 //   2. the convolution equals the direct convolution with the generated
 //      response, the send decimated by two and the wet interpolated back
 //      (one block of latency)
 //   3. the response's tone: little of the band around 60 Hz, 1 kHz through
 //   4. silence in, silence out
-//   5. the three kinds of noise: a sign a sample is one size under the
-//      envelope, velvet noise is one pulse a frame, and the wet of a band
-//      of sines has the same level whichever the plate is built from
 //------------------------------------------------------------------------
-#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -52,11 +49,10 @@ std::vector<float> plate_response(float decay) {
 // The wet's RMS over the last second of two, for a send of sixteen sines
 // `step` Hz apart from `first`: one sine alone meets one random bin of the
 // plate, sixteen meet its average.
-float wet_rms_of_band(float first, float step,
-                      effects::Noise noise = effects::Noise::uniform) {
+float wet_rms_of_band(float first, float step) {
     const std::size_t n = 96000; // two seconds at 48 kHz
     effects::Reverb plate;
-    plate.set_decay(0.5f, noise);
+    plate.set_decay(0.5f);
     std::vector<float> in(n, 0.0f), out_l(n, 0.0f), out_r(n, 0.0f);
     for (int tone = 0; tone < 16; tone++) {
         const float hz = first + step * static_cast<float>(tone);
@@ -112,6 +108,20 @@ int main() {
               "the envelope falls 60 dB across the decay window");
         check(energy > 0.5 && energy <= 1.0,
               "the tone filters take their share of the unit energy");
+
+        // Signs of one size: the noise's energy under the envelope is the
+        // envelope's own, the sum of its squares.
+        effects::PlateResponse signs(decay);
+        double envelope_energy = 0.0;
+        double envelope        = 1.0;
+        const double step = std::exp(-6.9078 / static_cast<double>(window));
+        for (std::size_t i = 0; i < window; i++) {
+            signs.next();
+            envelope_energy += envelope * envelope;
+            envelope *= step;
+        }
+        check(std::fabs(signs.energy() / envelope_energy - 1.0) < 0.001,
+              "every sample is the envelope's size");
 
         // The same noise under a longer envelope: the two responses' first
         // 200 samples differ by their envelopes only.
@@ -218,40 +228,6 @@ int main() {
             silent = silent && v == 0.0f;
         }
         check(silent, "silence in, silence out");
-    }
-
-    // 5. the three kinds of noise
-    {
-        const effects::Noise kinds[] = {effects::Noise::uniform,
-                                        effects::Noise::sign,
-                                        effects::Noise::velvet};
-        float energy[3];
-        float level[3];
-        for (int k = 0; k < 3; k++) {
-            effects::PlateResponse response(1.5f, kinds[k]);
-            for (std::size_t i = 0; i < response.length(); i++) {
-                response.next();
-            }
-            energy[k] = response.energy();
-            // sixteen sines 60 Hz apart, each on a bin of its own
-            level[k] = wet_rms_of_band(500.0f, 60.0f, kinds[k]);
-        }
-        std::printf("  noise energy under the envelope: uniform %.1f, sign "
-                    "%.1f, velvet %.1f; wet rms %.5f, %.5f, %.5f\n",
-                    energy[0], energy[1], energy[2], level[0], level[1],
-                    level[2]);
-        // Values spread evenly over -1 to 1 have a third of a sign's power.
-        check(energy[1] / energy[0] > 2.8f && energy[1] / energy[0] < 3.2f,
-              "a sign a sample is one size: three times the uniform energy");
-        const float frame =
-                static_cast<float>(effects::PlateResponse::velvet_frame);
-        check(energy[1] / energy[2] > 0.9f * frame
-                      && energy[1] / energy[2] < 1.1f * frame,
-              "velvet noise is one pulse of that size a frame");
-        const float low  = std::min({level[0], level[1], level[2]});
-        const float high = std::max({level[0], level[1], level[2]});
-        check(20.0f * std::log10(high / low) < 2.0f,
-              "the wet has the same level from each kind, within 2 dB");
     }
 
     std::printf("\n");

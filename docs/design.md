@@ -462,7 +462,8 @@ subtract = linear scaling) and just gains a sensitivity amount.
   partitioned overlap-add FFT (esp-dsp), blocks of 2048, the partitions'
   spectra stored 16-bit in the PSRAM (one response table, one history a
   channel), the products of all partitions but the first summed in slices
-  while the block's input arrives. Its impulse response is exponentially decaying white noise,
+  while the block's input arrives. Its impulse response is exponentially decaying white noise
+  (a random sign at every sample, every sample the envelope's size),
   60 dB down at the decay time, with the plate's tone filters (a 350 Hz
   high-pass, a 14 kHz low-pass) applied to the response as it is generated. The bring-up sources still answer to the console:
   `tdm echo send1|send2|off|probe`, delayed by `tdm delay <ms>` (0 to

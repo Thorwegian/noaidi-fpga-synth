@@ -4,12 +4,11 @@
 // License: CERN-OHL-S v2
 //
 // The plate's impulse response is exponentially decaying white noise: a
-// random value at every sample, under an envelope that is 60 dB down at
-// the decay time. A dense response costs the convolution nothing over a
-// sparse one, and a longer decay is the same noise under a longer envelope.
-// The noise comes in three kinds for listening to side by side (Noise,
-// effects_state.hpp): values of any size, signs of one size, and velvet
-// noise (Karjalainen and Järveläinen 2007: one signed pulse a frame).
+// random sign at every sample, every sample the envelope's size, under an
+// envelope that is 60 dB down at the decay time. One size sounds smoother
+// than values of random size (a click through each, by ear). A dense
+// response costs the convolution nothing over a sparse one, and a longer
+// decay is the same noise under a longer envelope.
 // The plate's tone (a one-pole high-pass and low-pass) is filtered into the
 // response as it is generated, which is the same filter on the send at no
 // cost a sample: the wet has little bass.
@@ -41,7 +40,6 @@
 #include <vector>
 
 #include "effects_core.hpp"
-#include "effects_state.hpp"
 #include "fft_complex.hpp"
 
 #if defined(ESP_PLATFORM)
@@ -104,14 +102,9 @@ public:
     // half a dB off the top.
     static constexpr float lowpass_hz = 14000.0f;
 
-    // Velvet noise's frame: 12 samples at 24 kHz is 2000 pulses a second,
-    // the top of the range the noise is reported smooth from (1500 to
-    // 2000, full band).
-    static constexpr uint32_t velvet_frame = 12;
-
-    explicit PlateResponse(float decay_seconds, Noise kind = Noise::uniform)
+    explicit PlateResponse(float decay_seconds)
         : length_(static_cast<std::size_t>(decay_seconds * reverb_rate)),
-          step_(std::exp(-6.9078f / static_cast<float>(length_))), kind_(kind) {
+          step_(std::exp(-6.9078f / static_cast<float>(length_))) {
         highpass_.set_corner(highpass_hz, reverb_rate);
         lowpass_.set_corner(lowpass_hz, reverb_rate);
     }
@@ -125,26 +118,7 @@ public:
         noise_ ^= noise_ >> 17;
         noise_ ^= noise_ << 5;
         const float sign = (noise_ & 0x80000000u) != 0 ? -1.0f : 1.0f;
-        float white      = 0.0f;
-        switch (kind_) {
-        case Noise::uniform:
-            white = static_cast<float>(static_cast<int32_t>(noise_))
-                    * (1.0f / 2147483648.0f);
-            break;
-        case Noise::sign:
-            white = sign;
-            break;
-        case Noise::velvet: {
-            const uint32_t in_frame = position_ % velvet_frame;
-            if (in_frame == 0) {
-                pulse_at_ = (noise_ >> 8) % velvet_frame;
-            }
-            white = in_frame == pulse_at_ ? sign : 0.0f;
-            break;
-        }
-        }
-        position_++;
-        const float raw = white * envelope_;
+        const float raw  = sign * envelope_;
         envelope_ *= step_;
         energy_ += raw * raw;
         return lowpass_.process(highpass_.process(raw));
@@ -160,12 +134,9 @@ public:
 private:
     std::size_t length_;
     float step_; // the envelope's factor a sample
-    Noise kind_;
-    uint32_t noise_    = 0x9E3779B9u;
-    uint32_t position_ = 0; // the sample's number
-    uint32_t pulse_at_ = 0; // velvet: the pulse's place in the frame
-    float envelope_    = 1.0f;
-    float energy_      = 0.0f;
+    uint32_t noise_ = 0x9E3779B9u;
+    float envelope_ = 1.0f;
+    float energy_   = 0.0f;
     HighPass highpass_;
     LowPass lowpass_;
 };
@@ -224,14 +195,12 @@ public:
     Reverb(const Reverb &)            = delete;
     Reverb &operator=(const Reverb &) = delete;
 
-    // A new decay time or kind of noise rebuilds the response and empties
-    // the plate.
-    void set_decay(float seconds, Noise noise = Noise::uniform) {
+    // A new decay time rebuilds the response and empties the plate.
+    void set_decay(float seconds) {
         const float decay =
                 std::clamp(seconds, min_decay_seconds, max_decay_seconds);
-        if (decay != decay_ || noise != noise_) {
+        if (decay != decay_) {
             decay_ = decay;
-            noise_ = noise;
             build();
         }
     }
@@ -314,11 +283,11 @@ private:
     // response again and stores it.
     void build() {
         const int64_t started    = now_us();
-        const std::size_t length = PlateResponse(decay_, noise_).length();
+        const std::size_t length = PlateResponse(decay_).length();
         partitions_              = (length + block - 1) / block;
         float max_bin            = 0.0f;
         for (int pass = 0; pass < 2; pass++) {
-            PlateResponse response(decay_, noise_);
+            PlateResponse response(decay_);
             for (std::size_t p = 0; p < partitions_; p++) {
                 std::fill(fftw_, fftw_ + 2 * fft_size, 0.0f);
                 const std::size_t count = std::min(block, length - p * block);
@@ -527,7 +496,6 @@ private:
     std::size_t fill_                       = 0;
     std::size_t read_                       = 0;
     float decay_                            = default_decay;
-    Noise noise_                            = Noise::uniform;
 };
 
 } // namespace effects

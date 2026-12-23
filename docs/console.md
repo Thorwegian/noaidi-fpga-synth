@@ -68,9 +68,7 @@ working that hard.
   defaults load with it; there is one Reverb, and a send that selects it
   takes it from the send that has it); `effects <1|2> <param 0..7> <value 0..127>` sets
   a parameter (Delay: 0 time left, 1 time right, 2 feedback; Reverb: 0
-  decay, 1 the noise under its envelope, for listening to side by side: 0
-  a value of any size at every sample, 1 a sign at every sample, 2 velvet
-  noise; Chorus: 0 rate).
+  decay; Chorus: 0 rate).
 - **Paths:** absolute from the storage root (`/Presets/User`) or
   relative to the working folder in the prompt, with `.` and `..`,
   taken literally (extensions included). Quote names with spaces, or let
