@@ -3,12 +3,11 @@
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-// The bus's chunks are 96 kHz int32 words in Q18.14; the effects run at
-// 48 kHz in the same fixed-point unit. Each send's stereo pair is
-// low-passed (one biquad at 20 kHz) and decimated by two into the effect;
-// the wet sum goes back up by linear interpolation between the last
-// 48 kHz sample and the present one. A chunk is 32 frames at 96 kHz, 16
-// at 48 kHz. No float anywhere in the path.
+// The bus's chunks are 96 kHz; the effects run at 48 kHz. Each send's
+// stereo pair is low-passed (one biquad at 20 kHz) and decimated by two
+// into the effect; the wet sum goes back up by linear interpolation,
+// between the last 48 kHz sample and the present one. A chunk is 32
+// frames at 96 kHz, 16 at 48 kHz.
 #pragma once
 
 #include <array>
@@ -59,6 +58,8 @@ public:
                         chorus_rate_from_param(slot.param[chorus_param_rate]));
                 break;
             case Id::reverb:
+                // One plate for the rack: built once from the first send
+                // that selects it; the second send's numbers do not reach it.
                 if (!reverb_used) {
                     reverb_used       = true;
                     const float decay = reverb_decay_from_param(
@@ -88,17 +89,17 @@ public:
         return bpm_;
     }
 
-    // One chunk: each send's stereo words in (frames_96 each, Q18.14),
-    // the wet sum out (frames_96 each).
-    void process(const int32_t *const send_left[sends],
-                 const int32_t *const send_right[sends], int32_t *wet_left,
-                 int32_t *wet_right) {
-        std::array<int32_t, frames_48> in_l[sends];
-        std::array<int32_t, frames_48> in_r[sends];
+    // One chunk: each send's stereo floats in (frames_96 each), the wet
+    // sum out (frames_96 each), overwritten.
+    void process(const float *const send_left[sends],
+                 const float *const send_right[sends], float *wet_left,
+                 float *wet_right) {
+        std::array<float, frames_48> in_l[sends];
+        std::array<float, frames_48> in_r[sends];
         for (int s = 0; s < sends; s++) {
             decimate(send_left[s], send_right[s], in_l[s], in_r[s], s);
         }
-        std::array<int32_t, frames_48> wet_l{}, wet_r{};
+        std::array<float, frames_48> wet_l{}, wet_r{};
         for (int s = 0; s < sends; s++) {
             switch (scene_.send[s].effect) {
             case Id::delay:
@@ -115,30 +116,26 @@ public:
         }
         if (reverb_used_) {
             // The sends that chose the Reverb sum into the one plate.
-            std::array<int32_t, frames_48> rv_l{}, rv_r{};
+            std::array<float, frames_48> rv_l{}, rv_r{};
             for (int s = 0; s < sends; s++) {
                 if (scene_.send[s].effect != Id::reverb) {
                     continue;
                 }
                 for (std::size_t i = 0; i < frames_48; i++) {
-                    rv_l[i] = sat32(rv_l[i] + in_l[s][i]);
-                    rv_r[i] = sat32(rv_r[i] + in_r[s][i]);
+                    rv_l[i] += in_l[s][i];
+                    rv_r[i] += in_r[s][i];
                 }
             }
             reverb_.process(rv_l.data(), rv_r.data(), wet_l.data(),
                             wet_r.data(), frames_48);
         }
         for (std::size_t i = 0; i < frames_48; i++) {
-            wet_left[2 * i]     = wet_l[i];
-            wet_right[2 * i]    = wet_r[i];
-            wet_left[2 * i + 1] = rshift_s(
-                    static_cast<int32_t>(static_cast<int64_t>(wet_l[i])
-                                         + (i == 0 ? prev_l_ : wet_l[i - 1])),
-                    1);
-            wet_right[2 * i + 1] = rshift_s(
-                    static_cast<int32_t>(static_cast<int64_t>(wet_r[i])
-                                         + (i == 0 ? prev_r_ : wet_r[i - 1])),
-                    1);
+            wet_left[2 * i]  = wet_l[i];
+            wet_right[2 * i] = wet_r[i];
+            wet_left[2 * i + 1] =
+                    0.5f * (wet_l[i] + (i == 0 ? prev_l_ : wet_l[i - 1]));
+            wet_right[2 * i + 1] =
+                    0.5f * (wet_r[i] + (i == 0 ? prev_r_ : wet_r[i - 1]));
         }
         prev_l_ = wet_l[frames_48 - 1];
         prev_r_ = wet_r[frames_48 - 1];
@@ -152,17 +149,17 @@ public:
             down_r_[s].reset();
         }
         reverb_.reset();
-        prev_l_ = 0;
-        prev_r_ = 0;
+        prev_l_ = 0.0f;
+        prev_r_ = 0.0f;
     }
 
 private:
-    void decimate(const int32_t *left, const int32_t *right,
-                  std::array<int32_t, frames_48> &out_l,
-                  std::array<int32_t, frames_48> &out_r, int s) {
+    void decimate(const float *left, const float *right,
+                  std::array<float, frames_48> &out_l,
+                  std::array<float, frames_48> &out_r, int s) {
         for (std::size_t i = 0; i < frames_96; i++) {
-            const int32_t l = down_l_[s].process(left[i]);
-            const int32_t r = down_r_[s].process(right[i]);
+            const float l = down_l_[s].process(left[i]);
+            const float r = down_r_[s].process(right[i]);
             if ((i & 1) == 0) {
                 out_l[i / 2] = l;
                 out_r[i / 2] = r;
@@ -179,8 +176,8 @@ private:
     float reverb_decay_ = 0.0f;
     int reverb_taps_    = 0;
     Biquad down_l_[sends], down_r_[sends];
-    int32_t prev_l_ = 0;
-    int32_t prev_r_ = 0;
+    float prev_l_ = 0.0f;
+    float prev_r_ = 0.0f;
 };
 
 } // namespace effects

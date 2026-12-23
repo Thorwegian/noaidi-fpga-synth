@@ -10,7 +10,6 @@
 //   4. an idle send (off) returns silence
 //------------------------------------------------------------------------
 #include <cmath>
-#include <cstdlib>
 #include <cstdio>
 #include <vector>
 
@@ -32,30 +31,26 @@ void check(bool ok, const char *what) {
 
 constexpr std::size_t chunk = effects::Engine::frames_96;
 
-float u(int32_t v) {
-    return static_cast<float>(v) / 16384.0f;
-}
-
 // Runs `chunks` chunks of 32 frames at 96 kHz: `send1_l[0]` = 1.0 an
 // impulse at frame 0. Returns the wet pairs.
 struct Wet {
-    std::vector<int32_t> left, right;
+    std::vector<float> left, right;
 };
 
 Wet run(effects::Engine &engine, std::size_t chunks, int send = 0) {
     Wet wet;
-    wet.left.assign(chunks * chunk, 0);
-    wet.right.assign(chunks * chunk, 0);
-    std::vector<int32_t> in_l[2], in_r[2];
+    wet.left.assign(chunks * chunk, 0.0f);
+    wet.right.assign(chunks * chunk, 0.0f);
+    std::vector<float> in_l[2], in_r[2];
     for (int s = 0; s < 2; s++) {
-        in_l[s].assign(chunks * chunk, 0);
-        in_r[s].assign(chunks * chunk, 0);
+        in_l[s].assign(chunks * chunk, 0.0f);
+        in_r[s].assign(chunks * chunk, 0.0f);
     }
-    in_l[send][0] = effects::one_q14;
-    in_r[send][0] = effects::one_q14;
+    in_l[send][0] = 1.0f;
+    in_r[send][0] = 1.0f;
     for (std::size_t c = 0; c < chunks; c++) {
-        const int32_t *left[2]  = {&in_l[0][c * chunk], &in_l[1][c * chunk]};
-        const int32_t *right[2] = {&in_r[0][c * chunk], &in_r[1][c * chunk]};
+        const float *left[2]  = {&in_l[0][c * chunk], &in_l[1][c * chunk]};
+        const float *right[2] = {&in_r[0][c * chunk], &in_r[1][c * chunk]};
         engine.process(left, right, &wet.left[c * chunk],
                        &wet.right[c * chunk]);
     }
@@ -63,13 +58,13 @@ Wet run(effects::Engine &engine, std::size_t chunks, int send = 0) {
 }
 
 // The peak's magnitude and where it is, in [from, to).
-int32_t peak_at(const std::vector<int32_t> &x, std::size_t from, std::size_t to,
-                std::size_t &index) {
-    int32_t best = 0;
-    index        = from;
+float peak_at(const std::vector<float> &x, std::size_t from, std::size_t to,
+              std::size_t &index) {
+    float best = 0.0f;
+    index      = from;
     for (std::size_t i = from; i < to && i < x.size(); i++) {
-        if (std::abs(x[i]) > std::abs(best)) {
-            best  = x[i];
+        if (std::fabs(x[i]) > best) {
+            best  = std::fabs(x[i]);
             index = i;
         }
     }
@@ -102,8 +97,8 @@ int main() {
         engine.configure(scene, 120.0f);
         const Wet wet    = run(engine, 1900); // 60800 frames, 0.633 s
         std::size_t at_l = 0, at_r = 0;
-        const float pl = u(peak_at(wet.left, 47800, 48200, at_l));
-        const float pr = u(peak_at(wet.right, 23800, 24200, at_r));
+        const float pl = peak_at(wet.left, 47800, 48200, at_l);
+        const float pr = peak_at(wet.right, 23800, 24200, at_r);
         std::printf("  120 BPM: left peak %.3f at frame %zu, right peak %.3f "
                     "at frame %zu\n",
                     pl, at_l, pr, at_r);
@@ -119,8 +114,8 @@ int main() {
         engine.configure(scene, 100.0f);
         const Wet wet    = run(engine, 1950); // 62400 frames, 0.65 s
         std::size_t at_l = 0, at_r = 0;
-        const float pl = u(peak_at(wet.left, 57300, 57900, at_l));
-        const float pr = u(peak_at(wet.right, 28500, 29100, at_r));
+        const float pl = peak_at(wet.left, 57300, 57900, at_l);
+        const float pr = peak_at(wet.right, 28500, 29100, at_r);
         std::printf("  100 BPM: left peak %.3f at frame %zu, right peak %.3f "
                     "at frame %zu\n",
                     pl, at_l, pr, at_r);
@@ -139,11 +134,11 @@ int main() {
         engine.configure(idle, 120.0f);
         const Wet wet = run(engine, 20);
         bool silent   = true;
-        for (int32_t v : wet.left) {
-            silent = silent && v == 0;
+        for (float v : wet.left) {
+            silent = silent && v == 0.0f;
         }
-        for (int32_t v : wet.right) {
-            silent = silent && v == 0;
+        for (float v : wet.right) {
+            silent = silent && v == 0.0f;
         }
         check(silent, "with both sends off the return stays silent");
     }
@@ -161,12 +156,11 @@ int main() {
         // 64 samples at the engine's chunk of 16): 160 chunks reach it
         const Wet wet = run(engine, 160, 1);
         float peak    = 0.0f;
-        for (int32_t v : wet.left) {
+        for (float v : wet.left) {
             peak = std::fmax(peak, std::fabs(v));
         }
-        std::printf("  reverb: wet peak over 160 chunks %.4f\n", u(peak));
-        check(u(peak) > 0.01f,
-              "a send through the Reverb comes back in the wet");
+        std::printf("  reverb: wet peak over 160 chunks %.4f\n", peak);
+        check(peak > 0.01f, "a send through the Reverb comes back in the wet");
     }
 
     std::printf("\n");

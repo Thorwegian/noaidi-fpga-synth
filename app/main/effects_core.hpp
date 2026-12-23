@@ -1,21 +1,22 @@
-// effects_core.hpp — the ESP32's effects, pure, host-testable and integer
+// effects_core.hpp — the ESP32's effects, pure and host-testable
 //
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-// Everything here is fixed point: a sample is an int32 in Q18.14, the same
-// unit the TDM send word uses (LSB 2^-14, 16384 = 1.0, range ±8 full scale
-// for the audio word and ±131072 nominal). Gains and filter coefficients
-// are Q15 or Q20 integers; products are 64-bit with round-half-away-from-
-// zero so nothing drifts. The effects run at 48 kHz; the engine decimates
-// the 96 kHz sends into this and interpolates the wet back up.
+// The effects run at 48 kHz in float: the TDM bus delivers 96 kHz, the
+// link decimates the sends into this and upsamples the return back. Each
+// effect adds its wet signal to the output; its level comes from the send
+// (CC 91/93) and its own parameters.
 //
 //   Delay   stereo, tempo-synced: each side's time is a note division at
 //           the tempo clock's BPM (default 1/4 left, 1/8 right), with a
 //           band-pass in the feedback loop so every repeat is a little
-//           thinner than the last.
+//           thinner than the last (Thor, 22 December 2026: bright, with
+//           little bass; no saturation in the loop).
 //   Chorus  one short modulated delay line a channel, LFO quadrature
 //           between them.
+//
+// The plate reverb is not here yet: it needs esp-dsp's FFT.
 
 #pragma once
 
@@ -30,69 +31,25 @@ namespace effects {
 constexpr float sample_rate = 48000.0f;
 constexpr float pi          = 3.14159265358979f;
 
-// One sample is Q18.14 in int32: 16384 = 1.0.
-constexpr int32_t one_q14 = 16384;
-// The audio channel word is ±8.0 = ±131072; words saturate there.
-constexpr int32_t word_max = 131072;
-
-inline int32_t sat_word(int64_t v) {
-    if (v > word_max) {
-        return word_max;
-    }
-    if (v < -word_max) {
-        return -word_max;
-    }
-    return static_cast<int32_t>(v);
-}
-inline int32_t sat32(int64_t v) {
-    if (v > 2147483647LL) {
-        return 2147483647;
-    }
-    if (v < -2147483648LL) {
-        return -2147483647 - 1;
-    }
-    return static_cast<int32_t>(v);
-}
-// Arithmetic right shift with symmetric rounding, branchless (the in-order
-// core pays a lot for mispredicted ternaries in a per-sample loop).
-inline int32_t rshift_s(int32_t v, int shift) {
-    const int32_t sign = v >> 31;
-    const int32_t mag  = (v ^ sign) - sign;
-    const int32_t r    = (mag + (1 << (shift - 1))) >> shift;
-    return (r ^ sign) - sign;
-}
-inline int64_t rshift64_s(int64_t v, int shift) {
-    const int64_t half = 1LL << (shift - 1);
-    return v >= 0 ? (v + half) >> shift : -(((-v) + half) >> shift);
-}
-// Q18.14 sample times a Q15 gain in 32-bit arithmetic: the gain carries one
-// bit less (Q14) while the sample keeps all 14 fractional bits; the sample
-// is clamped just below the product's int32 limit.
-inline int32_t mul_q15(int32_t v, int32_t g15) {
-    const int32_t g14 = g15 >> 1;
-    if (v > 131000) {
-        v = 131000;
-    } else if (v < -131000) {
-        v = -131000;
-    }
-    return rshift_s(v * g14, 14);
-}
-
-// The shared sine table, Q15 (±32767), 1024 entries; built once.
-inline int16_t sine_table[1024];
-inline bool sine_table_ready = false;
-inline void init_sine_table() {
-    if (sine_table_ready) {
-        return;
-    }
-    for (int k = 0; k < 1024; k++) {
-        sine_table[k] = static_cast<int16_t>(
-                32767.0 * std::sin(2.0 * 3.14159265358979 * k / 1024.0));
-    }
-    sine_table_ready = true;
+// One sample of a ring line, `delay` samples behind the write head, read
+// with linear interpolation.
+inline float read_line(const std::vector<float> &line, std::size_t write,
+                       float delay) {
+    const std::size_t size = line.size();
+    const float pos        = static_cast<float>(write) - delay;
+    const long whole       = static_cast<long>(std::floor(pos));
+    const float frac       = pos - static_cast<float>(whole);
+    const long n           = static_cast<long>(size);
+    const std::size_t i0   = static_cast<std::size_t>(((whole % n) + n) % n);
+    const std::size_t i1   = (i0 + 1) % size;
+    const float a          = line[i0];
+    const float b          = line[i1];
+    return a + (b - a) * frac;
 }
 
 // --- Note divisions: the Delay's time parameter, by number -------------
+// The numbers are the SysEx parameter values; the table is fixed so the
+// numbers mean the same thing in every firmware.
 struct Division {
     const char *name;
     float quarters; // in quarter notes
@@ -120,45 +77,23 @@ inline float division_seconds(int division, float bpm) {
     return divisions[division].quarters * 60.0f / bpm;
 }
 
-// --- Ring lines ---------------------------------------------------------
-// One sample of an int32 ring line, `delay` Q8 samples behind the write
-// head, linear interpolation between the two nearest whole samples.
-inline int32_t read_line(const std::vector<int32_t> &line, std::size_t write,
-                         int32_t delay_q8) {
-    const int32_t size = static_cast<int32_t>(line.size());
-    int32_t pos8       = static_cast<int32_t>(write << 8) - delay_q8;
-    while (pos8 < 0) {
-        pos8 += size << 8;
-    }
-    const int32_t i0 = pos8 >> 8;
-    const int32_t f8 = pos8 & 255;
-    const int32_t i1 = (i0 + 1 == size) ? 0 : i0 + 1;
-    const int32_t a  = line[i0];
-    const int32_t b  = line[i1];
-    return a + rshift_s(static_cast<int32_t>((b - a) * f8), 8);
-}
-
 // --- One-pole filters ---------------------------------------------------
 class LowPass {
 public:
     void set_corner(float hz) {
-        const float c = 1.0f - std::exp(-2.0f * pi * hz / sample_rate);
-        c15_          = static_cast<int32_t>(c * 32768.0f + 0.5f);
+        c_ = 1.0f - std::exp(-2.0f * pi * hz / sample_rate);
     }
-    int32_t process(int32_t x) {
-        int32_t next = state_ + mul_q15(x - state_, c15_);
-        // Flush the dead band: with a zero input the rounded update sticks
-        // at a few LSB and would feed a constant offset onward forever.
-        state_ = (next > -16 && next < 16) ? 0 : next;
+    float process(float x) {
+        state_ += c_ * (x - state_);
         return state_;
     }
     void reset() {
-        state_ = 0;
+        state_ = 0.0f;
     }
 
 private:
-    int32_t c15_   = 0;
-    int32_t state_ = 0;
+    float c_     = 0.0f;
+    float state_ = 0.0f;
 };
 
 class HighPass {
@@ -166,7 +101,7 @@ public:
     void set_corner(float hz) {
         lp_.set_corner(hz);
     }
-    int32_t process(int32_t x) {
+    float process(float x) {
         return x - lp_.process(x);
     }
     void reset() {
@@ -177,8 +112,10 @@ private:
     LowPass lp_;
 };
 
-// Second-order IIR (RBJ's low-pass), transposed direct form II, integer
-// coefficients in Q20 and int64 states. The decimator runs it at 96 kHz.
+// Second-order IIR (RBJ's low-pass), transposed direct form II. The
+// decimator runs it at 96 kHz: one biquad at 20 kHz is not a steep
+// anti-alias filter, only what keeps the top of the send out of the
+// effect's way (nothing above about 16 kHz matters to the effects).
 class Biquad {
 public:
     void set_lowpass(float fc, float fs, float q = 0.70710678f) {
@@ -186,44 +123,31 @@ public:
         const float cosw0 = std::cos(w0);
         const float alpha = std::sin(w0) / (2.0f * q);
         const float a0    = 1.0f + alpha;
-        const float b0    = (1.0f - cosw0) * 0.5f / a0;
-        const float b1    = (1.0f - cosw0) / a0;
-        const float a1    = -2.0f * cosw0 / a0;
-        const float a2    = (1.0f - alpha) / a0;
-        const float s     = 32768.0f; // Q15
-        b0_               = static_cast<int32_t>(b0 * s);
-        b1_               = static_cast<int32_t>(b1 * s);
-        b2_               = static_cast<int32_t>(b0 * s);
-        a1_               = static_cast<int32_t>(a1 * s);
-        a2_               = static_cast<int32_t>(a2 * s);
+        b0_               = (1.0f - cosw0) * 0.5f / a0;
+        b1_               = (1.0f - cosw0) / a0;
+        b2_               = b0_;
+        a1_               = -2.0f * cosw0 / a0;
+        a2_               = (1.0f - alpha) / a0;
     }
-    int32_t process(int32_t x) {
-        // Rounded, not truncated: a floor shift here puts a DC bias on the
-        // decimated send. The two-bit shift keeps the accumulator inside
-        // int32 for this filter's coefficient magnitudes.
-        const int32_t xs = rshift_s(x, 2);
-        const int32_t acc =
-                b0_ * xs + b1_ * x1_ + b2_ * x2_ - a1_ * y1_ - a2_ * y2_;
-        x2_             = x1_;
-        x1_             = xs;
-        const int32_t y = rshift_s(acc, 13);
-        y2_             = y1_;
-        y1_             = rshift_s(y, 2);
+    float process(float x) {
+        const float y = b0_ * x + s1_;
+        s1_           = b1_ * x - a1_ * y + s2_;
+        s2_           = b2_ * x - a2_ * y;
         return y;
     }
     void reset() {
-        x1_ = 0;
-        x2_ = 0;
-        y1_ = 0;
-        y2_ = 0;
+        s1_ = 0.0f;
+        s2_ = 0.0f;
     }
 
 private:
-    int32_t b0_ = 32768, b1_ = 0, b2_ = 0, a1_ = 0, a2_ = 0;
-    int32_t x1_ = 0, x2_ = 0, y1_ = 0, y2_ = 0;
+    float b0_ = 1.0f, b1_ = 0.0f, b2_ = 0.0f;
+    float a1_ = 0.0f, a2_ = 0.0f;
+    float s1_ = 0.0f, s2_ = 0.0f;
 };
 
 // --- Delay --------------------------------------------------------------
+// Stereo feedback delay, a time and its own filter state a channel.
 class Delay {
 public:
     static constexpr float max_delay_seconds = 2.5f;
@@ -231,20 +155,19 @@ public:
     static constexpr float default_highpass  = 300.0f;
     static constexpr float default_lowpass   = 5000.0f;
 
-    Delay() : left_(capacity(), 0), right_(capacity(), 0) {
+    Delay() : left_(capacity(), 0.0f), right_(capacity(), 0.0f) {
         set_times(0.5f, 0.25f);
         set_tone(default_highpass, default_lowpass);
     }
 
     void set_times(float left_seconds, float right_seconds) {
-        delay_l8_ = clamp_samples(left_seconds);
-        delay_r8_ = clamp_samples(right_seconds);
+        delay_l_ = clamp_samples(left_seconds);
+        delay_r_ = clamp_samples(right_seconds);
     }
 
     void set_feedback(float feedback) {
-        const float f =
+        feedback_ =
                 feedback < 0.0f ? 0.0f : (feedback > 0.95f ? 0.95f : feedback);
-        feedback15_ = static_cast<int32_t>(f * 32768.0f + 0.5f);
     }
 
     void set_tone(float highpass_hz, float lowpass_hz) {
@@ -255,26 +178,24 @@ public:
     }
 
     // Adds the wet signal to out_l/out_r and advances the line.
-    void process(const int32_t *in_l, const int32_t *in_r, int32_t *out_l,
-                 int32_t *out_r, std::size_t frames) {
+    void process(const float *in_l, const float *in_r, float *out_l,
+                 float *out_r, std::size_t frames) {
         for (std::size_t i = 0; i < frames; i++) {
-            const int32_t d_l = read_line(left_, write_, delay_l8_);
-            const int32_t d_r = read_line(right_, write_, delay_r8_);
-            const int32_t f_l = lp_l_.process(hp_l_.process(d_l));
-            const int32_t f_r = lp_r_.process(hp_r_.process(d_r));
-            left_[write_]     = sat32(in_l[i] + mul_q15(f_l, feedback15_));
-            right_[write_]    = sat32(in_r[i] + mul_q15(f_r, feedback15_));
-            if (++write_ == capacity()) {
-                write_ = 0;
-            }
-            out_l[i] = sat32(out_l[i] + f_l);
-            out_r[i] = sat32(out_r[i] + f_r);
+            const float d_l = read_line(left_, write_, delay_l_);
+            const float d_r = read_line(right_, write_, delay_r_);
+            const float f_l = lp_l_.process(hp_l_.process(d_l));
+            const float f_r = lp_r_.process(hp_r_.process(d_r));
+            left_[write_]   = in_l[i] + feedback_ * f_l;
+            right_[write_]  = in_r[i] + feedback_ * f_r;
+            write_          = (write_ + 1) % capacity();
+            out_l[i] += f_l;
+            out_r[i] += f_r;
         }
     }
 
     void reset() {
-        std::fill(left_.begin(), left_.end(), 0);
-        std::fill(right_.begin(), right_.end(), 0);
+        std::fill(left_.begin(), left_.end(), 0.0f);
+        std::fill(right_.begin(), right_.end(), 0.0f);
         write_ = 0;
         hp_l_.reset();
         lp_l_.reset();
@@ -283,23 +204,23 @@ public:
     }
 
 private:
-    static constexpr std::size_t capacity() {
+    static std::size_t capacity() {
         return static_cast<std::size_t>(max_delay_seconds * sample_rate);
     }
-    static constexpr int32_t clamp_samples(float seconds) {
+    static float clamp_samples(float seconds) {
         if (!(seconds > 0.0f)) {
-            return 0;
+            return 0.0f;
         }
-        const float samples = seconds * sample_rate * 256.0f;
-        const float limit   = static_cast<float>((capacity() - 1) << 8);
-        return static_cast<int32_t>(samples > limit ? limit : samples);
+        const float samples = seconds * sample_rate;
+        const float limit   = static_cast<float>(capacity() - 1);
+        return samples > limit ? limit : samples;
     }
 
-    std::vector<int32_t> left_, right_;
-    std::size_t write_  = 0;
-    int32_t delay_l8_   = 0;
-    int32_t delay_r8_   = 0;
-    int32_t feedback15_ = static_cast<int32_t>(default_feedback * 32768.0f);
+    std::vector<float> left_, right_;
+    std::size_t write_ = 0;
+    float delay_l_     = 0.0f;
+    float delay_r_     = 0.0f;
+    float feedback_    = default_feedback;
     HighPass hp_l_, hp_r_;
     LowPass lp_l_, lp_r_;
 };
@@ -312,58 +233,50 @@ public:
     static constexpr float default_rate_hz    = 0.6f;
     static constexpr float max_delay_seconds  = 0.030f;
 
-    Chorus() : left_(capacity(), 0), right_(capacity(), 0) {
-        init_sine_table();
-    }
+    Chorus() : left_(capacity(), 0.0f), right_(capacity(), 0.0f) {}
 
     void set_rate(float hz) {
-        rate_f_ = hz;
-        inc_    = static_cast<uint32_t>(hz / sample_rate * 4294967296.0);
+        rate_ = hz;
     }
 
     // Adds the wet signal to the outputs.
-    void process(const int32_t *in_l, const int32_t *in_r, int32_t *out_l,
-                 int32_t *out_r, std::size_t frames) {
+    void process(const float *in_l, const float *in_r, float *out_l,
+                 float *out_r, std::size_t frames) {
         for (std::size_t i = 0; i < frames; i++) {
-            const int32_t lfo_l = sine_table[phase_ >> 22];
-            const int32_t lfo_r = sine_table[(phase_ + 0x40000000u) >> 22];
-            const int32_t d_l   = base8_ + mul_q15(depth8_, lfo_l);
-            const int32_t d_r   = base8_ + mul_q15(depth8_, lfo_r);
-            const int32_t wl    = read_line(left_, write_, d_l);
-            const int32_t wr    = read_line(right_, write_, d_r);
-            out_l[i]            = sat32(out_l[i] + wl);
-            out_r[i]            = sat32(out_r[i] + wr);
-            left_[write_]       = in_l[i];
-            right_[write_]      = in_r[i];
-            if (++write_ == capacity()) {
-                write_ = 0;
+            const float lfo_l = std::sin(phase_ * 2.0f * pi);
+            const float lfo_r = std::cos(phase_ * 2.0f * pi);
+            const float delay_l =
+                    (base_delay_seconds + depth_seconds * lfo_l) * sample_rate;
+            const float delay_r =
+                    (base_delay_seconds + depth_seconds * lfo_r) * sample_rate;
+            out_l[i] += read_line(left_, write_, delay_l);
+            out_r[i] += read_line(right_, write_, delay_r);
+            left_[write_]  = in_l[i];
+            right_[write_] = in_r[i];
+            write_         = (write_ + 1) % capacity();
+            phase_ += rate_ / sample_rate;
+            if (phase_ >= 1.0f) {
+                phase_ -= 1.0f;
             }
-            phase_ += inc_;
         }
     }
 
     void reset() {
-        std::fill(left_.begin(), left_.end(), 0);
-        std::fill(right_.begin(), right_.end(), 0);
+        std::fill(left_.begin(), left_.end(), 0.0f);
+        std::fill(right_.begin(), right_.end(), 0.0f);
         write_ = 0;
-        phase_ = 0;
+        phase_ = 0.0f;
     }
 
 private:
-    static constexpr std::size_t capacity() {
+    static std::size_t capacity() {
         return static_cast<std::size_t>(max_delay_seconds * sample_rate);
     }
 
-    static constexpr int32_t base8_ =
-            static_cast<int32_t>(base_delay_seconds * sample_rate * 256.0f);
-    static constexpr int32_t depth8_ =
-            static_cast<int32_t>(depth_seconds * sample_rate * 256.0f);
-    std::vector<int32_t> left_, right_;
+    std::vector<float> left_, right_;
     std::size_t write_ = 0;
-    uint32_t phase_    = 0;
-    uint32_t inc_ =
-            static_cast<uint32_t>(default_rate_hz / sample_rate * 4294967296.0);
-    float rate_f_ = default_rate_hz;
+    float phase_       = 0.0f;
+    float rate_        = default_rate_hz;
 };
 
 } // namespace effects
