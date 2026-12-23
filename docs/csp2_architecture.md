@@ -173,12 +173,12 @@ above, the partial pipeline's fourteen and the test tone's sine table.
 
 ## 3. The budget
 
-| resource | first revision (parked seed 4) | second revision, measured (`2611b2b`) | placed (`2b0e591`, the default seed) | of |
+| resource | first revision (parked seed 4) | second revision, measured (`2611b2b`) | placed (`9a0224a`, the default seed) | of |
 |---|---|---|---|---|
-| flip-flops | 12193 | 11920 | 9840 | 15552 (63 %) |
-| LUT4 | 10906 | 9053 | 10286, and 2934 ALU | 20736 (50 %) |
-| block RAM | 35 | 43 | 39 | 46 (85 %) |
-| LUT-RAM (RAM16SDP4) | — | 17 | 123 | 648 (19 %) |
+| flip-flops | 12193 | 11920 | 10431 | 15552 (67 %) |
+| LUT4 | 10906 | 9053 | 11187, and 3246 ALU | 20736 (54 %) |
+| block RAM | 35 | 43 | 40 | 46 (87 %) |
+| LUT-RAM (RAM16SDP4) | — | 17 | 83 | 648 (13 %) |
 | DSP (MULT) | the multiply-add | 6 × 36, 13 × 18, 4 × 9 | 30 × `MULT18X18`, 2 × `MULT36X36`, 1 × `MULTALU36X18` | 48, 12 and 24 |
 
 The second revision came in where it aimed. The SVF's ~6000 reset flops
@@ -186,14 +186,17 @@ and the front end's per-element state brought the flip-flops down; the
 decoder's and the hazard check's LUTs and the 16-way selects (not the
 64-way) cut the LUT4, and dropping INTERP, ACC and SKIP took it
 from 10906 to **9053 (52 % → 44 %)**. **Block RAM is the tightest
-resource at 85 %** — IMEM's four slices, the decode ROM, DMEM's twelve
+resource at 87 %** — IMEM's four slices, the decode ROM, DMEM's twelve
 blocks, the write FIFO, the sink area's six, the partial pipeline's
-fourteen and the test tone's sine table — and the flip-flops stand at
-63 % of the fabric's packing limit described below. A LUT-RAM cell
-takes six flip-flop sites with it when it is placed: the 9840 are the
-netlist's 9102 flip-flops and six for each of the 123 cells. The two
-effects sends account for 611 of the 9840: the design without them
-(`f7bdf93`) placed at 9229.
+fourteen, the half-band resampler's histories and the test tone's sine
+table — and the flip-flops stand at 67 % of the fabric's packing limit
+described below. A LUT-RAM cell takes six flip-flop sites with it when
+it is placed: the 10431 are the netlist's 9933 flip-flops and six for
+each of the 83 cells. That is why the resampler's eight histories share
+a block: as 224 LUT-RAM cells they took 1344 sites, the count stood at
+12587 (81 %), and the legaliser found no placement. The two effects
+sends cost 611 sites, the difference between two placements with and
+without them (`2b0e591` at 9840, `f7bdf93` at 9229).
 
 Over nine placements of `2b0e591` (the default seed and seeds 1 to 8,
 `--freq 73.728`) the CSP's clock came to 80.8 to 94.2 MHz, 87.4 on
