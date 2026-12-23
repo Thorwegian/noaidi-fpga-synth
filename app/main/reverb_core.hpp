@@ -53,10 +53,7 @@ public:
     inline static std::atomic<uint64_t> stat_mac_us{0};
 
     Reverb() {
-        for (int k = 0; k < 1024; k++) {
-            sin_tab[k] = static_cast<int16_t>(
-                    32767.0 * std::sin(2.0 * 3.14159265358979 * k / 1024.0));
-        }
+        init_sine_table();
         for (int i = 0; i < lines; i++) {
             lfo_inc_[i] = static_cast<uint32_t>(
                     (0.31f + 0.05f * static_cast<float>(i)) / reverb_rate
@@ -148,13 +145,14 @@ public:
     }
 
     // Adds the wet signal to out_l/out_r, at 48 kHz, `frames` a call.
-    void process(const float *in_l, const float *in_r, float *out_l,
-                 float *out_r, std::size_t frames) {
+    void process(const int32_t *in_l, const int32_t *in_r, int32_t *out_l,
+                 int32_t *out_r, std::size_t frames) {
         for (std::size_t n = 0; n < frames; n++) {
-            int32_t dl = sat16(static_cast<int32_t>(
-                    lp_l_.process(hp_l_.process(in_l[n])) * 4096.0f));
-            int32_t dr = sat16(static_cast<int32_t>(
-                    lp_r_.process(hp_r_.process(in_r[n])) * 4096.0f));
+            // Q18.14 words to the tank's Q12 (16384 -> 2048, shift 3: 6 dB of headroom).
+            int32_t dl =
+                    sat16(rshift(lp_l_.process(hp_l_.process(in_l[n])), 3));
+            int32_t dr =
+                    sat16(rshift(lp_r_.process(hp_r_.process(in_r[n])), 3));
             for (int a = 0; a < ap_count; a++) {
                 dl = allpass(0, a, dl);
                 dr = allpass(1, a, dr);
@@ -162,7 +160,7 @@ public:
             int32_t y[lines];
             for (int i = 0; i < lines; i++) {
                 ph_[i] += lfo_inc_[i];
-                const int32_t s  = sin_tab[ph_[i] >> 22];
+                const int32_t s  = sine_table[ph_[i] >> 22];
                 const int32_t d8 = (base_[i] << 8) + qmul_9(s);
                 const int len    = base_[i] + 16;
                 int32_t pos8     = (w_[i] << 8) - d8;
@@ -218,10 +216,9 @@ public:
                     y[0] - y[1] + y[2] + y[3] - y[4] + y[5] - y[6] - y[7];
             const int32_t sor =
                     y[0] + y[1] - y[2] + y[3] + y[4] - y[5] + y[6] - y[7];
-            out_l[n] += static_cast<float>(rshift(rshift(sol, 3) * mix15, 12))
-                        * (1.0f / 4096.0f);
-            out_r[n] += static_cast<float>(rshift(rshift(sor, 3) * mix15, 12))
-                        * (1.0f / 4096.0f);
+            // The tank's Q12 back to the Q18.14 word.
+            out_l[n] = sat32(out_l[n] + 8 * rshift(rshift(sol, 3) * mix15, 12));
+            out_r[n] = sat32(out_r[n] + 8 * rshift(rshift(sor, 3) * mix15, 12));
         }
         stat_finalises.fetch_add(1, std::memory_order_relaxed);
     }
@@ -256,7 +253,6 @@ private:
     uint32_t lfo_inc_[lines]        = {};
     int32_t gain15_[lines]          = {};
     int32_t damping15_              = 7209;
-    int16_t sin_tab[1024]           = {};
     const int base_[lines] = {1427, 1619, 1879, 2137, 2411, 2689, 2971, 3253};
     const int ap_len[ap_count]               = {211, 367, 541, 787};
     const int sign_a[lines]                  = {1, 1, 1, 1, -1, -1, -1, -1};

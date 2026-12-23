@@ -262,20 +262,6 @@ const console_cmd_t effects_command = {
         "1 taps; chorus: 0 rate)",
         cmd_effects, complete_effects};
 
-constexpr float word_to_float(int32_t word) {
-    return static_cast<float>(word) * (1.0f / 16384.0f);
-}
-
-int32_t float_to_word(float x) {
-    const float scaled = x * 16384.0f;
-    if (scaled >= 2147483647.0f) {
-        return 2147483647;
-    }
-    if (scaled <= -2147483648.0f) {
-        return -2147483647 - 1;
-    }
-    return static_cast<int32_t>(std::lrintf(scaled));
-}
 
 } // namespace
 
@@ -338,22 +324,14 @@ extern "C" void effects_process_chunk(const int32_t *const send_left[2],
         engine_bpm   = bpm;
     }
 
-    float in_l[effects::sends][n];
-    float in_r[effects::sends][n];
+    const int32_t *left[effects::sends];
+    const int32_t *right[effects::sends];
     for (int s = 0; s < effects::sends; s++) {
-        for (std::size_t i = 0; i < n; i++) {
-            in_l[s][i] = word_to_float(send_left[s][i]);
-            in_r[s][i] = word_to_float(send_right[s][i]);
-        }
+        left[s]  = send_left[s];
+        right[s] = send_right[s];
     }
-    const float *left[effects::sends];
-    const float *right[effects::sends];
-    for (int s = 0; s < effects::sends; s++) {
-        left[s]  = in_l[s];
-        right[s] = in_r[s];
-    }
-    float out_l[n];
-    float out_r[n];
+    int32_t out_l[n];
+    int32_t out_r[n];
     const int64_t started = esp_timer_get_time();
     engine->process(left, right, out_l, out_r);
     const uint32_t took = static_cast<uint32_t>(esp_timer_get_time() - started);
@@ -363,7 +341,7 @@ extern "C" void effects_process_chunk(const int32_t *const send_left[2],
     while (took > worst && !chunk_worst_us.compare_exchange_weak(worst, took)) {
     }
     for (std::size_t i = 0; i < n; i++) {
-        wet_left[i]  = float_to_word(out_l[i]);
-        wet_right[i] = float_to_word(out_r[i]);
+        wet_left[i]  = out_l[i];
+        wet_right[i] = out_r[i];
     }
 }

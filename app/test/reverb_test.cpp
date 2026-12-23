@@ -1,5 +1,6 @@
 // reverb_test.cpp — the FDN plate reverb on the host
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 #include <vector>
 
@@ -22,16 +23,16 @@ int main() {
         Reverb rv;
         rv.build(1.5f, 400);
         const std::size_t n = 48000 * 3;
-        std::vector<float> il(n, 0), ir(n, 0), ol(n, 0), orr(n, 0);
-        il[0] = 1.0f;
-        ir[0] = 1.0f;
+        std::vector<int32_t> il(n, 0), ir(n, 0), ol(n, 0), orr(n, 0);
+        il[0] = effects::one_q14;
+        ir[0] = effects::one_q14;
         rv.process(il.data(), ir.data(), ol.data(), orr.data(), n);
         double e1 = 0, e2 = 0, e3 = 0;
         for (std::size_t i = 0; i < n; i++) {
             if (!(ol[i] == ol[i])) {
                 errors++;
             }
-            double v = ol[i] * ol[i];
+            double v = (double) ol[i] * ol[i] / (16384.0 * 16384.0);
             if (i >= 4800 && i < 14400) {
                 e1 += v;
             }
@@ -48,11 +49,12 @@ int main() {
         check(e1 > 0.0 && e2 > 0.0, "the tail is sounding at 0.5 s");
         check(e2 < e1, "the tail decays");
         check(e3 < e2, "the tail keeps decaying");
-        float pk = 0;
+        int32_t pk = 0;
         for (std::size_t i = 0; i < n; i++) {
-            pk = std::max(pk, std::fabs(ol[i]));
+            pk = std::max(pk, std::abs(ol[i]));
         }
-        check(pk > 0.01f && pk < 10.0f, "the wet has sensible level");
+        const float pkf = static_cast<float>(pk) / 16384.0f;
+        check(pkf > 0.01f && pkf < 10.0f, "the wet has sensible level");
         double el = 0, er = 0, dot = 0;
         for (std::size_t i = 0; i < n; i++) {
             el += ol[i] * ol[i];
@@ -68,13 +70,13 @@ int main() {
         Reverb rv;
         rv.build(1.5f, 400);
         const std::size_t n = 48000;
-        std::vector<float> il(n, 0), ir(n, 0), ol(n, 0), orr(n, 0);
-        il[0] = 1.0f;
-        ir[0] = 1.0f;
+        std::vector<int32_t> il(n, 0), ir(n, 0), ol(n, 0), orr(n, 0);
+        il[0] = effects::one_q14;
+        ir[0] = effects::one_q14;
         rv.process(il.data(), ir.data(), ol.data(), orr.data(), n);
         int nonzero = 0;
         for (std::size_t i = 4800; i < 7200; i++) {
-            if (std::fabs(ol[i]) > 1e-5f) {
+            if (std::abs(ol[i]) > 1e-5f) {
                 nonzero++;
             }
         }
@@ -88,17 +90,19 @@ int main() {
         rv.build(1.5f, 400);
         auto measure = [&](float freq) {
             const std::size_t n = 48000;
-            std::vector<float> il(n), ir(n), ol(n), orr(n, 0);
+            std::vector<int32_t> il(n), ir(n), ol(n), orr(n, 0);
             for (std::size_t i = 0; i < n; i++) {
-                il[i] = ir[i] = std::sin(2 * 3.14159265f * freq * i / 48000.0f);
+                il[i] = ir[i] = static_cast<int32_t>(
+                        effects::one_q14
+                        * std::sin(2 * 3.14159265f * freq * i / 48000.0f));
             }
             rv.reset();
             rv.process(il.data(), ir.data(), ol.data(), orr.data(), n);
             double s = 0;
             for (std::size_t i = 24000; i < n; i++) {
-                s += ol[i] * ol[i];
+                s += (double) ol[i] * ol[i];
             }
-            return std::sqrt(s / 24000.0);
+            return std::sqrt(s / 24000.0) / 16384.0;
         };
         const double lo = measure(50.0f);
         const double hi = measure(1000.0f);
@@ -109,7 +113,7 @@ int main() {
     // 4. silence in, silence out
     {
         Reverb rv;
-        std::vector<float> z(4800, 0.0f), ol(4800), orr(4800);
+        std::vector<int32_t> z(4800, 0.0f), ol(4800), orr(4800);
         rv.process(z.data(), z.data(), ol.data(), orr.data(), 4800);
         bool silent = true;
         for (int i = 0; i < 4800; i++) {
