@@ -65,8 +65,8 @@ working that hard.
   `tempo external` picks the source.
 - **The effects:** `effects` shows each send's effect and parameters;
   `effects <1|2> <off|delay|reverb|chorus>` selects the send's effect (its
-  defaults load with it; there is one Reverb, and selecting it turns the
-  other send's slot off); `effects <1|2> <param 0..7> <value 0..127>` sets
+  defaults load with it; there is one Reverb, and a send that selects it
+  takes it from the send that has it); `effects <1|2> <param 0..7> <value 0..127>` sets
   a parameter (Delay: 0 time left, 1 time right, 2 feedback; Reverb: 0
   decay; Chorus: 0 rate).
 - **Paths:** absolute from the storage root (`/Presets/User`) or

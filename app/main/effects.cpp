@@ -292,13 +292,7 @@ extern "C" bool effects_select(int send, int effect_number) {
         return false;
     }
     portENTER_CRITICAL(&scene_mux);
-    effects::select_effect(scene.send[send],
-                           static_cast<effects::Id>(effect_number));
-    // There is one plate reverb in the rack: selecting it on a send moves
-    // it there, so the two slots cannot disagree about its settings.
-    if (effect_number == static_cast<int>(effects::Id::reverb)) {
-        effects::select_effect(scene.send[1 - send], effects::Id::off);
-    }
+    scene.select(send, static_cast<effects::Id>(effect_number));
     portEXIT_CRITICAL(&scene_mux);
     return true;
 }

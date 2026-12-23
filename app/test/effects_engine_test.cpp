@@ -8,6 +8,8 @@
 //   2. an impulse on send 1 at 96 kHz comes back 500 ms left, 250 ms right
 //   3. the same at 100 BPM: 600 ms left, 300 ms right
 //   4. an idle send (off) returns silence
+//   5. the Reverb's defaults, and a send through it is not silent
+//   6. one Reverb: a send that takes it takes it from the other
 //------------------------------------------------------------------------
 #include <cmath>
 #include <cstdio>
@@ -162,6 +164,23 @@ int main() {
         // The plate spreads the impulse's energy over the whole decay as
         // noise: the wet's peak is a few thousandths of the impulse.
         check(peak > 0.002f, "a send through the Reverb comes back in the wet");
+    }
+
+    // 6. one Reverb: a send that takes it takes it from the other, and
+    //    leaves any other effect there alone
+    {
+        effects::Scene scene; // Reverb on send 1, Delay on send 2
+        scene.select(1, effects::Id::reverb);
+        check(scene.send[0].effect == effects::Id::off
+                      && scene.send[1].effect == effects::Id::reverb,
+              "the Reverb moves to the send that selects it");
+        scene.select(0, effects::Id::chorus);
+        scene.select(1, effects::Id::reverb);
+        check(scene.send[0].effect == effects::Id::chorus,
+              "selecting the Reverb leaves the other send's Chorus running");
+        scene.select(0, effects::Id::delay);
+        check(scene.send[1].effect == effects::Id::reverb,
+              "selecting a Delay leaves the other send's Reverb running");
     }
 
     std::printf("\n");

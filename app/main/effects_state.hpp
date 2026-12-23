@@ -103,6 +103,20 @@ struct Scene {
         select_effect(send[0], Id::reverb);
         select_effect(send[1], Id::delay);
     }
+
+    // A send takes an effect. There is one plate reverb in the rack, so
+    // a send that takes it takes it from the send that has it: the two
+    // slots cannot disagree about its settings.
+    void select(int index, Id effect) {
+        if (effect == Id::reverb) {
+            for (SendState &slot : send) {
+                if (slot.effect == Id::reverb) {
+                    select_effect(slot, Id::off);
+                }
+            }
+        }
+        select_effect(send[index], effect);
+    }
 };
 
 } // namespace effects
