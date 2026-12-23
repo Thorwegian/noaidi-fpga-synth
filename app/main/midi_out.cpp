@@ -19,9 +19,11 @@
 #include <cinttypes>
 #include <cstdint>
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
@@ -33,7 +35,6 @@ namespace {
 
 constexpr const char *tag = "midi_out";
 
-constexpr int queue_length  = 128; // a whole preset is about sixty messages
 constexpr int task_stack    = 3072;
 constexpr int task_priority = 3;
 
@@ -193,7 +194,10 @@ void midi_out_task(void *) {
 } // namespace
 
 void midi_out_init(void) {
-    s_queue = xQueueCreate(queue_length, sizeof(Outgoing));
+    // In the PSRAM: 1024 messages of 23 bytes, read and written by tasks
+    // alone.
+    s_queue = xQueueCreateWithCaps(MIDI_OUT_QUEUE_LENGTH, sizeof(Outgoing),
+                                   MALLOC_CAP_SPIRAM);
     if (s_queue == nullptr) {
         ESP_LOGE(tag, "failed to create the queue");
         return;

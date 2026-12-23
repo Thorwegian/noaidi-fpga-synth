@@ -139,6 +139,9 @@ void test_dump_shape() {
     preset_init(&preset);
     const std::vector<Message> messages =
             dump_of(preset, cc_map::knobs_of(preset));
+    check(static_cast<int>(messages.size()) == cc_map::dump_messages,
+          "a dump is " + std::to_string(cc_map::dump_messages)
+                  + " messages: " + std::to_string(messages.size()));
     std::map<int, int> seen;
     for (const Message &m : messages) {
         ++seen[m.cc];

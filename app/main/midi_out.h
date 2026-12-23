@@ -9,6 +9,8 @@
 // is queued with the source it came from, and each output skips the
 // messages from its own source, so a surface never hears itself and no loop
 // forms. Producers never block: a full queue drops the message and counts it.
+// The queue holds a whole state sync, which is queued in one go: every
+// part's preset and the effects scene (voice_alloc.cpp checks the count).
 //
 // Outputs today: MIDI over BLE, as notifications on the MIDI characteristic
 // (ble_midi.c frames nothing; this module does, see midi_out.cpp). UART0's
@@ -23,6 +25,8 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+#define MIDI_OUT_QUEUE_LENGTH 1024
 
 // The queue and the task. Before anything publishes.
 void midi_out_init(void);

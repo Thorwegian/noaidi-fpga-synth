@@ -12,6 +12,7 @@
 // words and the graph are the engine's.
 
 #include "effects.h"
+#include "effects_state.hpp"
 #include "voice_alloc.h"
 
 #include <algorithm>
@@ -166,7 +167,7 @@ void sync_part(uint8_t channel, uint8_t except) {
 // the state response carries the global rack the CCs cannot.
 void sync_effects(uint8_t except) {
     constexpr uint8_t sig[4] = {0xF0, 0x7D, 0x4E, 0x4F};
-    for (int send = 0; send < 2; ++send) {
+    for (int send = 0; send < effects::sends; ++send) {
         const int effect = effects_get_effect(send);
         if (effect < 0) {
             continue;
@@ -181,7 +182,7 @@ void sync_effects(uint8_t except) {
                                   0xF7,
                                   0};
         midi_out_send_sysex(frame, 8, except);
-        for (int param = 0; param < 8; ++param) {
+        for (int param = 0; param < effects::param_count; ++param) {
             const int value = effects_get_param(send, param);
             if (value < 0) {
                 continue;
@@ -204,6 +205,13 @@ void sync_surfaces(uint8_t except) {
         sync_part(channel, except);
     }
 }
+
+// A state sync is every part's dump and then the effects' frames, queued in
+// one go from above the sender's priority: the queue holds it whole.
+static_assert(part_count * cc_map::dump_messages
+                              + effects::sends * (1 + effects::param_count)
+                      <= MIDI_OUT_QUEUE_LENGTH,
+              "a state sync does not fit the MIDI output queue");
 
 // ---- notes --------------------------------------------------------------------------------------
 

@@ -63,4 +63,7 @@ Knobs knobs_of(const preset_t &preset);
 using Emit = void (*)(uint8_t cc, uint8_t value, void *user);
 void dump(const preset_t &preset, const Knobs &knobs, Emit emit, void *user);
 
+// The messages a dump emits, the same number whatever the preset.
+inline constexpr int dump_messages = 53;
+
 } // namespace cc_map
