@@ -339,6 +339,7 @@ def fx_switch(send):
         "label": False,
         "values": {"OFF": 0, "DELAY": 1, "REVERB": 2, "CHORUS": 3},
         "default": 2 if send == 1 else 1,
+        "horizontal": True,
         "bypass": True,
         "onValue": script,
         "expand": True,
@@ -373,18 +374,24 @@ def fx_tab():
     widgets = []
     for s in (1, 2):
         widgets.append(section(f"send {s} effect", [fx_switch(s)]))
-        widgets.append(section(f"send {s} reverb", [
+        rev = section(f"send {s} reverb", [
             fx_param(s, "rv", 0, f"Decay, 0.3-6 s (@{{fx{s}_rv_p0}})", 27),
             fx_param(s, "rv", 1, f"Taps, 50-1000 (@{{fx{s}_rv_p1}})", 47),
-        ]))
-        widgets.append(section(f"send {s} delay", [
+        ])
+        rev["visible"] = f"#{{@{{fx{s}_effect}} == 2}}"
+        widgets.append(rev)
+        dly = section(f"send {s} delay", [
             fx_param(s, "dl", 0, f"Time L, 0-9 (@{{fx{s}_dl_p0}})", 2, 0, 9),
             fx_param(s, "dl", 1, f"Time R, 0-9 (@{{fx{s}_dl_p1}})", 1, 0, 9),
             fx_param(s, "dl", 2, f"Feedback, 0-95 % (@{{fx{s}_dl_p2}})", 47),
-        ]))
-        widgets.append(section(f"send {s} chorus", [
+        ])
+        dly["visible"] = f"#{{@{{fx{s}_effect}} == 1}}"
+        widgets.append(dly)
+        cho = section(f"send {s} chorus", [
             fx_param(s, "ch", 0, f"Rate, 0.05-2 Hz (@{{fx{s}_ch_p0}})", 36),
-        ]))
+        ])
+        cho["visible"] = f"#{{@{{fx{s}_effect}} == 3}}"
+        widgets.append(cho)
     return {
         "type": "tab",
         "id": "tab_fx",
