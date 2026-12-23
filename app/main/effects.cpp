@@ -209,47 +209,7 @@ void bench_body(const char *where) {
     for (int i = 0; i < 2000000; i++) {
         fa = fa * fb + 0.001f;
     }
-    const int64_t t2 = esp_timer_get_time();
-    float *buf       = static_cast<float *>(
-            heap_caps_aligned_calloc(16, 2 * 2048, sizeof(float),
-                                           MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-    for (int i = 0; i < 2 * 2048; i++) {
-        buf[i] = static_cast<float>(i & 7);
-    }
-    const int64_t t3 = esp_timer_get_time();
-    for (int i = 0; i < 20; i++) {
-        fft_complex(buf, 2048);
-    }
-    const int64_t t4 = esp_timer_get_time();
-    // FFT check: an impulse must give every bin 1 + 0j, and a unit cosine
-    // at bin 100 must give one peak of magnitude 1024 (the unscaled DFT).
-    std::fill(buf, buf + 2 * 2048, 0.0f);
-    buf[0] = 1.0f;
-    fft_complex(buf, 2048);
-    float impulse_err = 0.0f;
-    for (int k = 0; k < 2048; k++) {
-        impulse_err = std::max(impulse_err, std::fabs(buf[2 * k] - 1.0f));
-        impulse_err = std::max(impulse_err, std::fabs(buf[2 * k + 1]));
-    }
-    for (int i = 0; i < 2048; i++) {
-        buf[2 * i]     = std::cos(2.0f * 3.14159265f * 100.0f * i / 2048.0f);
-        buf[2 * i + 1] = 0.0f;
-    }
-    fft_complex(buf, 2048);
-    float fft_peak = 0.0f;
-    int fft_bin    = 0;
-    for (int k = 0; k < 2048; k++) {
-        const float mag = std::sqrt(buf[2 * k] * buf[2 * k]
-                                    + buf[2 * k + 1] * buf[2 * k + 1]);
-        if (mag > fft_peak) {
-            fft_peak = mag;
-            fft_bin  = k;
-        }
-    }
-    std::printf("  fft check: impulse worst bin error %.4f; cosine peak bin %d "
-                "mag %.1f (want 100, 1024)\n",
-                impulse_err, fft_bin, fft_peak);
-    heap_caps_free(buf);
+    const int64_t t2    = esp_timer_get_time();
     const int16_t *walk = static_cast<const int16_t *>(
             heap_caps_malloc(147456, MALLOC_CAP_SPIRAM));
     // (walk is read but never written: only the read path is timed)
@@ -262,11 +222,11 @@ void bench_body(const char *where) {
     heap_caps_free(const_cast<int16_t *>(walk));
     (void) x;
     (void) fa;
-    std::printf("  bench %s: cpu %d MHz; int loop %ld ns; float loop %ld ns; "
-                "fft2048 %ld us; psram 144 KB walk %ld us (sum %d)\n",
+    std::printf("  bench %s: cpu %d MHz; int loop %ld us; float loop %ld us; "
+                "psram 144 KB walk %ld us (sum %d)\n",
                 where, esp_clk_cpu_freq(), static_cast<long>(t1 - t0),
-                static_cast<long>(t2 - t1), static_cast<long>((t4 - t3) / 20),
-                static_cast<long>(t6 - t5), static_cast<int>(sum));
+                static_cast<long>(t2 - t1), static_cast<long>(t6 - t5),
+                static_cast<int>(sum));
 }
 
 volatile bool bench_done = false;
@@ -320,7 +280,6 @@ int32_t float_to_word(float x) {
 } // namespace
 
 extern "C" void effects_init(void) {
-    fft_complex_init(static_cast<int>(effects::Reverb::fft_size));
     console_register(&fxbench_command);
     {
         ExternalHeap external;
