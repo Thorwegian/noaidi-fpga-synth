@@ -305,6 +305,27 @@ extern "C" bool effects_select(int send, int effect_number) {
     return true;
 }
 
+extern "C" int effects_get_effect(int send) {
+    if (send < 0 || send >= effects::sends) {
+        return -1;
+    }
+    portENTER_CRITICAL(&scene_mux);
+    const int effect = static_cast<int>(scene.send[send].effect);
+    portEXIT_CRITICAL(&scene_mux);
+    return effect;
+}
+
+extern "C" int effects_get_param(int send, int param) {
+    if (send < 0 || send >= effects::sends || param < 0
+        || param >= effects::param_count) {
+        return -1;
+    }
+    portENTER_CRITICAL(&scene_mux);
+    const int value = scene.send[send].param[param];
+    portEXIT_CRITICAL(&scene_mux);
+    return value;
+}
+
 extern "C" bool effects_set_param(int send, int param, int value) {
     if (send < 0 || send >= effects::sends || param < 0
         || param >= effects::param_count || value < 0 || value > 127) {

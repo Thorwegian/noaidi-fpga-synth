@@ -28,6 +28,11 @@ bool effects_select(int send, int effect_number);
 // Parameter `param` (0..7) of the send's current effect, 7-bit value.
 bool effects_set_param(int send, int param, int value);
 
+// The scene's current effect number and parameter values, for the state
+// response (SysEx ops 0x20 and 0x21). -1 on an out-of-range index.
+int effects_get_effect(int send);
+int effects_get_param(int send, int param);
+
 // One chunk of 96 kHz frames: the sends' stereo words in (Q18.14, the bus's
 // own format), the wet pair out in the same format, overwritten.
 void effects_process_chunk(const int32_t *const send_left[2],

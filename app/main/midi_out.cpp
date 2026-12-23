@@ -45,6 +45,9 @@ constexpr int retry_limit = 40;
 struct Outgoing {
     midi_message_t message;
     uint8_t except; // the source not to send it to
+    bool sysex;     // raw holds a complete F0..F7 frame
+    uint8_t raw_len;
+    uint8_t raw[16];
 };
 
 QueueHandle_t s_queue;
@@ -73,6 +76,18 @@ public:
         buffer_[length_++] = m.status;
         for (int i = 0; i < m.len; ++i) {
             buffer_[length_++] = m.data[i];
+        }
+        return true;
+    }
+
+    // A complete SysEx frame, status included, after a timestamp.
+    bool add_raw(const uint8_t *bytes, size_t n) {
+        if (length_ + 1 + n > capacity_) {
+            return false;
+        }
+        buffer_[length_++] = static_cast<uint8_t>(0x80 | (now_ms() & 0x7F));
+        for (size_t i = 0; i < n; ++i) {
+            buffer_[length_++] = bytes[i];
         }
         return true;
     }
@@ -119,6 +134,10 @@ void send_usb(const Outgoing &outgoing) {
     if (outgoing.except == MIDI_SOURCE_USB || !usb_midi_connected()) {
         return;
     }
+    if (outgoing.sysex) {
+        usb_midi_send(outgoing.raw, outgoing.raw_len);
+        return;
+    }
     const uint8_t bytes[3] = {outgoing.message.status, outgoing.message.data[0],
                               outgoing.message.data[1]};
     usb_midi_send(bytes, 1u + outgoing.message.len);
@@ -132,6 +151,15 @@ void midi_out_task(void *) {
             continue;
         }
         send_usb(item);
+        if (item.sysex) {
+            if (ble_midi_can_notify() && item.except != MIDI_SOURCE_BLE) {
+                packet.begin(ble_midi_packet_max());
+                if (packet.add_raw(item.raw, item.raw_len) && !notify(packet)) {
+                    ++s_dropped;
+                }
+            }
+            continue;
+        }
         // Everything queued goes into as few packets as fit. Without a
         // subscribed central the messages are consumed and nothing is sent:
         // nobody is listening, which is not a loss.
@@ -177,11 +205,29 @@ void midi_out_init(void) {
     }
 }
 
+void midi_out_send_sysex(const uint8_t *bytes, uint8_t length, uint8_t except) {
+    if (s_queue == nullptr || length == 0 || length > sizeof(Outgoing::raw)) {
+        return;
+    }
+    Outgoing item{};
+    item.except  = except;
+    item.sysex   = true;
+    item.raw_len = length;
+    for (uint8_t i = 0; i < length; ++i) {
+        item.raw[i] = bytes[i];
+    }
+    if (xQueueSend(s_queue, &item, 0) != pdTRUE) {
+        ++s_dropped;
+    }
+}
+
 void midi_out_send(const midi_message_t *message, uint8_t except) {
     if (s_queue == nullptr) {
         return;
     }
-    const Outgoing item{*message, except};
+    Outgoing item{};
+    item.message = *message;
+    item.except  = except;
     if (xQueueSend(s_queue, &item, 0) != pdTRUE) {
         ++s_dropped; // never block a producer
     }

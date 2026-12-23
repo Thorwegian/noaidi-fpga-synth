@@ -11,6 +11,7 @@
 // surfaces' feedback are here; the voices, the conversions to the CSP's
 // words and the graph are the engine's.
 
+#include "effects.h"
 #include "voice_alloc.h"
 
 #include <algorithm>
@@ -159,6 +160,44 @@ void emit_cc(uint8_t cc, uint8_t value, void *user) {
 void sync_part(uint8_t channel, uint8_t except) {
     SyncTarget target{except, channel};
     cc_map::dump(part(channel), s_knobs[channel], emit_cc, &target);
+}
+
+// The effects scene as the frames that set it (SysEx ops 0x20 and 0x21):
+// the state response carries the global rack the CCs cannot.
+void sync_effects(uint8_t except) {
+    constexpr uint8_t sig[4] = {0xF0, 0x7D, 0x4E, 0x4F};
+    for (int send = 0; send < 2; ++send) {
+        const int effect = effects_get_effect(send);
+        if (effect < 0) {
+            continue;
+        }
+        const uint8_t frame[9] = {sig[0],
+                                  sig[1],
+                                  sig[2],
+                                  sig[3],
+                                  0x20,
+                                  static_cast<uint8_t>(send + 1),
+                                  static_cast<uint8_t>(effect),
+                                  0xF7,
+                                  0};
+        midi_out_send_sysex(frame, 8, except);
+        for (int param = 0; param < 8; ++param) {
+            const int value = effects_get_param(send, param);
+            if (value < 0) {
+                continue;
+            }
+            const uint8_t pframe[9] = {sig[0],
+                                       sig[1],
+                                       sig[2],
+                                       sig[3],
+                                       0x21,
+                                       static_cast<uint8_t>(send + 1),
+                                       static_cast<uint8_t>(param),
+                                       static_cast<uint8_t>(value),
+                                       0xF7};
+            midi_out_send_sysex(pframe, 9, except);
+        }
+    }
 }
 void sync_surfaces(uint8_t except) {
     for (uint8_t channel = 0; channel < part_count; ++channel) {
@@ -493,6 +532,7 @@ void voice_alloc_task(void *) {
                 handle_preset_request(&evt.preset, esp_timer_get_time());
             } else if (evt.kind == EVT_SYNC) {
                 sync_surfaces(MIDI_SOURCE_INTERNAL);
+                sync_effects(MIDI_SOURCE_INTERNAL);
             }
         } else {
             busy_since = esp_timer_get_time(); // queue empty → we blocked

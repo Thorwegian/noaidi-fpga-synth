@@ -30,6 +30,7 @@ void midi_out_init(void);
 // Queue one message for every output but the one `except` came through (a
 // midi_source_t; MIDI_SOURCE_INTERNAL excepts none).
 void midi_out_send(const midi_message_t *message, uint8_t except);
+void midi_out_send_sysex(const uint8_t *bytes, uint8_t length, uint8_t except);
 
 #ifdef __cplusplus
 }
