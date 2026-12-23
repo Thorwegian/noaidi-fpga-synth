@@ -402,7 +402,7 @@ private:
                 max_bin = std::max(max_bin, std::fabs(fftw_[2 * k]));
                 max_bin = std::max(max_bin, std::fabs(fftw_[2 * k + 1]));
             } else {
-                int16_t *dst = &h_[(k * max_partitions + p) * 2];
+                int16_t *dst = &h_[(p * bins + k) * 2];
                 dst[0]       = to_i16(fftw_[2 * k] * g_h_);
                 dst[1]       = to_i16(fftw_[2 * k + 1] * g_h_);
             }
@@ -434,10 +434,9 @@ private:
             const float row_gain = max_bin > 0.0f ? 32767.0f / max_bin : 1.0f;
             hist_inv_gain_[ch][hist_head_] = 1.0f / row_gain;
             for (std::size_t k = 0; k < bins; k++) {
-                int16_t *dst =
-                        &hist_[ch][(k * max_partitions + hist_head_) * 2];
-                dst[0] = to_i16(fftw_[2 * k] * row_gain);
-                dst[1] = to_i16(fftw_[2 * k + 1] * row_gain);
+                int16_t *dst = &hist_[ch][(hist_head_ * bins + k) * 2];
+                dst[0]       = to_i16(fftw_[2 * k] * row_gain);
+                dst[1]       = to_i16(fftw_[2 * k + 1] * row_gain);
             }
 
             const int64_t t1 = now_us();
@@ -452,24 +451,38 @@ private:
                 back_of[p] = (hist_head_ + partitions_ - p) % partitions_;
                 sx_of[p]   = hist_inv_gain_[ch][back_of[p]];
             }
-            for (std::size_t k = 0; k < bins; k++) {
-                float ar            = 0.0f;
-                float ai            = 0.0f;
-                const int16_t *hbin = &h_[k * max_partitions * 2];
-                const int16_t *xbin = &hist_[ch][k * max_partitions * 2];
-                for (std::size_t p = 0; p < partitions_; p++) {
-                    const int16_t *hp = hbin + 2 * p;
-                    const int16_t *xp = xbin + 2 * back_of[p];
-                    const float sx    = sx_of[p];
-                    const float hr_re = static_cast<float>(hp[0]);
-                    const float hr_im = static_cast<float>(hp[1]);
-                    const float xr_re = static_cast<float>(xp[0]);
-                    const float xr_im = static_cast<float>(xp[1]);
-                    ar += sx * (hr_re * xr_re - hr_im * xr_im);
-                    ai += sx * (hr_re * xr_im + hr_im * xr_re);
+            // Partition-major and tiled over the bins: for each partition a
+            // sequential walk down 128-bin slices of the IR row and the
+            // history row, accumulators in a small stack tile (internal
+            // RAM). Every cache line fetched is fully used, which is what
+            // the scattered bin-major walk was paying for.
+            constexpr std::size_t tile = 128;
+            float ar[tile];
+            float ai[tile];
+            for (std::size_t kb = 0; kb < bins; kb += tile) {
+                const std::size_t n = (bins - kb) < tile ? (bins - kb) : tile;
+                for (std::size_t j = 0; j < n; j++) {
+                    ar[j] = 0.0f;
+                    ai[j] = 0.0f;
                 }
-                acc_[2 * k]     = ar;
-                acc_[2 * k + 1] = ai;
+                for (std::size_t p = 0; p < partitions_; p++) {
+                    const int16_t *hp = &h_[(p * bins + kb) * 2];
+                    const int16_t *xp =
+                            &hist_[ch][(back_of[p] * bins + kb) * 2];
+                    const float sx = sx_of[p];
+                    for (std::size_t j = 0; j < n; j++) {
+                        const float hr_re = static_cast<float>(hp[2 * j]);
+                        const float hr_im = static_cast<float>(hp[2 * j + 1]);
+                        const float xr_re = static_cast<float>(xp[2 * j]);
+                        const float xr_im = static_cast<float>(xp[2 * j + 1]);
+                        ar[j] += sx * (hr_re * xr_re - hr_im * xr_im);
+                        ai[j] += sx * (hr_re * xr_im + hr_im * xr_re);
+                    }
+                }
+                for (std::size_t j = 0; j < n; j++) {
+                    acc_[2 * (kb + j)]     = ar[j];
+                    acc_[2 * (kb + j) + 1] = ai[j];
+                }
             }
             const int64_t t2 = now_us();
             mac_us += static_cast<uint64_t>(t2 - t1);
