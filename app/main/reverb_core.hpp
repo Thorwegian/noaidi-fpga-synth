@@ -357,9 +357,6 @@ private:
                 }
                 fft_complex(fftw_, static_cast<int>(fft_size));
                 store_partition(p, pass == 0, max_bin);
-#if defined(ESP_PLATFORM)
-                vTaskDelay(1); // each partition is ~2.4 ms: let IDLE run
-#endif
             }
         }
         reset();
@@ -388,9 +385,6 @@ private:
                 }
                 fft_complex(fftw_, static_cast<int>(fft_size));
                 store_partition(p, pass == 0, max_bin);
-#if defined(ESP_PLATFORM)
-                vTaskDelay(1); // each partition is ~2.4 ms: let IDLE run
-#endif
             }
         }
         reset();

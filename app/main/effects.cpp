@@ -358,17 +358,23 @@ extern "C" void effects_process_chunk(const int32_t *const send_left[2],
     local = scene;
     portEXIT_CRITICAL(&scene_mux);
     const float bpm = midi_clock_bpm();
-    // A sweep of a knob sends a frame per step and every step wants a
-    // rebuild of the reverb's impulse response: apply scene changes at most
-    // every 50 ms, so the effects task cannot starve IDLE1 into a reboot.
-    static int64_t last_configure_us = 0;
-    const int64_t now_us             = esp_timer_get_time();
-    if ((bpm != engine_bpm || !same(local, engine_scene))
-        && now_us - last_configure_us > 50000) {
-        engine->configure(local, bpm);
-        engine_scene      = local;
-        engine_bpm        = bpm;
-        last_configure_us = now_us;
+    // A knob sweep sends a frame per step and every step wants a rebuild of
+    // the reverb's impulse response: wait until the scene has been still for
+    // 250 ms, so one turn of a knob costs one rebuild.
+    static effects::Scene pending;
+    static float pending_bpm  = 0.0f;
+    static int64_t pending_at = 0;
+    const int64_t now_us      = esp_timer_get_time();
+    if (bpm != engine_bpm || !same(local, engine_scene)) {
+        if (bpm != pending_bpm || !same(local, pending)) {
+            pending     = local;
+            pending_bpm = bpm;
+            pending_at  = now_us;
+        } else if (now_us - pending_at > 250000) {
+            engine->configure(local, bpm);
+            engine_scene = local;
+            engine_bpm   = bpm;
+        }
     }
 
     float in_l[effects::sends][n];
