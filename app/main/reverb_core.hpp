@@ -98,7 +98,8 @@ inline constexpr float reverb_rate = 24000.0f;
 class PlateResponse {
 public:
     static constexpr float highpass_hz = 350.0f;
-    // Set by ear: 3 dB down at the corner and about 9 dB down at 10 kHz.
+    // At the reverb's rate the one-pole is 1 dB down at 2 kHz, 2.7 dB at
+    // its corner and 7 dB at 10 kHz.
     static constexpr float lowpass_hz = 3500.0f;
 
     explicit PlateResponse(float decay_seconds)
