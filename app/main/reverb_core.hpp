@@ -443,15 +443,12 @@ private:
         const int64_t t1 = now_us();
         // Partition-major tiled MAC: the response row is loaded and
         // converted once and applied to both channels' history rows.
-        std::size_t back_of[max_partitions];
-        float sx0_of[max_partitions];
-        float sx1_of[max_partitions];
         for (std::size_t p = 0; p < partitions_; p++) {
-            back_of[p] = (hist_head_ + partitions_ - p) % partitions_;
-            sx0_of[p]  = hist_inv_gain_[0][back_of[p]];
-            sx1_of[p]  = hist_inv_gain_[1][back_of[p]];
+            back_of_[p] = (hist_head_ + partitions_ - p) % partitions_;
+            sx0_[p]     = hist_inv_gain_[0][back_of_[p]];
+            sx1_[p]     = hist_inv_gain_[1][back_of_[p]];
         }
-        constexpr std::size_t tile = 128;
+        constexpr std::size_t tile = 64;
         float ar0[tile], ai0[tile], ar1[tile], ai1[tile];
         for (std::size_t kb = 0; kb < bins; kb += tile) {
             const std::size_t n = (bins - kb) < tile ? (bins - kb) : tile;
@@ -463,10 +460,10 @@ private:
             }
             for (std::size_t p = 0; p < partitions_; p++) {
                 const int16_t *hp = &h_[(p * bins + kb) * 2];
-                const int16_t *x0 = &hist_[0][(back_of[p] * bins + kb) * 2];
-                const int16_t *x1 = &hist_[1][(back_of[p] * bins + kb) * 2];
-                const float s0    = sx0_of[p];
-                const float s1    = sx1_of[p];
+                const int16_t *x0 = &hist_[0][(back_of_[p] * bins + kb) * 2];
+                const int16_t *x1 = &hist_[1][(back_of_[p] * bins + kb) * 2];
+                const float s0    = sx0_[p];
+                const float s1    = sx1_[p];
                 for (std::size_t j = 0; j < n; j++) {
                     const float hr_re = static_cast<float>(hp[2 * j]);
                     const float hr_im = static_cast<float>(hp[2 * j + 1]);
@@ -530,6 +527,9 @@ private:
     float ir_gain_                    = 1.0f;
     float output_gain_                = 1.0f;
 
+    std::size_t back_of_[max_partitions] = {};
+    float sx0_[max_partitions]           = {};
+    float sx1_[max_partitions]           = {};
     std::vector<PlateTap> points_; // the build's tap buffer (stack is small)
     std::vector<int16_t> h_;
     std::vector<int16_t> hist_[2];
