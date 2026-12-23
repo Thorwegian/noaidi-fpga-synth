@@ -8,7 +8,16 @@
 // BCLK_PER_WS), so no I2S-specific timing lives anywhere else in the
 // design.  New sample data is latched on sample_tick (the timebase's
 // "sample ready" pulse) into holding registers; the shift register is
-// loaded from those holds on each LRCLK edge, exactly as before.
+// loaded from those holds on each LRCLK edge.
+//
+// Every flip-flop is on the system clock. BCLK is a flip-flop that goes
+// to its pin and clocks nothing in the chip: the flip-flops the bus's
+// specification draws on BCLK's edges (NXP UM11732, figure 5) take the
+// system clock and an enable in the cycle before BCLK's edge, so they
+// change on the same clock edge as BCLK does. As a clock, BCLK would be a
+// net routed through the fabric with a skew between the shift register's
+// bits that the placement decides and the tool does not check: a
+// placement of that kind sent wrong bits to the DAC.
 //
 //   sysclk = 73.728 MHz → BCLK = 73.728 / 12 = 6.144 MHz
 //   sample rate = 6.144 MHz / 64 = 96,000 Hz exactly
@@ -59,6 +68,12 @@ module i2s_tx #(
 
     assign i2s_bclk = bclk_reg;
 
+    // the cycles before BCLK's edges: what the specification clocks on an
+    // edge of BCLK is enabled by these
+    wire bclk_toggles = bclk_cnt == BCLK_HALF - 1;
+    wire bclk_rises   = bclk_toggles && !bclk_reg;
+    wire bclk_falls   = bclk_toggles &&  bclk_reg;
+
     //----------------------------------------------------------------
     // LRCLK generation: count BCLK rising edges
     //----------------------------------------------------------------
@@ -101,17 +116,17 @@ module i2s_tx #(
     end
 
     //----------------------------------------------------------------
-    // Shift engine (unchanged behavior, driven by BCLK)
+    // Shift engine
     //----------------------------------------------------------------
     logic wsd, wsd_d1;
     logic [BITS-1:0] shift_register;
 
     // 1. Two D-flip-flops on the rising edge of BCLK
-    always_ff @(posedge i2s_bclk or negedge rst_n) begin
+    always_ff @(posedge sysclk or negedge rst_n) begin
         if (!rst_n) begin
             wsd    <= 1'b0;
             wsd_d1 <= 1'b0;
-        end else begin
+        end else if (bclk_rises) begin
             wsd    <= i2s_lrclk;
             wsd_d1 <= wsd;
         end
@@ -121,15 +136,17 @@ module i2s_tx #(
     wire wsp = wsd ^ wsd_d1;
 
     // 3. Shift register on the falling edge of BCLK
-    always_ff @(negedge i2s_bclk or negedge rst_n) begin
+    always_ff @(posedge sysclk or negedge rst_n) begin
         if (!rst_n) begin
             shift_register <= '0;
-        end else if (wsp) begin
-            // Synchronous parallel load governed by OE multiplexing (WSD)
-            shift_register <= wsd ? hold_r : hold_l;
-        end else begin
-            // Shift in a zero from the LSB side
-            shift_register <= {shift_register[BITS-2:0], 1'b0};
+        end else if (bclk_falls) begin
+            if (wsp) begin
+                // Synchronous parallel load governed by OE multiplexing (WSD)
+                shift_register <= wsd ? hold_r : hold_l;
+            end else begin
+                // Shift in a zero from the LSB side
+                shift_register <= {shift_register[BITS-2:0], 1'b0};
+            end
         end
     end
 
