@@ -50,9 +50,9 @@ units are [storage_format.md](storage_format.md)'s).
 **Global / performance**
 | CC | Target | Notes |
 |---|---|---|
-| 7 | part volume | standard Channel Volume → the part's `volume`: 0.75 dB a step, unity (0 dB) at 103.5, +17.7 dB at 127; 0 is off |
+| 7 | part volume | standard Channel Volume → the part's `volume`: square-law amplitude taper, dB = 40·log10(cc/100): unity (0 dB) at 100, +4.15 dB at 127, −15.9 dB at 40; 0 is off |
 | 10 | pan | per-side log-gain attenuation baked into the partial L/R GAIN words; full deflection mutes the far side |
-| 91 | effects send 1 | standard "Effects 1 Depth", by default the reverb send level (MMA RP-023) → the part's `send_1`, in dB under the part's level after its volume and pan: 0 dB (all of it) at 127, 0.48 dB a step down to −60.2 dB at 1, and 0 is off (`send_of`) |
+| 91 | effects send 1 | standard "Effects 1 Depth", by default the reverb send level (MMA RP-023) → the part's `send_1`, in dB under the part's level after its volume and pan, with the volume's taper: dB = 40·log10(cc/100), unity at 100, 0 is off (`send_of`) |
 | 93 | effects send 2 | standard "Effects 3 Depth", by default the chorus send level (MMA RP-023) → the part's `send_2`, the same law |
 | 0 / 32 | Bank Select MSB / LSB | sets the channel's bank, MSB × 128 + LSB, for its next Program Change; no sound changes until then ([storage_format.md](storage_format.md) "Banks") |
 | Program Change | load a program | loads the channel's current bank's program from `banks.toml`; sounding notes switch at once. A missing bank, program or file is logged and changes nothing |
@@ -102,7 +102,7 @@ CC values share the top rung, 21 of them for the amp envelope's D and R.
 | CC | Target | Notes |
 |---|---|---|
 | 73 / 75 / 72 | amp env A / D / R | times, knob up = longer: A 1 ms … 32 s; D and R start 25 rungs up the ladder (3× faster), 4.7 ms … 48 s: the gain is linear, so a fall is a straight line in dB and the knob's position gives the shape it gave under the old dB decode down to −45 dB |
-| 79 | amp env S | −60.2 dB × (1 − `cc/128`), 0.47 dB a step — sustain is a LEVEL (higher = louder), NOT inverted; knob up = louder |
+| 79 | amp env S | square-law amplitude taper, dB = 40·log10(cc/128): 0 dB at the top (127 ≈ 0 dB), −20.2 dB at 40, 0 is off (zero) — sustain is a LEVEL (higher = louder), NOT inverted |
 | 102 / 103 / 105 | MOD env A / D / R | the same ladder: A 1 ms … 32 s, D and R 4.7 ms … 151 s |
 | 104 | MOD env S | `cc/128` of the depth (a level, not inverted) |
 | 107 | MOD CUT AMT | BIPOLAR: centre 64 = off, SQUARE-LAW taper, d·\|d\|·3/64 semitones of cutoff with d = `cc − 64`: ~±1 oct at quarter turn, ±4 at half, ±16 at the rails (the authority rule) |

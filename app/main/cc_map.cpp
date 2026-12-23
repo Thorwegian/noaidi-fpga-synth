@@ -81,23 +81,21 @@ float balance_of(int value) {
                       -100.0f, 100.0f);
 }
 
-// The volume: three quarters of a dB a step (an eighth of an octave of
-// gain), unity at 103.5, and off at the bottom.
-constexpr float decibels_an_octave = 6.0205999f; // 20 log10(2)
-float volume_of(int value) {
+// The volume and the effects sends: a square-law amplitude taper, 0 dB at
+// 100 with the top of the knob driving a little above it (40 dB per decade,
+// 128 about +6 dB), and off at 0. The same law for the amp envelope's
+// sustain level, referenced to 128 so its top is 0 dB.
+float level_of(int value, float unity) {
     if (value == 0) {
         return -preset_units::infinity;
     }
-    return (static_cast<float>(value) - 103.5f) * (decibels_an_octave / 8.0f);
+    return 40.0f * std::log10(static_cast<float>(value) / unity);
 }
-
-// An effects send: the part's whole level at the top, ten octaves of gain
-// under it at 1, in equal steps of dB, and off at the bottom.
+float volume_of(int value) {
+    return level_of(value, 100.0f);
+}
 float send_of(int value) {
-    if (value == 0) {
-        return -preset_units::infinity;
-    }
-    return preset_units::send.low * static_cast<float>(127 - value) / 126.0f;
+    return level_of(value, 100.0f);
 }
 
 // Coarse tune: ±12 semitones in whole steps, centre 64, about five knob
@@ -194,8 +192,7 @@ float amp_fall_of(int value) {
 // Sustain is a level, knob up = louder, 128 steps to the top: the amp
 // envelope's over its range in dB, the mod envelope's as a share of the depth.
 float amp_sustain_of(int value) {
-    return preset_units::amp_sustain.low
-           * (1.0f - static_cast<float>(value) / 128.0f);
+    return level_of(value, 128.0f);
 }
 float mod_sustain_of(int value) {
     return static_cast<float>(value) * (100.0f / 128.0f);

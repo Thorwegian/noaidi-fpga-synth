@@ -85,8 +85,9 @@ inline constexpr Range resonance{0.707f, 32.0f, 0.0f, infinity};
 inline constexpr Range key_track{0.0f, 200.0f};
 inline constexpr Range attack{0.001f, 32.0f};
 inline constexpr Range fall{0.0047f, 151.0f};
-// The floor is ten octaves of gain down.
-inline constexpr Range amp_sustain{-60.206f, 0.0f};
+// The sustain level is an amplitude: 0 dB at 128, about -84 dB at 1, and
+// off (zero) at 0.
+inline constexpr Range amp_sustain{-84.3f, 0.0f, 0.0f, -infinity};
 inline constexpr Range mod_depth{-129.0f, 129.0f};
 // The mod envelope's pitch amount, inside a word's eight octaves.
 inline constexpr Range mod_pitch_depth{-48.0f, 48.0f};
@@ -94,9 +95,9 @@ inline constexpr Range lfo_rate{0.0029f, 187.0f};
 inline constexpr Range lfo_delay{0.0f, 10.0f};
 inline constexpr Range volume{-77.5f, 18.0f, 0.0f, -infinity};
 inline constexpr Range bend_range{0.0f, 48.0f, 1.0f};
-// An effects send takes the part's level at the most; the floor is ten
-// octaves of gain down, and under it the send is off.
-inline constexpr Range send{amp_sustain.low, 0.0f, 0.0f, -infinity};
+// An effects send follows the volume's taper: 0 dB at 100, a little boost
+// at the top, off at 0.
+inline constexpr Range send{-80.0f, 5.0f, 0.0f, -infinity};
 
 // An LFO's depth, in its destination's unit.
 constexpr Range lfo_depth(lfo_dest_t destination) {

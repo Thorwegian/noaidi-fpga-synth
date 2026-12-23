@@ -296,7 +296,8 @@ release is a straight line in dB: −60 dB over its time.
 
 **Amp envelope sustain.** The amp envelope's level is the voice's
 linear gain, and the sustain is the gain the decay ends at, in dB below
-the peak, at full velocity. The range ends ten octaves of gain down.
+the peak, at full velocity. The range ends at −84.3 dB (the knob's value 1);
+the floor value is zero.
 
 **Velocity.** At 0 % every note has the envelope's full amount. The amp
 envelope's peak is 60.2 dB × `velocity` / 100 lower for the softest
