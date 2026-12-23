@@ -56,13 +56,26 @@ public:
 
     Reverb() {
         init_sine_table();
-        tank_internal = false;
+        std::size_t total = 0;
         for (int i = 0; i < lines; i++) {
-            buf_[i] = alloc_line(base_[i] + 16, tank_internal);
+            total += base_[i] + 16;
         }
         for (int ch = 0; ch < 2; ch++) {
             for (int a = 0; a < ap_count; a++) {
-                ap_buf_[ch][a] = alloc_line(ap_len[a] + 4, tank_internal);
+                total += ap_len[a] + 4;
+            }
+        }
+        tank_internal  = false;
+        tank_          = alloc_block(total, tank_internal);
+        std::size_t at = 0;
+        for (int i = 0; i < lines; i++) {
+            buf_[i] = tank_ + at;
+            at += base_[i] + 16;
+        }
+        for (int ch = 0; ch < 2; ch++) {
+            for (int a = 0; a < ap_count; a++) {
+                ap_buf_[ch][a] = tank_ + at;
+                at += ap_len[a] + 4;
             }
         }
         for (int i = 0; i < lines; i++) {
@@ -267,21 +280,23 @@ private:
     // touches every line once, so in PSRAM every one of those reads is a
     // cache miss; in internal RAM they are plain loads. PSRAM is the
     // fallback if internal RAM is full.
-    static int16_t *alloc_line(std::size_t n, bool &all_internal) {
+    static int16_t *alloc_block(std::size_t samples, bool &in_internal) {
 #if defined(ESP_PLATFORM)
-        int16_t *p = static_cast<int16_t *>(heap_caps_malloc(
-                n * sizeof(int16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-        if (p == nullptr) {
-            all_internal = false;
-            p            = static_cast<int16_t *>(
-                    heap_caps_malloc(n * sizeof(int16_t), MALLOC_CAP_SPIRAM));
+        int16_t *p = static_cast<int16_t *>(
+                heap_caps_malloc(samples * sizeof(int16_t),
+                                 MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        if (p != nullptr) {
+            in_internal = true;
+            return p;
         }
-        return p;
+        return static_cast<int16_t *>(
+                heap_caps_malloc(samples * sizeof(int16_t), MALLOC_CAP_SPIRAM));
 #else
-        (void) all_internal;
-        return new int16_t[n]();
+        in_internal = true;
+        return new int16_t[samples]();
 #endif
     }
+    int16_t *tank_           = nullptr;
     int16_t *buf_[lines]     = {};
     int w_[lines]            = {};
     int32_t z_[lines]        = {};
