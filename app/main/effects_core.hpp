@@ -62,9 +62,13 @@ inline int64_t rshift64_s(int64_t v, int shift) {
     const int64_t half = 1LL << (shift - 1);
     return v >= 0 ? (v + half) >> shift : -(((-v) + half) >> shift);
 }
-// Q18.14 sample times a Q15 gain.
+// Q18.14 sample times a Q14 gain, 32-bit throughout: the sample is halved
+// first so the product stays inside int32 (no 64-bit multiply on the S3).
 inline int32_t mul_q15(int32_t v, int32_t g15) {
-    return sat32(rshift64_s(static_cast<int64_t>(v) * g15, 15));
+    const int32_t g14  = g15 >> 1;
+    const int32_t half = 4096;
+    const int32_t p    = (v >> 1) * g14;
+    return p >= 0 ? (p + half) >> 13 : -(((-p) + half) >> 13);
 }
 
 // The shared sine table, Q15 (±32767), 1024 entries; built once.
@@ -176,7 +180,7 @@ public:
         const float b1    = (1.0f - cosw0) / a0;
         const float a1    = -2.0f * cosw0 / a0;
         const float a2    = (1.0f - alpha) / a0;
-        const float s     = 1048576.0f; // 2^20
+        const float s     = 8192.0f; // Q13
         b0_               = static_cast<int32_t>(b0 * s);
         b1_               = static_cast<int32_t>(b1 * s);
         b2_               = static_cast<int32_t>(b0 * s);
@@ -184,20 +188,26 @@ public:
         a2_               = static_cast<int32_t>(a2 * s);
     }
     int32_t process(int32_t x) {
-        const int64_t y = (static_cast<int64_t>(b0_) * x + s1_ + 524288) >> 20;
-        s1_             = static_cast<int64_t>(b1_) * x + s2_
-              - static_cast<int64_t>(a1_) * y;
-        s2_ = static_cast<int64_t>(b2_) * x - static_cast<int64_t>(a2_) * y;
-        return sat32(y);
+        const int32_t xs = x >> 3;
+        const int32_t acc =
+                b0_ * xs + b1_ * x1_ + b2_ * x2_ - a1_ * y1_ - a2_ * y2_;
+        x2_             = x1_;
+        x1_             = xs;
+        const int32_t y = rshift_s(acc, 10);
+        y2_             = y1_;
+        y1_             = rshift_s(y, 3);
+        return y;
     }
     void reset() {
-        s1_ = 0;
-        s2_ = 0;
+        x1_ = 0;
+        x2_ = 0;
+        y1_ = 0;
+        y2_ = 0;
     }
 
 private:
-    int32_t b0_ = 1048576, b1_ = 0, b2_ = 0, a1_ = 0, a2_ = 0;
-    int64_t s1_ = 0, s2_ = 0;
+    int32_t b0_ = 8192, b1_ = 0, b2_ = 0, a1_ = 0, a2_ = 0;
+    int32_t x1_ = 0, x2_ = 0, y1_ = 0, y2_ = 0;
 };
 
 // --- Delay --------------------------------------------------------------
