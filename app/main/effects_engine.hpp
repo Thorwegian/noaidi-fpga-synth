@@ -61,19 +61,9 @@ public:
                 // One plate for the rack: built once from the first send
                 // that selects it; the second send's numbers do not reach it.
                 if (!reverb_used) {
-                    reverb_used       = true;
-                    const float decay = reverb_decay_from_param(
-                            slot.param[reverb_param_decay]);
-                    const float density = reverb_density_from_param(
-                            slot.param[reverb_param_taps]);
-                    const int taps = static_cast<int>(density * decay + 0.5f);
-                    if (decay != reverb_decay_ || density != reverb_density_) {
-                        reverb_.build(decay, taps);
-                        reverb_decay_   = decay;
-                        reverb_density_ = density;
-                    }
-                    reverb_.set_tone(Reverb::default_highpass,
-                                     Reverb::default_lowpass);
+                    reverb_used = true;
+                    reverb_.set_decay(reverb_decay_from_param(
+                            slot.param[reverb_param_decay]));
                 }
                 break;
             default:
@@ -173,9 +163,7 @@ private:
     Delay delay_[sends];
     Chorus chorus_[sends];
     Reverb reverb_;
-    bool reverb_used_     = false;
-    float reverb_decay_   = 0.0f;
-    float reverb_density_ = 0.0f;
+    bool reverb_used_ = false;
     Biquad down_l_[sends], down_r_[sends];
     float prev_l_ = 0.0f;
     float prev_r_ = 0.0f;

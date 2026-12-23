@@ -3,13 +3,13 @@
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-//   1. the generated plate: 400 taps over the window, unit energy, decaying
-//   2. the convolution equals the direct convolution with the generated IR,
-//      the send decimated by two and the wet interpolated back (one block
-//      of latency, 2048 samples at 48 kHz)
-//   3. load_ir: a loaded impulse response convolves like the generated one
-//   4. the input's band: 50 Hz mostly gone, 1 kHz through
-//   5. silence in, silence out
+//   1. the generated response: a value at every sample, 60 dB down across
+//      the decay window, the same noise whatever the decay
+//   2. the convolution equals the direct convolution with the generated
+//      response, the send decimated by two and the wet interpolated back
+//      (one block of latency)
+//   3. the response's tone: little of the band around 60 Hz, 1 kHz through
+//   4. silence in, silence out
 //------------------------------------------------------------------------
 #include <cmath>
 #include <cstdio>
@@ -31,71 +31,118 @@ void check(bool ok, const char *what) {
     }
 }
 
+// The plate's whole response for a decay, at the level the Reverb gives it.
+std::vector<float> plate_response(float decay) {
+    effects::PlateResponse response(decay);
+    std::vector<float> ir(response.length());
+    for (float &v : ir) {
+        v = response.next();
+    }
+    const float scale = 1.0f / std::sqrt(response.energy());
+    for (float &v : ir) {
+        v *= scale;
+    }
+    return ir;
+}
+
+// The wet's RMS over the last second of two, for a send of sixteen sines
+// `step` Hz apart from `first`: one sine alone meets one random bin of the
+// plate, sixteen meet its average.
+float wet_rms_of_band(float first, float step) {
+    const std::size_t n = 96000; // two seconds at 48 kHz
+    effects::Reverb plate;
+    plate.set_decay(0.5f);
+    std::vector<float> in(n, 0.0f), out_l(n, 0.0f), out_r(n, 0.0f);
+    for (int tone = 0; tone < 16; tone++) {
+        const float hz = first + step * static_cast<float>(tone);
+        for (std::size_t i = 0; i < n; i++) {
+            in[i] += std::sin(2.0f * effects::pi * hz * static_cast<float>(i)
+                              / effects::sample_rate)
+                     / 16.0f;
+        }
+    }
+    plate.process(in.data(), in.data(), out_l.data(), out_r.data(), n);
+    double sum = 0.0;
+    for (std::size_t i = n / 2; i < n; i++) {
+        sum += static_cast<double>(out_l[i]) * out_l[i];
+    }
+    return static_cast<float>(std::sqrt(sum / (n / 2)));
+}
+
 } // namespace
 
 int main() {
-    // 1. the generated plate
+    // 1. the generated response
     {
-        const float decay     = 1.5f;
-        const int taps        = 400;
-        std::vector<float> ir = effects::make_plate_ir(decay, taps);
+        const float decay = 1.5f;
         const std::size_t window =
                 static_cast<std::size_t>(decay * effects::reverb_rate);
-        check(ir.size() == window, "the IR is as long as the decay window");
-        float energy = 0.0f, early = 0.0f, late = 0.0f;
-        int nonzero = 0;
-        for (std::size_t i = 0; i < ir.size(); i++) {
-            energy += ir[i] * ir[i];
+        const std::vector<float> ir = plate_response(decay);
+        check(ir.size() == window,
+              "the response is as long as the decay window");
+        const std::size_t edge = window / 20;
+        std::size_t nonzero    = 0;
+        double energy = 0.0, early = 0.0, late = 0.0;
+        for (std::size_t i = 0; i < window; i++) {
+            const double square = static_cast<double>(ir[i]) * ir[i];
+            energy += square;
             if (ir[i] != 0.0f) {
                 nonzero++;
             }
-            if (i < window / 4) {
-                early += ir[i] * ir[i];
-            } else if (i >= window * 3 / 4) {
-                late += ir[i] * ir[i];
+            if (i < edge) {
+                early += square;
+            } else if (i >= window - edge) {
+                late += square;
             }
         }
-        check(nonzero <= taps && nonzero > taps / 2,
-              "the IR is made of the taps placed in the window");
-        std::printf("  generated IR energy %.4f\n", energy);
-        check(std::fabs(energy - 1.0f) < 0.02f,
-              "the IR's energy is normalised to one");
-        check(early > 4.0f * late,
-              "the early quarter carries more energy than the late quarter");
+        check(nonzero > window - window / 100,
+              "the response has a value at every sample");
+        // The envelope is 60 dB down at the window's end; between the
+        // middles of the first and the last twentieth that is 57 dB.
+        const double fall = 10.0 * std::log10(late / early);
+        std::printf("  response: energy %.4f, the last twentieth %.1f dB "
+                    "under the first\n",
+                    energy, fall);
+        check(fall < -55.0 && fall > -59.0,
+              "the envelope falls 60 dB across the decay window");
+        check(energy > 0.5 && energy <= 1.0,
+              "the tone filters take their share of the unit energy");
+
+        // The same noise under a longer envelope: the two responses' first
+        // 200 samples differ by their envelopes only.
+        const std::vector<float> longer = plate_response(4.0f * decay);
+        double dot = 0.0, a = 0.0, b = 0.0;
+        for (std::size_t i = 0; i < 200; i++) {
+            dot += static_cast<double>(ir[i]) * longer[i];
+            a += static_cast<double>(ir[i]) * ir[i];
+            b += static_cast<double>(longer[i]) * longer[i];
+        }
+        check(dot / std::sqrt(a * b) > 0.999,
+              "a longer decay is the same noise under a longer envelope");
     }
 
-    // 2. the convolution equals the direct convolution with the generated IR
+    // 2. the convolution equals the direct convolution with the response
     {
         const float decay = 0.5f;
-        const int taps    = 100;
         effects::Reverb rv;
-        rv.set_tone(1.0f, 12000.0f);
-        rv.build(decay, taps);
-        const std::size_t ir_len =
-                static_cast<std::size_t>(decay * effects::reverb_rate);
-        check(rv.decay() == decay && rv.tap_count() == taps,
-              "build keeps the decay and the tap count");
+        rv.set_decay(decay);
+        const std::vector<float> ir = plate_response(decay);
+        check(rv.decay() == decay, "the plate takes the decay");
         check(rv.partitions()
-                      == (ir_len + effects::Reverb::block - 1)
+                      == (ir.size() + effects::Reverb::block - 1)
                                  / effects::Reverb::block,
-              "the IR is partitioned into blocks of the FFT's block size");
+              "the response is partitioned into blocks of the FFT's block "
+              "size");
 
-        const std::vector<float> ir = effects::make_plate_ir(decay, taps);
         const std::size_t n = 6 * effects::Reverb::period; // 48 kHz samples
-        // The reference chain: the impulse, the tone filters, the
-        // decimator's low-pass, every second sample.
-        std::vector<float> x(n, 0.0f);
-        x[0] = 1.0f;
-        effects::HighPass hp;
-        effects::LowPass lp;
+        // The reference chain: the impulse, the decimator's low-pass, every
+        // second sample.
         effects::LowPass dec;
-        hp.set_corner(1.0f);
-        lp.set_corner(12000.0f);
         dec.set_corner(10000.0f);
         std::vector<float> x24;
         x24.reserve(n / 2);
         for (std::size_t i = 0; i < n; i++) {
-            const float v = dec.process(lp.process(hp.process(x[i])));
+            const float v = dec.process(i == 0 ? 1.0f : 0.0f);
             if ((i & 1) == 0) {
                 x24.push_back(v);
             }
@@ -137,7 +184,7 @@ int main() {
                     peak, worst, 20.0f * std::log10(worst / peak + 1e-12f));
         check(quiet_before, "the wet is silent until the first block is due");
         check(worst < 0.02f * peak,
-              "the wet equals the direct convolution with the IR");
+              "the wet equals the direct convolution with the response");
         float right = 0.0f;
         for (float v : out_r) {
             right = std::fmax(right, std::fabs(v));
@@ -145,67 +192,16 @@ int main() {
         check(right == 0.0f, "a silent right channel gives a silent wet");
     }
 
-    // 3. load_ir: a loaded impulse response (a one at sample 100)
+    // 3. the response's tone: the band around 60 Hz against 1 kHz
     {
-        effects::Reverb rv;
-        rv.set_tone(1.0f, 12000.0f);
-        std::vector<float> ir(effects::Reverb::block, 0.0f);
-        ir[100] = 1.0f;
-        rv.load_ir(ir.data(), ir.size());
-        check(rv.partitions() == 1, "a one-block IR is one partition");
-        const std::size_t n = 4 * effects::Reverb::period;
-        std::vector<float> in_l(n, 0.0f), in_r(n, 0.0f), out_l(n, 0.0f),
-                out_r(n, 0.0f);
-        in_l[0] = 1.0f;
-        rv.process(in_l.data(), in_r.data(), out_l.data(), out_r.data(), n);
-        std::size_t at = 0;
-        float peak     = 0.0f;
-        for (std::size_t i = 0; i < n; i++) {
-            if (std::fabs(out_l[i]) > peak) {
-                peak = std::fabs(out_l[i]);
-                at   = i;
-            }
-        }
-        const std::size_t want_at = effects::Reverb::period + 200;
-        std::printf("  loaded IR: peak %.4f at %zu (want about %zu)\n", peak,
-                    at, want_at);
-        check(std::fabs(static_cast<float>(at) - want_at) < 4.0f
-                      && peak > 0.05f,
-              "the loaded response comes out one block later, at its offset");
+        const float lo = wet_rms_of_band(30.0f, 4.0f);
+        const float hi = wet_rms_of_band(970.0f, 4.0f);
+        std::printf("  wet RMS: 30..90 Hz %.4f, 970..1030 Hz %.4f\n", lo, hi);
+        check(hi > 3.0f * lo, "the wet keeps little of the band under 100 Hz");
+        check(hi > 0.02f, "the band around 1 kHz comes through");
     }
 
-    // 4. the input's band: a 50 Hz tone vs a 1 kHz tone
-    {
-        const std::size_t n = 48000; // a second at 48 kHz
-        float lo = 0.0f, hi = 0.0f;
-        for (int pass = 0; pass < 2; pass++) {
-            effects::Reverb band;
-            band.build(0.5f, 400);
-            const float hz = pass == 0 ? 50.0f : 1000.0f;
-            std::vector<float> in(n), out_l(n, 0.0f), out_r(n, 0.0f);
-            for (std::size_t i = 0; i < n; i++) {
-                in[i] = std::sin(2.0f * effects::pi * hz * i
-                                 / effects::sample_rate);
-            }
-            band.process(in.data(), in.data(), out_l.data(), out_r.data(), n);
-            const std::size_t from = n / 2;
-            double sum             = 0.0;
-            for (std::size_t i = from; i < n; i++) {
-                sum += static_cast<double>(out_l[i]) * out_l[i];
-            }
-            const float rms = static_cast<float>(std::sqrt(sum / (n - from)));
-            if (pass == 0) {
-                lo = rms;
-            } else {
-                hi = rms;
-            }
-        }
-        std::printf("  wet RMS: 50 Hz %.4f, 1 kHz %.4f\n", lo, hi);
-        check(hi > 4.0f * lo, "the wet keeps little of 50 Hz");
-        check(hi > 0.02f, "the 1 kHz wet is not silent");
-    }
-
-    // 5. silence in, silence out
+    // 4. silence in, silence out
     {
         effects::Reverb idle;
         std::vector<float> zeros(4096, 0.0f);

@@ -101,13 +101,15 @@ void print_scene() {
     }
     const uint32_t fin = effects::Reverb::stat_finalises.load();
     if (fin > 0) {
-        std::printf(
-                "  reverb finalises %lu, mean fft %lu us, mean mac %lu us\n",
-                static_cast<unsigned long>(fin),
-                static_cast<unsigned long>(effects::Reverb::stat_fft_us.load()
-                                           / fin),
-                static_cast<unsigned long>(effects::Reverb::stat_mac_us.load()
-                                           / fin));
+        std::printf("  reverb finalises %lu, mean fft %lu us, mean mac %lu us, "
+                    "last build %lu us\n",
+                    static_cast<unsigned long>(fin),
+                    static_cast<unsigned long>(
+                            effects::Reverb::stat_fft_us.load() / fin),
+                    static_cast<unsigned long>(
+                            effects::Reverb::stat_mac_us.load() / fin),
+                    static_cast<unsigned long>(
+                            effects::Reverb::stat_build_us.load()));
     }
     for (int s = 0; s < effects::sends; s++) {
         const effects::SendState &slot = snapshot.send[s];
@@ -123,16 +125,10 @@ void print_scene() {
                         effects::delay_feedback_from_param(
                                 static_cast<uint8_t>(fb)));
         } else if (slot.effect == effects::Id::reverb) {
-            const int decay     = slot.param[effects::reverb_param_decay];
-            const int dens      = slot.param[effects::reverb_param_taps];
-            const float decay_s = effects::reverb_decay_from_param(
-                    static_cast<uint8_t>(decay));
-            const float density = effects::reverb_density_from_param(
-                    static_cast<uint8_t>(dens));
-            std::printf(", decay %d (%.2f s), density %d (%.0f taps/s, %d "
-                        "taps)",
-                        decay, decay_s, dens, density,
-                        static_cast<int>(density * decay_s + 0.5f));
+            const int decay = slot.param[effects::reverb_param_decay];
+            std::printf(", decay %d (%.2f s)", decay,
+                        effects::reverb_decay_from_param(
+                                static_cast<uint8_t>(decay)));
         } else if (slot.effect == effects::Id::chorus) {
             const int rate = slot.param[effects::chorus_param_rate];
             std::printf(", rate %d (%.2f Hz)", rate,
@@ -260,8 +256,8 @@ const console_cmd_t fxbench_command = {
 const console_cmd_t effects_command = {
         "effects", "[<send 1|2> <effect> | <send 1|2> <param> <value>]",
         "the send effects: the scene's effect per send and its parameters "
-        "(delay: 0 time left, 1 time right, 2 feedback; reverb: 0 decay, "
-        "1 taps; chorus: 0 rate)",
+        "(delay: 0 time left, 1 time right, 2 feedback; reverb: 0 decay; "
+        "chorus: 0 rate)",
         cmd_effects, complete_effects};
 
 constexpr float word_to_float(int32_t word) {

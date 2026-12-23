@@ -80,8 +80,8 @@ inline float division_seconds(int division, float bpm) {
 // --- One-pole filters ---------------------------------------------------
 class LowPass {
 public:
-    void set_corner(float hz) {
-        c_ = 1.0f - std::exp(-2.0f * pi * hz / sample_rate);
+    void set_corner(float hz, float rate = sample_rate) {
+        c_ = 1.0f - std::exp(-2.0f * pi * hz / rate);
     }
     float process(float x) {
         state_ += c_ * (x - state_);
@@ -98,8 +98,8 @@ private:
 
 class HighPass {
 public:
-    void set_corner(float hz) {
-        lp_.set_corner(hz);
+    void set_corner(float hz, float rate = sample_rate) {
+        lp_.set_corner(hz, rate);
     }
     float process(float x) {
         return x - lp_.process(x);

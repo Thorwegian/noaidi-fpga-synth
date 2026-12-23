@@ -458,7 +458,9 @@ subtract = linear scaling) and just gains a sensitivity amount.
   interpolated back. The Reverb is an impulse convolution: uniform
   partitioned overlap-add FFT (esp-dsp), blocks of 2048, the partitions'
   spectra stored 16-bit in the PSRAM (one response table, one history a
-  channel), the generated plate as its default impulse response. The bring-up sources still answer to the console:
+  channel). Its impulse response is exponentially decaying white noise,
+  60 dB down at the decay time, with the plate's tone filters (a 350 Hz
+  high-pass, a 14 kHz low-pass) applied to the response as it is generated. The bring-up sources still answer to the console:
   `tdm echo send1|send2|off|probe`, delayed by `tdm delay <ms>` (0 to
   1000).
 - **Output low-pass** (`output_lpf.sv`): a one-pole 6 dB/oct lowpass on the mix,
