@@ -91,6 +91,9 @@ void print_scene() {
     portEXIT_CRITICAL(&scene_mux);
     const uint32_t done = chunks_done.load(std::memory_order_relaxed);
     if (done > 0) {
+        if (!effects::Reverb::tank_internal) {
+            std::printf("  the reverb tank spilled to PSRAM\n");
+        }
         std::printf(
                 "  chunks %lu, mean %lu us, worst %lu us (a chunk is 333 us)\n",
                 static_cast<unsigned long>(done),

@@ -49,18 +49,20 @@ public:
     static constexpr int lines               = 8;
     static constexpr float default_damping   = 0.22f;
 
+    inline static bool tank_internal = false;
     inline static std::atomic<uint32_t> stat_finalises{0};
     inline static std::atomic<uint64_t> stat_fft_us{0};
     inline static std::atomic<uint64_t> stat_mac_us{0};
 
     Reverb() {
         init_sine_table();
+        tank_internal = false;
         for (int i = 0; i < lines; i++) {
-            buf_[i] = alloc_line(base_[i] + 16);
+            buf_[i] = alloc_line(base_[i] + 16, tank_internal);
         }
         for (int ch = 0; ch < 2; ch++) {
             for (int a = 0; a < ap_count; a++) {
-                ap_buf_[ch][a] = alloc_line(ap_len[a] + 4);
+                ap_buf_[ch][a] = alloc_line(ap_len[a] + 4, tank_internal);
             }
         }
         for (int i = 0; i < lines; i++) {
@@ -265,16 +267,18 @@ private:
     // touches every line once, so in PSRAM every one of those reads is a
     // cache miss; in internal RAM they are plain loads. PSRAM is the
     // fallback if internal RAM is full.
-    static int16_t *alloc_line(std::size_t n) {
+    static int16_t *alloc_line(std::size_t n, bool &all_internal) {
 #if defined(ESP_PLATFORM)
         int16_t *p = static_cast<int16_t *>(heap_caps_malloc(
                 n * sizeof(int16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
         if (p == nullptr) {
-            p = static_cast<int16_t *>(
+            all_internal = false;
+            p            = static_cast<int16_t *>(
                     heap_caps_malloc(n * sizeof(int16_t), MALLOC_CAP_SPIRAM));
         }
         return p;
 #else
+        (void) all_internal;
         return new int16_t[n]();
 #endif
     }
