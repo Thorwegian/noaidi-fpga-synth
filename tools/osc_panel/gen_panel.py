@@ -12,8 +12,9 @@ noaidi-panel.json, the session, next to itself.
 
     python3 tools/osc_panel/gen_panel.py
 
-The session is sixteen tabs, one per part (a part is the MIDI channel of
-its own number), each a fragment widget of the same noaidi-part.json:
+The session is two tabs, one per part (a part is the MIDI channel of
+its own number), each a fragment widget of the same noaidi-part.json, and
+a global FX tab for the two effects sends:
 the layout exists once, and a tab differs from its neighbour in one
 variable, `channel`. The fragments are scoped, so o-s-c prefixes a tab's
 widget ids and each part keeps knob positions of its own.
@@ -32,7 +33,7 @@ import json
 import os
 
 TARGET = "midi:noaidi"
-PART_COUNT = 16
+PART_COUNT = 2
 PART_FILE = "noaidi-part.json"
 # The part's channel is a variable of its fragment, and every panel hands
 # its variables on to its children (o-s-c's default for `variables`).
@@ -322,6 +323,63 @@ part_widgets = [
     # MIDI a keyboard CANNOT send.
 ]
 
+
+def fx_button(send, effect, name):
+    # SysEx op 0x20 (docs/midi_schema.md "SysEx"): send (1..2), effect
+    # 0 off, 1 delay, 2 reverb, 3 chorus.
+    w = sysex_button(f"fx_{send}_{name}",
+                     f"f0 7d 4e 4f 20 {send:02x} {effect:02x} f7")
+    w["id"] = f"fx_{send}_{name}"
+    w["label"] = f"S{send} {name.upper()}"
+    return w
+
+
+def fx_param(send, param, caption, default=0):
+    # SysEx op 0x21: send, param, value; built in the widget's script from
+    # its knob value.
+    script = (
+        "var v = Math.round(value) & 127\n"
+        "var h = function (n) { var x = n.toString(16); "
+        "return x.length < 2 ? '0' + x : x; }\n"
+        f"send('{TARGET}', '/sysex', 'f0 7d 4e 4f 21 ' + h({send}) + ' ' "
+        f"+ h({param}) + ' ' + h(v) + ' f7')\n"
+    )
+    w = {
+        "type": "knob",
+        "id": f"fx{send}_p{param}",
+        "label": False,
+        "range": {"min": 0, "max": 127},
+        "decimals": 0,
+        "default": default,
+        "doubleTap": True,
+        "bypass": True,
+        "onValue": script,
+        "expand": True,
+    }
+    return captioned(w, caption)
+
+
+def fx_tab():
+    widgets = []
+    for s in (1, 2):
+        widgets.append(section(f"send {s} effect", [
+            fx_button(s, 0, "off"), fx_button(s, 1, "delay"),
+            fx_button(s, 2, "reverb"), fx_button(s, 3, "chorus"),
+        ]))
+        widgets.append(section(f"send {s} parameters", [
+            fx_param(s, 0, f"p0 time L / decay / rate (@{{fx{s}_p0}})"),
+            fx_param(s, 1, f"p1 time R / taps (@{{fx{s}_p1}})"),
+            fx_param(s, 2, f"p2 feedback (@{{fx{s}_p2}})"),
+        ]))
+    return {
+        "type": "tab",
+        "id": "tab_fx",
+        "label": "FX",
+        "layout": "vertical",
+        "widgets": widgets,
+    }
+
+
 def session(root):
     return {"version": "1.31.1", "content": {"type": "root", "id": "root", **root}}
 
@@ -355,7 +413,8 @@ def part_tab(channel):
 
 panel = session({
     "tabsPosition": "left",
-    "tabs": [part_tab(channel) for channel in range(1, PART_COUNT + 1)],
+    "tabs": [part_tab(channel) for channel in range(1, PART_COUNT + 1)]
+            + [fx_tab()],
     # o-s-c's menu button is a 34rem square in the top left corner, on top
     # of the tab bar: the tabs start below it.
     "css": "> inner > .navigation { padding-top: 34rem; }",
