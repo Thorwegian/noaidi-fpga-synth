@@ -340,6 +340,7 @@ def fx_switch(send):
         "values": {"OFF": 0, "DELAY": 1, "REVERB": 2, "CHORUS": 3},
         "default": 2 if send == 1 else 1,
         "horizontal": True,
+        "css": "flex-direction: row !important;",
         "bypass": True,
         "onValue": script,
         "expand": True,
