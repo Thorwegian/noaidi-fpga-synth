@@ -47,7 +47,7 @@ public:
     static constexpr float default_highpass  = 350.0f;
     static constexpr float default_lowpass   = 14000.0f;
     static constexpr int lines               = 8;
-    static constexpr float default_damping   = 0.22f;
+    static constexpr float default_damping   = 0.5f;
 
     inline static bool tank_internal = false;
     inline static std::atomic<uint32_t> stat_finalises{0};
