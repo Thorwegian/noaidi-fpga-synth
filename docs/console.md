@@ -40,7 +40,7 @@ working that hard.
   `tasks` (FreeRTOS tasks: state, priority, stack headroom, CPU),
   `uptime`, `df` (storage space), `log <tag|*> <level>`, `reboot`,
   `ble`, `sync` (send the preset as CCs to the surfaces, as a Program
-  Change does), `help`.
+  Change does, and the effects scene as SysEx), `help`.
 - **The case light:** `light` prints its mode, its colour and the power
   socket's voltage; `light <red> <green> <blue> <white>` sets the colour,
   0 to 255 each; `light hands` and `light steady` choose what it shows.
@@ -65,7 +65,8 @@ working that hard.
   `tempo external` picks the source.
 - **The effects:** `effects` shows each send's effect and parameters;
   `effects <1|2> <off|delay|reverb|chorus>` selects the send's effect (its
-  defaults load with it); `effects <1|2> <param 0..7> <value 0..127>` sets
+  defaults load with it; there is one Reverb, and selecting it turns the
+  other send's slot off); `effects <1|2> <param 0..7> <value 0..127>` sets
   a parameter (Delay: 0 time left, 1 time right, 2 feedback; Reverb: 0
   decay; Chorus: 0 rate).
 - **Paths:** absolute from the storage root (`/Presets/User`) or
