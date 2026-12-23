@@ -106,7 +106,9 @@ int main() {
                     energy, fall);
         check(fall < -55.0 && fall > -59.0,
               "the envelope falls 60 dB across the decay window");
-        check(energy > 0.5 && energy <= 1.0,
+        // The low-pass at 3.5 kHz keeps about a third of white noise's
+        // power in the reverb's 12 kHz band.
+        check(energy > 0.25 && energy < 0.5,
               "the tone filters take their share of the unit energy");
 
         // Signs of one size: the noise's energy under the envelope is the

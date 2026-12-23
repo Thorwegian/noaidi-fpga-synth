@@ -98,9 +98,8 @@ inline constexpr float reverb_rate = 24000.0f;
 class PlateResponse {
 public:
     static constexpr float highpass_hz = 350.0f;
-    // The corner is above this rate's 12 kHz band edge, so it takes under
-    // half a dB off the top.
-    static constexpr float lowpass_hz = 14000.0f;
+    // Set by ear: 3 dB down at the corner and about 9 dB down at 10 kHz.
+    static constexpr float lowpass_hz = 3500.0f;
 
     explicit PlateResponse(float decay_seconds)
         : length_(static_cast<std::size_t>(decay_seconds * reverb_rate)),
