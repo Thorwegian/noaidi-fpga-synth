@@ -149,10 +149,10 @@ int main() {
     {
         effects::Reverb rv;
         rv.set_tone(1.0f, 12000.0f);
-        std::vector<float> ir(512, 0.0f);
+        std::vector<float> ir(effects::Reverb::block, 0.0f);
         ir[100] = 1.0f;
         rv.load_ir(ir.data(), ir.size());
-        check(rv.partitions() == 1, "a 512-sample IR is one partition");
+        check(rv.partitions() == 1, "a one-block IR is one partition");
         const std::size_t n = 4 * effects::Reverb::period;
         std::vector<float> in_l(n, 0.0f), in_r(n, 0.0f), out_l(n, 0.0f),
                 out_r(n, 0.0f);

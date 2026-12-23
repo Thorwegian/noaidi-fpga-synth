@@ -158,10 +158,13 @@ inline std::vector<float> make_plate_ir(float decay_seconds, int taps) {
 
 class Reverb {
 public:
-    // 24 kHz: a block is 1024 samples (42.7 ms); the wet is one block late.
-    static constexpr std::size_t block    = 1024;
+    // 24 kHz: a block is 256 samples (10.7 ms); the wet is one block late.
+    // The 512-point FFT wants 46.9 Hz bins and the send is high-passed at
+    // 350 Hz, so the coarser resolution costs nothing and the working set
+    // (4 KB transforms, 1 KB rows) sits comfortably in the data cache.
+    static constexpr std::size_t block    = 256;
     static constexpr std::size_t period   = 2 * block; // 48 kHz samples a block
-    static constexpr std::size_t fft_size = 2 * block; // 2048 complex points
+    static constexpr std::size_t fft_size = 2 * block; // 512 complex points
     static constexpr std::size_t bins     = fft_size / 2 + 1; // 1025
     static constexpr std::size_t row =
             bins * 2; // int16 in a partition's spectrum
