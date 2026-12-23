@@ -177,8 +177,9 @@ public:
 
     Reverb() : h_(max_partitions * row, 0) {
         fft_complex_init(static_cast<int>(fft_size));
-        fftw_ = internal_floats(2 * fft_size);
-        acc_  = psram_floats(2 * fft_size);
+        fftw_  = internal_floats(2 * fft_size);
+        acc_   = psram_floats(2 * fft_size);
+        acc_b_ = psram_floats(2 * fft_size);
         points_.assign(max_taps, PlateTap{});
         for (int ch = 0; ch < 2; ch++) {
             hist_[ch].assign(max_partitions * row, 0);
@@ -198,6 +199,7 @@ public:
     ~Reverb() {
         free_internal_floats(fftw_);
         free_internal_floats(acc_);
+        free_internal_floats(acc_b_);
     }
 
     Reverb(const Reverb &)            = delete;
@@ -416,16 +418,14 @@ private:
         uint64_t fft_us           = 0;
         uint64_t mac_us           = 0;
         hist_head_                = (hist_head_ + 1) % partitions_;
+        // Forward transforms and history rows for both channels first.
         for (int ch = 0; ch < 2; ch++) {
             const int64_t t0 = now_us();
-            // The input block's spectrum into the history ring.
             std::fill(fftw_, fftw_ + 2 * fft_size, 0.0f);
             for (std::size_t i = 0; i < block; i++) {
                 fftw_[2 * i] = in_[ch][i] * input_gain;
             }
             fft_complex(fftw_, static_cast<int>(fft_size));
-            // Block floating point: this block's spectrum is scaled so its
-            // largest bin fills int16; the row keeps the inverse scale.
             float max_bin = 0.0f;
             for (std::size_t k = 0; k < bins; k++) {
                 max_bin = std::max(max_bin, std::fabs(fftw_[2 * k]));
@@ -438,69 +438,72 @@ private:
                 dst[0]       = to_i16(fftw_[2 * k] * row_gain);
                 dst[1]       = to_i16(fftw_[2 * k + 1] * row_gain);
             }
-
-            const int64_t t1 = now_us();
-            // Bin by bin: every partition against the history row that many
-            // blocks back, in one walk of that bin's slice of both tables.
-            // The history row for partition p and its inverse gain are the
-            // same for every bin: worked out once, not per bin (the chip
-            // has no divider and the remainder cost the loop its time).
-            std::size_t back_of[max_partitions];
-            float sx_of[max_partitions];
+            fft_us += static_cast<uint64_t>(now_us() - t0);
+        }
+        const int64_t t1 = now_us();
+        // Partition-major tiled MAC: the response row is loaded and
+        // converted once and applied to both channels' history rows.
+        std::size_t back_of[max_partitions];
+        float sx0_of[max_partitions];
+        float sx1_of[max_partitions];
+        for (std::size_t p = 0; p < partitions_; p++) {
+            back_of[p] = (hist_head_ + partitions_ - p) % partitions_;
+            sx0_of[p]  = hist_inv_gain_[0][back_of[p]];
+            sx1_of[p]  = hist_inv_gain_[1][back_of[p]];
+        }
+        constexpr std::size_t tile = 128;
+        float ar0[tile], ai0[tile], ar1[tile], ai1[tile];
+        for (std::size_t kb = 0; kb < bins; kb += tile) {
+            const std::size_t n = (bins - kb) < tile ? (bins - kb) : tile;
+            for (std::size_t j = 0; j < n; j++) {
+                ar0[j] = 0.0f;
+                ai0[j] = 0.0f;
+                ar1[j] = 0.0f;
+                ai1[j] = 0.0f;
+            }
             for (std::size_t p = 0; p < partitions_; p++) {
-                back_of[p] = (hist_head_ + partitions_ - p) % partitions_;
-                sx_of[p]   = hist_inv_gain_[ch][back_of[p]];
-            }
-            // Partition-major and tiled over the bins: for each partition a
-            // sequential walk down 128-bin slices of the IR row and the
-            // history row, accumulators in a small stack tile (internal
-            // RAM). Every cache line fetched is fully used, which is what
-            // the scattered bin-major walk was paying for.
-            constexpr std::size_t tile = 128;
-            float ar[tile];
-            float ai[tile];
-            for (std::size_t kb = 0; kb < bins; kb += tile) {
-                const std::size_t n = (bins - kb) < tile ? (bins - kb) : tile;
+                const int16_t *hp = &h_[(p * bins + kb) * 2];
+                const int16_t *x0 = &hist_[0][(back_of[p] * bins + kb) * 2];
+                const int16_t *x1 = &hist_[1][(back_of[p] * bins + kb) * 2];
+                const float s0    = sx0_of[p];
+                const float s1    = sx1_of[p];
                 for (std::size_t j = 0; j < n; j++) {
-                    ar[j] = 0.0f;
-                    ai[j] = 0.0f;
-                }
-                for (std::size_t p = 0; p < partitions_; p++) {
-                    const int16_t *hp = &h_[(p * bins + kb) * 2];
-                    const int16_t *xp =
-                            &hist_[ch][(back_of[p] * bins + kb) * 2];
-                    const float sx = sx_of[p];
-                    for (std::size_t j = 0; j < n; j++) {
-                        const float hr_re = static_cast<float>(hp[2 * j]);
-                        const float hr_im = static_cast<float>(hp[2 * j + 1]);
-                        const float xr_re = static_cast<float>(xp[2 * j]);
-                        const float xr_im = static_cast<float>(xp[2 * j + 1]);
-                        ar[j] += sx * (hr_re * xr_re - hr_im * xr_im);
-                        ai[j] += sx * (hr_re * xr_im + hr_im * xr_re);
-                    }
-                }
-                for (std::size_t j = 0; j < n; j++) {
-                    acc_[2 * (kb + j)]     = ar[j];
-                    acc_[2 * (kb + j) + 1] = ai[j];
+                    const float hr_re = static_cast<float>(hp[2 * j]);
+                    const float hr_im = static_cast<float>(hp[2 * j + 1]);
+                    const float a_re  = static_cast<float>(x0[2 * j]);
+                    const float a_im  = static_cast<float>(x0[2 * j + 1]);
+                    const float b_re  = static_cast<float>(x1[2 * j]);
+                    const float b_im  = static_cast<float>(x1[2 * j + 1]);
+                    ar0[j] += s0 * (hr_re * a_re - hr_im * a_im);
+                    ai0[j] += s0 * (hr_re * a_im + hr_im * a_re);
+                    ar1[j] += s1 * (hr_re * b_re - hr_im * b_im);
+                    ai1[j] += s1 * (hr_re * b_im + hr_im * b_re);
                 }
             }
+            for (std::size_t j = 0; j < n; j++) {
+                acc_[2 * (kb + j)]       = ar0[j];
+                acc_[2 * (kb + j) + 1]   = ai0[j];
+                acc_b_[2 * (kb + j)]     = ar1[j];
+                acc_b_[2 * (kb + j) + 1] = ai1[j];
+            }
+        }
+        mac_us += static_cast<uint64_t>(now_us() - t1);
+        // Inverse per channel: conjugate half, conjugate, FFT.
+        for (int ch = 0; ch < 2; ch++) {
             const int64_t t2 = now_us();
-            mac_us += static_cast<uint64_t>(t2 - t1);
-
-            // The conjugate half, then the inverse FFT by conjugation.
+            float *acc       = ch == 0 ? acc_ : acc_b_;
             for (std::size_t k = bins; k < fft_size; k++) {
-                acc_[2 * k]     = acc_[2 * (fft_size - k)];
-                acc_[2 * k + 1] = -acc_[2 * (fft_size - k) + 1];
+                acc[2 * k]     = acc[2 * (fft_size - k)];
+                acc[2 * k + 1] = -acc[2 * (fft_size - k) + 1];
             }
             for (std::size_t k = 0; k < fft_size; k++) {
-                acc_[2 * k + 1] = -acc_[2 * k + 1];
+                acc[2 * k + 1] = -acc[2 * k + 1];
             }
-            fft_complex(acc_, static_cast<int>(fft_size));
+            fft_complex(acc, static_cast<int>(fft_size));
             const float scale = output_gain_ / static_cast<float>(fft_size);
-            // The 24 kHz block: overlap-add, then interpolate to 48 kHz.
             for (std::size_t i = 0; i < block; i++) {
-                scratch_[i]  = tail_[ch][i] + acc_[2 * i] * scale;
-                tail_[ch][i] = acc_[2 * (block + i)] * scale;
+                scratch_[i]  = tail_[ch][i] + acc[2 * i] * scale;
+                tail_[ch][i] = acc[2 * (block + i)] * scale;
             }
             float previous = upsample_prev_[ch];
             for (std::size_t i = 0; i < block; i++) {
@@ -510,12 +513,10 @@ private:
                 previous                = v;
             }
             upsample_prev_[ch] = previous;
-            fft_us += static_cast<uint64_t>(t1 - t0)
-                      + static_cast<uint64_t>(now_us() - t2);
+            fft_us += static_cast<uint64_t>(now_us() - t2);
         }
-        pending_ready_       = true;
-        const uint32_t total = static_cast<uint32_t>(now_us() - block_start);
-        (void) total;
+        (void) block_start;
+        pending_ready_ = true;
         stat_finalises.fetch_add(1, std::memory_order_relaxed);
         stat_fft_us.fetch_add(fft_us, std::memory_order_relaxed);
         stat_mac_us.fetch_add(mac_us, std::memory_order_relaxed);
@@ -533,8 +534,9 @@ private:
     std::vector<int16_t> h_;
     std::vector<int16_t> hist_[2];
     std::vector<float> hist_inv_gain_[2];
-    float *fftw_ = nullptr;
-    float *acc_  = nullptr;
+    float *fftw_  = nullptr;
+    float *acc_   = nullptr;
+    float *acc_b_ = nullptr;
     std::vector<float> in_[2], out_[2], pending_[2], tail_[2];
     bool pending_ready_ = false;
     std::vector<float> scratch_;
