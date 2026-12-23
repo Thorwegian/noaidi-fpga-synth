@@ -601,8 +601,9 @@ void voice_alloc_init(void) {
     s_program_queue =
             xQueueCreate(program_queue_length, sizeof(ProgramRequest));
     if (s_program_queue == nullptr
-        || xTaskCreate(preset_loader_task, "preset_loader", loader_stack,
-                       nullptr, loader_priority, nullptr)
+        || xTaskCreatePinnedToCore(preset_loader_task, "preset_loader",
+                                   loader_stack, nullptr, loader_priority,
+                                   nullptr, 0)
                    != pdPASS) {
         ESP_LOGE(tag, "failed to create the preset loader");
     }
@@ -612,8 +613,8 @@ void voice_alloc_init(void) {
         ESP_LOGE(tag, "no free subscriber slot");
         return;
     }
-    if (xTaskCreate(voice_alloc_task, "voice_alloc", task_stack, nullptr,
-                    task_priority, nullptr)
+    if (xTaskCreatePinnedToCore(voice_alloc_task, "voice_alloc", task_stack,
+                                nullptr, task_priority, nullptr, 0)
         != pdPASS) {
         ESP_LOGE(tag, "failed to create task");
         return;

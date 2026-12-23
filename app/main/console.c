@@ -761,6 +761,6 @@ void console_init(void) {
     stdout = &s_stream;
     stderr = &s_stream;
 #endif
-    xTaskCreate(console_task, "console", 6144, NULL, 2,
-                NULL); // commands run here
+    xTaskCreatePinnedToCore(console_task, "console", 6144, NULL, 2, NULL,
+                            0); // commands run here
 }

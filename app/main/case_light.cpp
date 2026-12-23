@@ -324,7 +324,8 @@ void case_light_init(void) {
     }
 
     console_register(&light_command);
-    if (xTaskCreate(light_task, "case_light", 3072, nullptr, 1, nullptr)
+    if (xTaskCreatePinnedToCore(light_task, "case_light", 3072, nullptr, 1,
+                                nullptr, 0)
         != pdPASS) {
         ESP_LOGE(tag, "failed to create task");
     }

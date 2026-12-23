@@ -467,8 +467,8 @@ void ble_midi_init(void) {
         ESP_LOGE(TAG, "failed to create rx ring buffer");
         return;
     }
-    if (xTaskCreate(ble_rx_task, "ble_rx", BLE_RX_TASK_STACK, NULL,
-                    BLE_RX_TASK_PRIO, NULL)
+    if (xTaskCreatePinnedToCore(ble_rx_task, "ble_rx", BLE_RX_TASK_STACK, NULL,
+                                BLE_RX_TASK_PRIO, NULL, 0)
         != pdPASS) {
         ESP_LOGE(TAG, "failed to create ble_rx task");
         return;

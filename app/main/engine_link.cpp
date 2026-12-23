@@ -636,13 +636,14 @@ void engine_link_start() {
                 "no control program: the CSP stays held and the synth is silent");
     }
 
-    if (xTaskCreate(engine_task, "engine_link", task_stack, nullptr,
-                    task_priority, &task)
+    if (xTaskCreatePinnedToCore(engine_task, "engine_link", task_stack, nullptr,
+                                task_priority, &task, 0)
         != pdPASS) {
         ESP_LOGE(tag, "failed to create task");
         return;
     }
-    xTaskCreate(meter_task, "engine_meter", 3072, nullptr, 1, nullptr);
+    xTaskCreatePinnedToCore(meter_task, "engine_meter", 3072, nullptr, 1,
+                            nullptr, 0);
     esp_timer_create_args_t timer_args = {};
     timer_args.callback                = tick_timer_cb;
     timer_args.name                    = "engine_tick";

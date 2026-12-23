@@ -70,5 +70,5 @@ static void stress_task(void *arg) {
 }
 
 void stress_test_start(void) {
-    xTaskCreate(stress_task, "stress", 3072, NULL, 4, NULL);
+    xTaskCreatePinnedToCore(stress_task, "stress", 3072, NULL, 4, NULL, 0);
 }

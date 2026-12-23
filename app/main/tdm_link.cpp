@@ -432,7 +432,8 @@ void tdm_link_init(void) {
     // housekeeping tasks (engine link 6, MIDI 5, voice allocation 5) so
     // that a shared core never takes their time. The effects task has core
     // 1 to itself.
-    if (xTaskCreate(tdm_task, "tdm_link", 6144, nullptr, 12, nullptr)
+    if (xTaskCreatePinnedToCore(tdm_task, "tdm_link", 6144, nullptr, 12,
+                                nullptr, 0)
         != pdPASS) {
         ESP_ERROR_CHECK(ESP_ERR_NO_MEM);
     }

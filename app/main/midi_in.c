@@ -187,8 +187,8 @@ static void port_start(midi_port_t *p) {
         return;
     }
     p->ready = false;
-    if (xTaskCreate(midi_in_task, p->name, MIDI_TASK_STACK, p, MIDI_TASK_PRIO,
-                    NULL)
+    if (xTaskCreatePinnedToCore(midi_in_task, p->name, MIDI_TASK_STACK, p,
+                                MIDI_TASK_PRIO, NULL, 0)
         != pdPASS) {
         ESP_LOGE(p->name, "Failed to create RX task");
     }

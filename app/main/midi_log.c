@@ -134,8 +134,9 @@ void midi_log_init(void) {
         return;
     }
 
-    BaseType_t ok = xTaskCreate(midi_log_task, "midi_log", MIDI_LOG_TASK_STACK,
-                                NULL, MIDI_LOG_TASK_PRIO, NULL);
+    BaseType_t ok = xTaskCreatePinnedToCore(midi_log_task, "midi_log",
+                                            MIDI_LOG_TASK_STACK, NULL,
+                                            MIDI_LOG_TASK_PRIO, NULL, 0);
     if (ok != pdPASS) {
         ESP_LOGE("midi_log", "Failed to create task");
         return;

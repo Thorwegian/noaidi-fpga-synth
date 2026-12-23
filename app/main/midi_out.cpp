@@ -170,8 +170,8 @@ void midi_out_init(void) {
         ESP_LOGE(tag, "failed to create the queue");
         return;
     }
-    if (xTaskCreate(midi_out_task, "midi_out", task_stack, nullptr,
-                    task_priority, nullptr)
+    if (xTaskCreatePinnedToCore(midi_out_task, "midi_out", task_stack, nullptr,
+                                task_priority, nullptr, 0)
         != pdPASS) {
         ESP_LOGE(tag, "failed to create the task");
     }
