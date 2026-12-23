@@ -144,6 +144,14 @@ void send_usb(const Outgoing &outgoing) {
     usb_midi_send(bytes, 1u + outgoing.message.len);
 }
 
+// Sends what the packet holds, if anything, and begins the next.
+void flush(BlePacket &packet) {
+    if (packet.holds_messages() && !notify(packet)) {
+        ++s_dropped;
+    }
+    packet.begin(ble_midi_packet_max());
+}
+
 void midi_out_task(void *) {
     Outgoing item{};
     BlePacket packet;
@@ -151,39 +159,30 @@ void midi_out_task(void *) {
         if (xQueueReceive(s_queue, &item, portMAX_DELAY) != pdTRUE) {
             continue;
         }
-        send_usb(item);
-        if (item.sysex) {
-            if (ble_midi_can_notify() && item.except != MIDI_SOURCE_BLE) {
-                packet.begin(ble_midi_packet_max());
-                if (packet.add_raw(item.raw, item.raw_len) && !notify(packet)) {
-                    ++s_dropped;
-                }
-            }
-            continue;
-        }
-        // Everything queued goes into as few packets as fit. Without a
-        // subscribed central the messages are consumed and nothing is sent:
-        // nobody is listening, which is not a loss.
+        // Everything queued goes into as few packets as fit, a SysEx frame
+        // in a packet of its own. Without a subscribed central the messages
+        // are consumed and nothing is sent: nobody is listening, which is
+        // not a loss.
         const bool ble = ble_midi_can_notify();
         packet.begin(ble_midi_packet_max());
         bool more = true;
         while (more) {
-            if (ble && item.except != MIDI_SOURCE_BLE
-                && !packet.add(item.message)) {
-                if (!notify(packet)) {
-                    ++s_dropped;
+            send_usb(item);
+            if (ble && item.except != MIDI_SOURCE_BLE) {
+                if (item.sysex) {
+                    flush(packet);
+                    if (!packet.add_raw(item.raw, item.raw_len)) {
+                        ++s_dropped;
+                    }
+                    flush(packet);
+                } else if (!packet.add(item.message)) {
+                    flush(packet);
+                    packet.add(item.message);
                 }
-                packet.begin(ble_midi_packet_max());
-                packet.add(item.message);
             }
             more = xQueueReceive(s_queue, &item, 0) == pdTRUE;
-            if (more) {
-                send_usb(item);
-            }
         }
-        if (packet.holds_messages() && !notify(packet)) {
-            ++s_dropped;
-        }
+        flush(packet);
         if (s_dropped) {
             ESP_LOGW(tag, "%" PRIu32 " messages dropped", s_dropped);
             s_dropped = 0;
