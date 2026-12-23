@@ -358,9 +358,7 @@ private:
                 fft_complex(fftw_, static_cast<int>(fft_size));
                 store_partition(p, pass == 0, max_bin);
 #if defined(ESP_PLATFORM)
-                if ((p & 7) == 7) {
-                    vTaskDelay(1); // the build is long: let IDLE run
-                }
+                vTaskDelay(1); // each partition is ~2.4 ms: let IDLE run
 #endif
             }
         }
@@ -391,9 +389,7 @@ private:
                 fft_complex(fftw_, static_cast<int>(fft_size));
                 store_partition(p, pass == 0, max_bin);
 #if defined(ESP_PLATFORM)
-                if ((p & 7) == 7) {
-                    vTaskDelay(1); // the build is long: let IDLE run
-                }
+                vTaskDelay(1); // each partition is ~2.4 ms: let IDLE run
 #endif
             }
         }
