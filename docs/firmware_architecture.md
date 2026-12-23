@@ -317,11 +317,11 @@ duplex (line 0 in on GPIO40, the return out on GPIO42) and I2S1 receive only
 (line 1 on GPIO41), both slave to the same BCLK (GPIO38) and WS (GPIO39). A
 frame is four 32-bit slots in Philips timing, which is `tdm_transceiver.sv`'s:
 the MSB one bit clock after the word select, a slot a word, a frame a
-sample. The slave's internal clock is `bclk_div` times the bit clock (12.288
-MHz), PLL_240M divided by 9; the default 160 MHz source is too slow for the
-driver's check and the division shortens the lag of the return line.
+48 kHz sample. The slave's internal clock is `bclk_div` times the bit clock
+(6.144 MHz), 18 times it from PLL_240M; the default 160 MHz source is too slow
+for the driver's check and the division shortens the lag of the return line.
 
-One task reads a chunk of 128 frames (a DMA descriptor of 32) from each line,
+One task reads a chunk of 16 frames (a DMA descriptor) from each line,
 builds the return chunk and writes it back. Which words go into the return's
 slots is plain arithmetic (`tdm_slots.hpp`), so `make fw-test` runs it on the
 host. For now the return is the echo the first bring-up needs: the send the

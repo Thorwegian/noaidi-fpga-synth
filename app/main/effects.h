@@ -33,7 +33,7 @@ bool effects_set_param(int send, int param, int value);
 int effects_get_effect(int send);
 int effects_get_param(int send, int param);
 
-// One chunk of 96 kHz frames: the sends' stereo words in (Q18.14, the bus's
+// One chunk of the bus's frames: the sends' stereo words in (Q18.14, the bus's
 // own format), the wet pair out in the same format, overwritten.
 void effects_process_chunk(const int32_t *const send_left[2],
                            const int32_t *const send_right[2],

@@ -1,11 +1,11 @@
 // effects_engine_test.cpp — the engine on the host: the scene's defaults,
-// a chunk's worth of bus through the Delay at 96 kHz
+// a chunk's worth of bus through the Delay at 48 kHz
 //
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
 //   1. selecting the Delay loads 1/4 left, 1/8 right, feedback 0.35
-//   2. an impulse on send 1 at 96 kHz comes back 500 ms left, 250 ms right
+//   2. an impulse on send 1 comes back 500 ms left, 250 ms right
 //   3. the same at 100 BPM: 600 ms left, 300 ms right
 //   4. an idle send (off) returns silence
 //   5. the Reverb's defaults, and a send through it is not silent
@@ -31,9 +31,9 @@ void check(bool ok, const char *what) {
     }
 }
 
-constexpr std::size_t chunk = effects::Engine::frames_96;
+constexpr std::size_t chunk = effects::Engine::frames;
 
-// Runs `chunks` chunks of 32 frames at 96 kHz: `send1_l[0]` = 1.0 an
+// Runs `chunks` chunks of 16 frames at 48 kHz: `send1_l[0]` = 1.0 an
 // impulse at frame 0. Returns the wet pairs.
 struct Wet {
     std::vector<float> left, right;
@@ -93,38 +93,38 @@ int main() {
                   && scene.send[0].param[effects::delay_param_feedback] == 47,
           "selecting the Delay loads 1/4 left, 1/8 right, feedback 0.35");
 
-    // 2. the Delay at 120 BPM on the 96 kHz bus: 0.5 s = 48000 frames
+    // 2. the Delay at 120 BPM on the 48 kHz bus: 0.5 s = 24000 frames
     {
         effects::Engine engine;
         engine.configure(scene, 120.0f);
-        const Wet wet    = run(engine, 1900); // 60800 frames, 0.633 s
+        const Wet wet    = run(engine, 1900); // 30400 frames, 0.633 s
         std::size_t at_l = 0, at_r = 0;
-        const float pl = peak_at(wet.left, 47800, 48200, at_l);
-        const float pr = peak_at(wet.right, 23800, 24200, at_r);
+        const float pl = peak_at(wet.left, 23900, 24100, at_l);
+        const float pr = peak_at(wet.right, 11900, 12100, at_r);
         std::printf("  120 BPM: left peak %.3f at frame %zu, right peak %.3f "
                     "at frame %zu\n",
                     pl, at_l, pr, at_r);
-        check(pl > 0.05f && at_l >= 47990 && at_l <= 48020,
-              "the impulse comes back on the left at 500 ms (frame 48000)");
-        check(pr > 0.05f && at_r >= 23990 && at_r <= 24020,
-              "the impulse comes back on the right at 250 ms (frame 24000)");
+        check(pl > 0.05f && at_l >= 23995 && at_l <= 24010,
+              "the impulse comes back on the left at 500 ms (frame 24000)");
+        check(pr > 0.05f && at_r >= 11995 && at_r <= 12010,
+              "the impulse comes back on the right at 250 ms (frame 12000)");
     }
 
-    // 3. at 100 BPM: 1/4 = 600 ms (57600 frames), 1/8 = 300 ms (28800)
+    // 3. at 100 BPM: 1/4 = 600 ms (28800 frames), 1/8 = 300 ms (14400)
     {
         effects::Engine engine;
         engine.configure(scene, 100.0f);
-        const Wet wet    = run(engine, 1950); // 62400 frames, 0.65 s
+        const Wet wet    = run(engine, 1950); // 31200 frames, 0.65 s
         std::size_t at_l = 0, at_r = 0;
-        const float pl = peak_at(wet.left, 57300, 57900, at_l);
-        const float pr = peak_at(wet.right, 28500, 29100, at_r);
+        const float pl = peak_at(wet.left, 28650, 28950, at_l);
+        const float pr = peak_at(wet.right, 14250, 14550, at_r);
         std::printf("  100 BPM: left peak %.3f at frame %zu, right peak %.3f "
                     "at frame %zu\n",
                     pl, at_l, pr, at_r);
-        check(pl > 0.05f && at_l >= 57590 && at_l <= 57620,
-              "at 100 BPM the left comes back at 600 ms (frame 57600)");
-        check(pr > 0.05f && at_r >= 28790 && at_r <= 28820,
-              "at 100 BPM the right comes back at 300 ms (frame 28800)");
+        check(pl > 0.05f && at_l >= 28795 && at_l <= 28810,
+              "at 100 BPM the left comes back at 600 ms (frame 28800)");
+        check(pr > 0.05f && at_r >= 14395 && at_r <= 14410,
+              "at 100 BPM the right comes back at 300 ms (frame 14400)");
     }
 
     // 4. every effect off: silent
@@ -154,7 +154,7 @@ int main() {
         effects::Engine engine;
         engine.configure(plate, 120.0f);
         // the Reverb's wet is one block late (2*Reverb::block samples at
-        // 48 kHz): 300 chunks at 96 kHz (4800 samples at 48 kHz) reach it
+        // 48 kHz): 300 chunks (4800 samples) reach it
         const Wet wet = run(engine, 300, 1);
         float peak    = 0.0f;
         for (float v : wet.left) {
@@ -162,8 +162,8 @@ int main() {
         }
         std::printf("  reverb: wet peak over 300 chunks %.4f\n", peak);
         // The plate spreads the impulse's energy over the whole decay as
-        // noise: the wet's peak is a few thousandths of the impulse.
-        check(peak > 0.002f, "a send through the Reverb comes back in the wet");
+        // noise: the wet's peak is a few hundredths of the impulse.
+        check(peak > 0.01f, "a send through the Reverb comes back in the wet");
     }
 
     // 6. one Reverb: a send that takes it takes it from the other, and

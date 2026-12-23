@@ -3,8 +3,7 @@
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-// The effects run at 48 kHz in float: the TDM bus delivers 96 kHz, the
-// link decimates the sends into this and upsamples the return back. Each
+// The effects run at 48 kHz in float, the TDM bus's own rate. Each
 // effect adds its wet signal to the output; its level comes from the send
 // (CC 91/93) and its own parameters.
 //
@@ -110,40 +109,6 @@ public:
 
 private:
     LowPass lp_;
-};
-
-// Second-order IIR (RBJ's low-pass), transposed direct form II. The
-// decimator runs it at 96 kHz: one biquad at 20 kHz is not a steep
-// anti-alias filter, only what keeps the top of the send out of the
-// effect's way (nothing above about 16 kHz matters to the effects).
-class Biquad {
-public:
-    void set_lowpass(float fc, float fs, float q = 0.70710678f) {
-        const float w0    = 2.0f * pi * fc / fs;
-        const float cosw0 = std::cos(w0);
-        const float alpha = std::sin(w0) / (2.0f * q);
-        const float a0    = 1.0f + alpha;
-        b0_               = (1.0f - cosw0) * 0.5f / a0;
-        b1_               = (1.0f - cosw0) / a0;
-        b2_               = b0_;
-        a1_               = -2.0f * cosw0 / a0;
-        a2_               = (1.0f - alpha) / a0;
-    }
-    float process(float x) {
-        const float y = b0_ * x + s1_;
-        s1_           = b1_ * x - a1_ * y + s2_;
-        s2_           = b2_ * x - a2_ * y;
-        return y;
-    }
-    void reset() {
-        s1_ = 0.0f;
-        s2_ = 0.0f;
-    }
-
-private:
-    float b0_ = 1.0f, b1_ = 0.0f, b2_ = 0.0f;
-    float a1_ = 0.0f, a2_ = 0.0f;
-    float s1_ = 0.0f, s2_ = 0.0f;
 };
 
 // --- Delay --------------------------------------------------------------

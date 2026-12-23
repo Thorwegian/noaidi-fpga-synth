@@ -335,7 +335,7 @@ extern "C" void effects_process_chunk(const int32_t *const send_left[2],
                                       const int32_t *const send_right[2],
                                       int32_t *wet_left, int32_t *wet_right,
                                       int frames) {
-    constexpr std::size_t n = effects::Engine::frames_96;
+    constexpr std::size_t n = effects::Engine::frames;
     if (frames != static_cast<int>(n)) {
         for (int i = 0; i < frames; i++) {
             wet_left[i]  = 0;

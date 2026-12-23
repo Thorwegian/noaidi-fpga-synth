@@ -4,7 +4,7 @@
 // License: CERN-OHL-S v2
 //
 // The bus (docs/design.md, "Audio outputs"): the FPGA makes the bit clock
-// (12.288 MHz) and the word select (96 kHz), and this chip is the slave.
+// (6.144 MHz) and the word select (48 kHz), and this chip is the slave.
 // Two lines come in — line 0 the output and send 1, line 1 send 2 — and
 // one line goes out, the effects return. The pins are the base board's
 // (docs/pins.md in the KiCad repository): BCLK GPIO38, WS GPIO39, line 0
@@ -54,14 +54,14 @@ constexpr gpio_num_t line0_pin  = GPIO_NUM_40; // TDM_APU_D0
 constexpr gpio_num_t line1_pin  = GPIO_NUM_41; // TDM_APU_D1
 constexpr gpio_num_t return_pin = GPIO_NUM_42; // TDM_ESP_D0
 
-// The bus's rate: the FPGA's word select, the design's sample rate.
-constexpr uint32_t sample_rate_hz = 96000;
+// The bus's rate: the FPGA's word select, half the design's sample rate.
+constexpr uint32_t sample_rate_hz = 48000;
 
 // The DMA's grain: a descriptor carries this many frames, and a read or a
-// write takes one descriptor's worth (512 bytes). Four of them hold 128
+// write takes one descriptor's worth (256 bytes). Four of them hold 64
 // frames, 1.3 ms of bus.
 constexpr int dma_desc_num  = 4;
-constexpr int dma_frame_num = 32;
+constexpr int dma_frame_num = 16;
 
 constexpr size_t chunk_words =
         static_cast<size_t>(tdm::slots_per_frame * dma_frame_num);
@@ -88,11 +88,11 @@ std::unique_ptr<tdm::DelayLine> delay_line;
 // The effects run on the second core, off this I2S task: each chunk's
 // sends go over `send_queue`, the wet comes back over `wet_queue`, and
 // the TDM task places it in a jitter ring `return_lag` chunks ahead, so
-// the wet is sample-exact. The reverb's finalise is one long burst (~27 ms
-// = ~81 chunks) at block boundaries: the 160-deep queues (in the PSRAM)
-// take the sends while it runs, and the 128-chunk ring (42.7 ms) still
-// leaves the wet time to arrive before it is due. A chunk is 32 frames at
-// 96 kHz, 0.333 ms.
+// the wet is sample-exact. The reverb ends each of its blocks with one
+// long burst, its transforms (~26 ms = ~78 chunks): the 160-deep queues (in
+// the PSRAM) take the sends while it runs, and the 128-chunk ring (42.7 ms)
+// still leaves the wet time to arrive before it is due. A chunk is 16
+// frames at 48 kHz, 0.333 ms.
 constexpr int return_lag  = 128;
 constexpr int queue_depth = 160;
 
@@ -137,15 +137,15 @@ i2s_tdm_slot_config_t slot_config() {
 }
 
 // The clock of a slave: the driver still derives its internal clock,
-// bclk_div times the bit clock (12.288 MHz), and needs a source more than
-// twice that. At the minimum bclk_div of 8 the internal clock is 98.3 MHz
-// and the 160 MHz default source is too slow; PLL_240M is the one that
-// fits, and 9 is the largest division under its 1.99 limit. A larger
-// division shortens the lag of the return line (i2s.rst, TDM note).
+// bclk_div times the bit clock (6.144 MHz), and needs a source more than
+// twice that. A larger division shortens the lag of the return line
+// (i2s.rst, TDM note): 18 makes the internal clock 110.6 MHz, which the
+// 160 MHz default source is too slow for and PLL_240M fits, and 19 is the
+// largest division under its 1.99 limit.
 i2s_tdm_clk_config_t clock_config() {
     i2s_tdm_clk_config_t clk = I2S_TDM_CLK_DEFAULT_CONFIG(sample_rate_hz);
     clk.clk_src              = I2S_CLK_SRC_PLL_240M;
-    clk.bclk_div             = 9;
+    clk.bclk_div             = 18;
     return clk;
 }
 
