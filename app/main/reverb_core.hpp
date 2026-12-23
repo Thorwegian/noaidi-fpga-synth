@@ -166,8 +166,10 @@ public:
     // Arithmetic right shift with symmetric rounding: no DC bias, so the
     // feedback tank has no steady-state offset.
     static inline int32_t rshift(int32_t v, int shift) {
-        const int32_t half = 1 << (shift - 1);
-        return v >= 0 ? (v + half) >> shift : -(((-v) + half) >> shift);
+        const int32_t sign = v >> 31;
+        const int32_t mag  = (v ^ sign) - sign;
+        const int32_t r    = (mag + (1 << (shift - 1))) >> shift;
+        return (r ^ sign) - sign;
     }
     // Q15 multiply with symmetric rounding (no DC bias into the feedback).
     static inline int32_t qmul(int32_t a, int32_t b) {

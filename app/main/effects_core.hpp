@@ -53,10 +53,13 @@ inline int32_t sat32(int64_t v) {
     }
     return static_cast<int32_t>(v);
 }
-// Arithmetic right shift with symmetric rounding: no DC bias.
+// Arithmetic right shift with symmetric rounding, branchless (the in-order
+// core pays a lot for mispredicted ternaries in a per-sample loop).
 inline int32_t rshift_s(int32_t v, int shift) {
-    const int32_t half = 1 << (shift - 1);
-    return v >= 0 ? (v + half) >> shift : -(((-v) + half) >> shift);
+    const int32_t sign = v >> 31;
+    const int32_t mag  = (v ^ sign) - sign;
+    const int32_t r    = (mag + (1 << (shift - 1))) >> shift;
+    return (r ^ sign) - sign;
 }
 inline int64_t rshift64_s(int64_t v, int shift) {
     const int64_t half = 1LL << (shift - 1);
@@ -65,10 +68,9 @@ inline int64_t rshift64_s(int64_t v, int shift) {
 // Q18.14 sample times a Q14 gain, 32-bit throughout: the sample is halved
 // first so the product stays inside int32 (no 64-bit multiply on the S3).
 inline int32_t mul_q15(int32_t v, int32_t g15) {
-    const int32_t g14  = g15 >> 1;
-    const int32_t half = 4096;
-    const int32_t p    = (v >> 1) * g14;
-    return p >= 0 ? (p + half) >> 13 : -(((-p) + half) >> 13);
+    const int32_t g14 = g15 >> 1;
+    const int32_t p   = (v >> 1) * g14;
+    return rshift_s(p, 13);
 }
 
 // The shared sine table, Q15 (±32767), 1024 entries; built once.
