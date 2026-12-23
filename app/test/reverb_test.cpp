@@ -89,7 +89,7 @@ int main() {
         Reverb rv;
         rv.build(1.5f, 400);
         auto measure = [&](float freq) {
-            const std::size_t n = 48000;
+            const std::size_t n = 96000; // 2 s: the tank takes a second to fill
             std::vector<int32_t> il(n), ir(n), ol(n), orr(n, 0);
             for (std::size_t i = 0; i < n; i++) {
                 il[i] = ir[i] = static_cast<int32_t>(

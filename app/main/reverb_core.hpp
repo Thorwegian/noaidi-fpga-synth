@@ -47,7 +47,7 @@ public:
     static constexpr float default_highpass  = 350.0f;
     static constexpr float default_lowpass   = 14000.0f;
     static constexpr int lines               = 8;
-    static constexpr float default_damping   = 0.5f;
+    static constexpr float default_damping   = 0.4f;
 
     inline static bool tank_internal = false;
     inline static std::atomic<uint32_t> stat_finalises{0};
@@ -80,7 +80,7 @@ public:
         }
         for (int i = 0; i < lines; i++) {
             lfo_inc_[i] = static_cast<uint32_t>(
-                    (0.31f + 0.05f * static_cast<float>(i)) / reverb_rate
+                    (0.55f + 0.09f * static_cast<float>(i)) / reverb_rate
                     * 4294967296.0);
         }
         set_tone(default_highpass, default_lowpass);
@@ -258,7 +258,7 @@ public:
 private:
     // 3.5 samples of modulation in Q8 (896) times a Q15 sine, to Q15.
     static inline int32_t qmul_9(int32_t s) {
-        return rshift(s * 896, 15);
+        return rshift(s * 1792, 15);
     }
     int32_t allpass(int ch, int a, int32_t x) {
         int16_t *b      = ap_buf_[ch][a];
