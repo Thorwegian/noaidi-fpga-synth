@@ -261,13 +261,19 @@ private:
     static constexpr int ap_max_len = 787 + 4;
     static constexpr int32_t mix15  = 11585; // 1/sqrt(8) Q15
     static constexpr int32_t ap_g15 = 21299; // 0.65 Q15
-    // The tank's storage lives on the heap (PSRAM on the chip): the
-    // Reverb object stays small enough for the engine to sit in internal
-    // RAM, where every sample's other state is then a cache hit.
+    // The tank's lines live in internal RAM (about 64 KB): each sample
+    // touches every line once, so in PSRAM every one of those reads is a
+    // cache miss; in internal RAM they are plain loads. PSRAM is the
+    // fallback if internal RAM is full.
     static int16_t *alloc_line(std::size_t n) {
 #if defined(ESP_PLATFORM)
-        return static_cast<int16_t *>(
-                heap_caps_malloc(n * sizeof(int16_t), MALLOC_CAP_SPIRAM));
+        int16_t *p = static_cast<int16_t *>(heap_caps_malloc(
+                n * sizeof(int16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        if (p == nullptr) {
+            p = static_cast<int16_t *>(
+                    heap_caps_malloc(n * sizeof(int16_t), MALLOC_CAP_SPIRAM));
+        }
+        return p;
 #else
         return new int16_t[n]();
 #endif
