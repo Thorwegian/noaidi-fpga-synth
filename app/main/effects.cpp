@@ -5,6 +5,7 @@
 
 #include "effects.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -264,15 +265,12 @@ constexpr float word_to_float(int32_t word) {
     return static_cast<float>(word) * (1.0f / 16384.0f);
 }
 
+// A cast and not lrintf: the compiler has the FPU's own conversion for the
+// cast (trunc.s, with the scale in it) and a library call for the other.
+// It rounds towards zero, under one step of the word.
 int32_t float_to_word(float x) {
-    const float scaled = x * 16384.0f;
-    if (scaled >= 2147483647.0f) {
-        return 2147483647;
-    }
-    if (scaled <= -2147483648.0f) {
-        return -2147483647 - 1;
-    }
-    return static_cast<int32_t>(std::lrintf(scaled));
+    constexpr float limit = 131071.0f; // the word is Q18.14
+    return static_cast<int32_t>(std::clamp(x, -limit, limit) * 16384.0f);
 }
 
 } // namespace
