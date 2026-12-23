@@ -158,13 +158,13 @@ inline std::vector<float> make_plate_ir(float decay_seconds, int taps) {
 
 class Reverb {
 public:
-    // 24 kHz: a block is 1024 samples (42.7 ms); the wet is one block late.
-    // A smaller block does not save work: the partitions scale inversely, so
-    // the products per block stay ~ L/2 and the total per second goes as
-    // 1/block (a 256 block measured 4x the MAC rate at 155 % of the chunk).
-    static constexpr std::size_t block    = 1024;
+    // 24 kHz: a block is 2048 samples (85.3 ms); the wet is one block late.
+    // The per-block products are set by the tail length (~ L/2), so the MAC
+    // cost per second goes as 1/block: 2048 halves the MAC rate of 1024,
+    // at the price of one longer pre-delay (the FFT grows by log N only).
+    static constexpr std::size_t block    = 2048;
     static constexpr std::size_t period   = 2 * block; // 48 kHz samples a block
-    static constexpr std::size_t fft_size = 2 * block; // 2048 complex points
+    static constexpr std::size_t fft_size = 2 * block; // 4096 complex points
     static constexpr std::size_t bins     = fft_size / 2 + 1; // 1025
     static constexpr std::size_t row =
             bins * 2; // int16 in a partition's spectrum

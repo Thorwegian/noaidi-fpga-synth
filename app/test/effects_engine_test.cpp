@@ -152,14 +152,14 @@ int main() {
               "selecting the Reverb loads decay 1.50 s, 402 taps");
         effects::Engine engine;
         engine.configure(plate, 120.0f);
-        // the Reverb's wet is one block late (2048 samples at 48 kHz,
-        // 64 samples at the engine's chunk of 16): 160 chunks reach it
-        const Wet wet = run(engine, 160, 1);
+        // the Reverb's wet is one block late (2*Reverb::block samples at
+        // 48 kHz): 300 chunks at 96 kHz (4800 samples at 48 kHz) reach it
+        const Wet wet = run(engine, 300, 1);
         float peak    = 0.0f;
         for (float v : wet.left) {
             peak = std::fmax(peak, std::fabs(v));
         }
-        std::printf("  reverb: wet peak over 160 chunks %.4f\n", peak);
+        std::printf("  reverb: wet peak over 300 chunks %.4f\n", peak);
         check(peak > 0.01f, "a send through the Reverb comes back in the wet");
     }
 
