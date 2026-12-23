@@ -21,7 +21,7 @@
 // PSRAM); the multiply-accumulate and the transforms are float (esp-dsp's
 // FFT). The convolution runs at 24 kHz: the send is decimated by two (a
 // one-pole 10 kHz low-pass first) and the wet interpolated back to 48 kHz;
-// a block is 85.3 ms and the wet is one block late.
+// a block is 42.7 ms and the wet is one block late.
 //
 // The work is spread over the block. Every partition but the first meets
 // blocks that are already in the history, so their products for the next
@@ -143,14 +143,15 @@ private:
 
 class Reverb {
 public:
-    // 24 kHz: a block is 2048 samples (85.3 ms); the wet is one block late.
-    // The per-block products are set by the tail length (~ L/2), so the MAC
-    // cost per second goes as 1/block: 2048 halves the MAC rate of 1024,
-    // at the price of one longer pre-delay (the FFT grows by log N only).
-    static constexpr std::size_t block    = 2048;
+    // 24 kHz: a block is 1024 samples (42.7 ms); the wet is one block late,
+    // so the block is the plate's pre-delay. The products a block are set
+    // by the response's length, so the multiply-accumulate's cost a second
+    // goes as 1/block (the transforms' by log N only): a shorter pre-delay
+    // is paid for there.
+    static constexpr std::size_t block    = 1024;
     static constexpr std::size_t period   = 2 * block; // 48 kHz samples a block
-    static constexpr std::size_t fft_size = 2 * block; // 4096 complex points
-    static constexpr std::size_t bins     = fft_size / 2 + 1; // 2049
+    static constexpr std::size_t fft_size = 2 * block; // 2048 complex points
+    static constexpr std::size_t bins     = fft_size / 2 + 1; // 1025
     static constexpr std::size_t row =
             bins * 2; // int16 in a partition's spectrum
     static constexpr float max_decay_seconds = 2.0f;

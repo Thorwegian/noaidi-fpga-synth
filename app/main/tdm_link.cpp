@@ -89,11 +89,11 @@ std::unique_ptr<tdm::DelayLine> delay_line;
 // sends go over `send_queue`, the wet comes back over `wet_queue`, and
 // the TDM task places it in a jitter ring `return_lag` chunks ahead, so
 // the wet is sample-exact. The reverb ends each of its blocks with one
-// long burst, its transforms (~26 ms = ~78 chunks): the 160-deep queues (in
-// the PSRAM) take the sends while it runs, and the 128-chunk ring (42.7 ms)
-// still leaves the wet time to arrive before it is due. A chunk is 16
-// frames at 48 kHz, 0.333 ms.
-constexpr int return_lag  = 128;
+// long burst, its transforms: the 160-deep queues (in the PSRAM) take the
+// sends while it runs, and the 64-chunk ring (21.3 ms) still leaves the
+// wet time to arrive before it is due. A chunk is 16 frames at 48 kHz,
+// 0.333 ms.
+constexpr int return_lag  = 64;
 constexpr int queue_depth = 160;
 
 struct SendChunk {

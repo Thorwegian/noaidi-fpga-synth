@@ -459,7 +459,7 @@ subtract = linear scaling) and just gains a sensitivity amount.
   return out) and I2S1 receiving line 1, four 32-bit slots in Philips TDM.
   The return carries the effects' wet sum (`effects.cpp`): the two sends
   through the scene's effects at 48 kHz, the bus's own rate. The Reverb is an impulse convolution: uniform
-  partitioned overlap-add FFT (esp-dsp), blocks of 2048, the partitions'
+  partitioned overlap-add FFT (esp-dsp), blocks of 1024, the partitions'
   spectra stored 16-bit in the PSRAM (one response table, one history a
   channel), the products of all partitions but the first summed in slices
   while the block's input arrives. Its impulse response is exponentially decaying white noise
