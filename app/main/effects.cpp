@@ -123,14 +123,16 @@ void print_scene() {
                         effects::delay_feedback_from_param(
                                 static_cast<uint8_t>(fb)));
         } else if (slot.effect == effects::Id::reverb) {
-            const int decay = slot.param[effects::reverb_param_decay];
-            const int taps  = slot.param[effects::reverb_param_taps];
-            std::printf(", decay %d (%.2f s), taps %d (%d)", decay,
-                        effects::reverb_decay_from_param(
-                                static_cast<uint8_t>(decay)),
-                        taps,
-                        effects::reverb_taps_from_param(
-                                static_cast<uint8_t>(taps)));
+            const int decay     = slot.param[effects::reverb_param_decay];
+            const int dens      = slot.param[effects::reverb_param_taps];
+            const float decay_s = effects::reverb_decay_from_param(
+                    static_cast<uint8_t>(decay));
+            const float density = effects::reverb_density_from_param(
+                    static_cast<uint8_t>(dens));
+            std::printf(", decay %d (%.2f s), density %d (%.0f taps/s, %d "
+                        "taps)",
+                        decay, decay_s, dens, density,
+                        static_cast<int>(density * decay_s + 0.5f));
         } else if (slot.effect == effects::Id::chorus) {
             const int rate = slot.param[effects::chorus_param_rate];
             std::printf(", rate %d (%.2f Hz)", rate,
