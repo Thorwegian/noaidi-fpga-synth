@@ -163,11 +163,30 @@ public:
     void set_times(float left_seconds, float right_seconds) {
         delay_l_ = clamp_samples(left_seconds);
         delay_r_ = clamp_samples(right_seconds);
+        update_feedback();
     }
 
     void set_feedback(float feedback) {
         feedback_ =
                 feedback < 0.0f ? 0.0f : (feedback > 0.95f ? 0.95f : feedback);
+        update_feedback();
+    }
+
+    // The two sides have different repeat intervals, so equal feedback
+    // would make the shorter side die sooner per second. The knob's value
+    // is the gain per repeat of the longer side; the shorter side gets the
+    // same loss per second raised to its own interval (f^(t/t_long)).
+    void update_feedback() {
+        const float longer = delay_l_ > delay_r_ ? delay_l_ : delay_r_;
+        if (longer <= 0.0f || feedback_ <= 0.0f) {
+            feedback_l_ = feedback_;
+            feedback_r_ = feedback_;
+            return;
+        }
+        feedback_l_ = std::pow(feedback_, delay_l_ / longer);
+        feedback_r_ = std::pow(feedback_, delay_r_ / longer);
+        feedback_l_ = feedback_l_ > 0.95f ? 0.95f : feedback_l_;
+        feedback_r_ = feedback_r_ > 0.95f ? 0.95f : feedback_r_;
     }
 
     void set_tone(float highpass_hz, float lowpass_hz) {
@@ -185,8 +204,8 @@ public:
             const float d_r = read_line(right_, write_, delay_r_);
             const float f_l = lp_l_.process(hp_l_.process(d_l));
             const float f_r = lp_r_.process(hp_r_.process(d_r));
-            left_[write_]   = in_l[i] + feedback_ * f_l;
-            right_[write_]  = in_r[i] + feedback_ * f_r;
+            left_[write_]   = in_l[i] + feedback_l_ * f_l;
+            right_[write_]  = in_r[i] + feedback_r_ * f_r;
             write_          = (write_ + 1) % capacity();
             out_l[i] += f_l;
             out_r[i] += f_r;
@@ -221,6 +240,8 @@ private:
     float delay_l_     = 0.0f;
     float delay_r_     = 0.0f;
     float feedback_    = default_feedback;
+    float feedback_l_  = default_feedback;
+    float feedback_r_  = default_feedback;
     HighPass hp_l_, hp_r_;
     LowPass lp_l_, lp_r_;
 };
