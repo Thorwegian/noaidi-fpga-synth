@@ -146,7 +146,10 @@ public:
         c15_          = static_cast<int32_t>(c * 32768.0f + 0.5f);
     }
     int32_t process(int32_t x) {
-        state_ += mul_q15(x - state_, c15_);
+        int32_t next = state_ + mul_q15(x - state_, c15_);
+        // Flush the dead band: with a zero input the rounded update sticks
+        // at a few LSB and would feed a constant offset onward forever.
+        state_ = (next > -16 && next < 16) ? 0 : next;
         return state_;
     }
     void reset() {

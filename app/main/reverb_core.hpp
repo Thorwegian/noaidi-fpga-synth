@@ -305,7 +305,7 @@ private:
     uint32_t ph_[lines]      = {};
     uint32_t lfo_inc_[lines] = {};
     int32_t gain15_[lines]   = {};
-    int32_t damping15_       = 7209;
+    int32_t damping15_       = static_cast<int32_t>(default_damping * 32768.0f);
     const int base_[lines]   = {1427, 1619, 1879, 2137, 2411, 2689, 2971, 3253};
     const int ap_len[ap_count]    = {211, 367, 541, 787};
     const int sign_a[lines]       = {1, 1, 1, 1, -1, -1, -1, -1};
