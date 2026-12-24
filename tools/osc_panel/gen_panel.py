@@ -213,6 +213,24 @@ def section(title, widgets):
         ],
     }
 
+def row(slug, sections):
+    """Sections side by side: the part's height is scarcer than its width.
+
+    `sections` maps each section's title to its widgets, and a section
+    is as wide as its share of the row's widgets, so every widget in
+    the row has the same width. The share is CSS: o-s-c's `expand`
+    gives every child the same flex-grow of 1, whatever number it holds.
+    """
+    return {
+        "type": "panel",
+        "id": f"{slug}_row",
+        "layout": "horizontal",
+        "expand": True,
+        "widgets": [{**section(title, widgets),
+                     "css": f"flex-grow: {len(widgets)};"}
+                    for title, widgets in sections.items()],
+    }
+
 WAVES = {"Saw": 0, "Pulse": 32, "Tri": 64, "Sine": 96}              # an LFO's shapes
 OSC_WAVES = {"Saw": 0, "Pulse": 32, "Tri": 64, "Sine": 96, "Noise": 127}  # five-way: value × 5 / 128
 # what an LFO moves, five-way as the waves: the pulse width, oscillator 2's
@@ -223,40 +241,32 @@ LFO_DESTINATIONS = {"PWM": 0, "Osc2": 32, "Pitch": 64, "Cutoff": 96, "Amp": 127}
 WHEEL_DESTINATIONS = {"LFO1": 0, "LFO2": 32, "Cutoff": 64, "Osc2": 96}
 
 part_widgets = [
-    {
-        # three oscillator subsections sharing one row, one per
-        # oscillator
-        "type": "panel",
-        "id": "osc_row",
-        "layout": "horizontal",
-        "expand": True,
-        "widgets": [
-            # PITCH/FINE default 64 = center: double-tap is the way
-            # back to unison. NOTE: osc2 BOOTS at -12 (the sine sub),
-            # so its Pitch dial reads center until first touched: the
-            # double-tap home wins over boot-state display.
-            section("Oscillator 1", [
-                switch(20, "Wave", OSC_WAVES, 0),
-                knob(14, "Pitch", 64, bipolar=True),
-                knob(15, "Fine", 64, bipolar=True),
-                knob(25, "Pulse Width", 0),   # unipolar: 0=square, 127=5%
-            ]),
-            section("Oscillator 2", [
-                switch(21, "Wave", OSC_WAVES, 96),
-                knob(22, "Pitch", 64, bipolar=True),
-                knob(23, "Fine", 64, bipolar=True),
-                knob(85, "Pulse Width", 0),   # unipolar
-            ]),
-            section("Mix and Unison", [
-                knob(24, "Osc Balance", 64, bipolar=True),
-                switch(26, "Voice Mode",
-                       {"2 plain": 0, "7+1": 64, "4+4": 127}, 64),
-                knob(27, "Unison Spread", 24),
-                knob(28, "Stereo Spread", 127),   # continuous:
-                                                  # 0 centered, 127 hard pan
-            ]),
+    row("osc", {
+        # PITCH/FINE default 64 = center: double-tap is the way
+        # back to unison. NOTE: osc2 BOOTS at -12 (the sine sub),
+        # so its Pitch dial reads center until first touched: the
+        # double-tap home wins over boot-state display.
+        "Oscillator 1": [
+            switch(20, "Wave", OSC_WAVES, 0),
+            knob(14, "Pitch", 64, bipolar=True),
+            knob(15, "Fine", 64, bipolar=True),
+            knob(25, "Pulse Width", 0),   # unipolar: 0=square, 127=5%
         ],
-    },
+        "Oscillator 2": [
+            switch(21, "Wave", OSC_WAVES, 96),
+            knob(22, "Pitch", 64, bipolar=True),
+            knob(23, "Fine", 64, bipolar=True),
+            knob(85, "Pulse Width", 0),   # unipolar
+        ],
+        "Mix and Unison": [
+            knob(24, "Osc Balance", 64, bipolar=True),
+            switch(26, "Voice Mode",
+                   {"2 plain": 0, "7+1": 64, "4+4": 127}, 64),
+            knob(27, "Unison Spread", 24),
+            knob(28, "Stereo Spread", 127),   # continuous:
+                                              # 0 centered, 127 hard pan
+        ],
+    }),
     section("Filter", [
         knob(74, "Cutoff", 64),
         knob(106, "Cutoff Fine", 0),
@@ -265,22 +275,28 @@ part_widgets = [
         switch(30, "Slope", {"12 dB": 0, "24 dB": 127}, 127),
         knob(31, "Key Track", 64, bipolar=True),   # center = 100%
     ]),
-    section("Amp Envelope  -  knob up = longer", [
-        knob(73, "Attack", 51),
-        knob(75, "Decay", 111),
-        knob(79, "Sustain", 120),
-        knob(72, "Release", 107),
-    ]),
-    section("Filter (MOD) Envelope", [
-        knob(102, "Attack", 51),
-        knob(103, "Decay", 111),
-        knob(104, "Sustain", 120),
-        knob(105, "Release", 107),
-        knob(107, "Env>Cutoff", 87, bipolar=True),  # 64 = off; square-law
-                                                    #: 87 ~ boot +2 oct
-        knob(108, "Env>Pitch", 64, bipolar=True),    # 64 = off; the same
-                                                    # square law over ±48 st
-    ]),
+    row("env", {
+        "Amp Envelope  -  knob up = longer": [
+            knob(73, "Attack", 51),
+            knob(75, "Decay", 111),
+            knob(79, "Sustain", 120),
+            knob(72, "Release", 107),
+        ],
+        "Filter (MOD) Envelope": [
+            knob(102, "Attack", 51),
+            knob(103, "Decay", 111),
+            knob(104, "Sustain", 120),
+            knob(105, "Release", 107),
+            knob(107, "Env>Cutoff", 87, bipolar=True),  # 64 = off; square-law
+                                                        #: 87 ~ boot +2 oct
+            knob(108, "Env>Pitch", 64, bipolar=True),    # 64 = off; the same
+                                                        # square law over ±48 st
+        ],
+        "Effects Sends": [
+            knob(91, "Send 1", 0),   # 0 = off (-inf); 0 dB at 127
+            knob(93, "Send 2", 0),   # the same law
+        ],
+    }),
     section("LFOs", [
         knob(76, "LFO1 Rate", 64),
         knob(77, "LFO1 Coarse", 0),          # pitch: whole semitones of span, 4 steps each
@@ -295,10 +311,6 @@ part_widgets = [
         switch(111, "LFO2 Shape", WAVES, 64),
         switch(112, "LFO2 Dest", LFO_DESTINATIONS, 0),
         knob(89, "LFO2 Delay", 0),
-    ]),
-    section("Effects Sends", [
-        knob(91, "Send 1", 0),   # 0 = off (-inf); 0 dB at 127
-        knob(93, "Send 2", 0),   # the same law
     ]),
     section("Global", [
         # knobs, because vertical sliders are nearly unusable here.

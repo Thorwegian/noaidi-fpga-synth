@@ -75,7 +75,7 @@ product's own pair is decided before anything ships.
 
 ## Control panel
 
-![The Open Stage Control panel: a tab for each of the sixteen parts down the left side, and the selected part's oscillators, mix and unison, filter, the two envelopes, LFOs and global controls](images/open-stage-control.png)
+![The Open Stage Control panel: a tab for each part down the left side, and the selected part's oscillators, mix and unison, filter, the two envelopes and the effects sends in one row, LFOs and global controls](images/open-stage-control.png)
 
 The development control surface: an [Open Stage
 Control](https://openstagecontrol.ammd.net/) panel in the browser, every
