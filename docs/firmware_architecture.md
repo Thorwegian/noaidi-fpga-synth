@@ -299,6 +299,14 @@ cores share: the instruction cache and the data cache are at their largest
 half that the effects on core 1 take a quarter longer over a chunk while
 core 0 handles packets, and the reverb's wet return arrives late.
 
+lwIP's task rests until the next tick after each frame it sends
+(`usb_network.cpp`). All of the network's work passes through that task, so
+this is the network's pace: at most a frame a millisecond leaves, and the
+rest of each tick goes to the tasks below it on core 0, the console and the
+idle task among them. Without the rest, a computer that fetches the page as
+fast as it can keeps core 0 from idling and the task watchdog restarts the
+chip.
+
 ## Case light
 
 `case_light` drives the base board's four RGBW pixels (SKC6812RGBW, a chain

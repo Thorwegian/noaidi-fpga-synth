@@ -24,6 +24,8 @@
 #include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_netif_net_stack.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "lwip/esp_netif_net_stack.h"
 #include "lwip/ip_addr.h"
 #include "lwip/netif.h"
@@ -73,11 +75,19 @@ const esp_netif_ip_info_t interface_address = {
 esp_netif_t *interface = nullptr;
 
 // ── Frames ─────────────────────────────────────────────────────────
+// A frame from lwIP, on lwIP's task, which then rests until the next tick.
+// All of the network's work passes through that task, so the rest is the
+// network's whole pace: at most a frame a millisecond leaves, and what is
+// left of each tick goes to the tasks below it on core 0 (the console, the
+// meters, the idle task that the task watchdog expects to see run).
+// Without it a computer that fetches pages as fast as it can keeps core 0
+// from ever idling, and the watchdog restarts the chip.
 esp_err_t transmit(void *driver, void *frame, size_t length) {
     (void) driver;
-    return usb_device::send_frame({static_cast<const uint8_t *>(frame), length})
-                   ? ESP_OK
-                   : ESP_FAIL;
+    const bool sent = usb_device::send_frame(
+            {static_cast<const uint8_t *>(frame), length});
+    vTaskDelay(1);
+    return sent ? ESP_OK : ESP_FAIL;
 }
 
 // lwIP is done with a frame that receive() handed it.
