@@ -47,7 +47,8 @@ CONFIG_USJ_ENABLE_USB_SERIAL_JTAG=n
 
 # The USB device on the chip's USB-OTG controller, the socket marked USB
 # (usb_device.cpp): TinyUSB's MIDI class and its network class (CDC-NCM),
-# and nothing else of TinyUSB's.
+# and nothing else of TinyUSB's that this file can name. The audio class
+# has no key here and is switched on in app/main/CMakeLists.txt.
 CONFIG_TINYUSB_MIDI_COUNT=1
 CONFIG_TINYUSB_NET_MODE_NCM=y
 CONFIG_TINYUSB_CDC_ENABLED=n

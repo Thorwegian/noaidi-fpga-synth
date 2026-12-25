@@ -1,7 +1,8 @@
 ## The USB device stack on the chip's USB-OTG controller: TinyUSB, wrapped by
-## Espressif for ESP-IDF (esp_tinyusb). The MIDI class and the network class
-## (CDC-NCM) come from TinyUSB itself; esp_tinyusb supplies the driver
-## install, the task, the PHY and the network class's frame interface.
+## Espressif for ESP-IDF (esp_tinyusb). The MIDI class, the network class
+## (CDC-NCM) and the audio class come from TinyUSB itself; esp_tinyusb
+## supplies the driver install, the task, the PHY and the network class's
+## frame interface.
 ##
 ## Espressif's DSP library (esp-dsp) supplies the fixed-point (16-bit) FFT
 ## the reverb's convolution runs on (dsps_fft2r_sc16).

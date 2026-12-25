@@ -27,6 +27,7 @@
 #include "stress_test.h"
 #include "storage.h"
 #include "usb_midi.h"
+#include "usb_audio.hpp"
 #include "usb_device.hpp"
 #include "usb_network.hpp"
 #include "http_server.hpp"
@@ -87,13 +88,15 @@ extern "C" void app_main(void) {
     effects_init();
 
     // The synth as a USB device on the socket marked USB (usb_device.hpp): a
-    // MIDI port and a network adapter. Its own channel, the chip's USB-OTG
-    // controller, so it needs neither the FPGA nor the engine and comes up
-    // before both: a host sees the device in the first second, whatever
-    // state the gateware is in. The parser of the host's MIDI and the
-    // network interface come first, since the host's first bytes go to them.
+    // MIDI port, a network adapter and a sound card. Its own channel, the
+    // chip's USB-OTG controller, so it needs neither the FPGA nor the engine
+    // and comes up before both: a host sees the device in the first second,
+    // whatever state the gateware is in. The parser of the host's MIDI and
+    // the network interface come first, since the host's first bytes go to
+    // them; the sound card's streams carry nothing until the TDM bus runs.
     usb_midi_init();
     usb_network::init();
+    usb_audio::init();
     usb_device::init();
 
     // The page a browser gets over that network (http_server.hpp).

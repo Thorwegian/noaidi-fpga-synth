@@ -33,7 +33,11 @@
 #                   messages with an address and never with a router or a
 #                   DNS server; and the WebSocket MIDI port
 #                   (app/main/websocket_midi_core.hpp) queues a message for
-#                   every connection but the one it came through
+#                   every connection but the one it came through; and the
+#                   USB sound card (app/main/usb_audio_core.hpp) turns the
+#                   bus's words into samples and back, and paces the
+#                   playback inside its window when the computer's clock
+#                   is the faster and when it is the slower
 #   make csp        build tools/csp: the CSP assembler and simulator
 #                   (app/build/host/csp asm|sim|image program.s; `image`
 #                   writes the rows and the ROM as hex for a bench, which
@@ -125,6 +129,8 @@ DHCP_SERVER_TEST = $(HOST_DIR)/dhcp_server_test
 DHCP_SERVER_TEST_CXX = app/test/dhcp_server_test.cpp
 WEBSOCKET_MIDI_TEST = $(HOST_DIR)/websocket_midi_test
 WEBSOCKET_MIDI_TEST_CXX = app/test/websocket_midi_test.cpp
+USB_AUDIO_TEST = $(HOST_DIR)/usb_audio_test
+USB_AUDIO_TEST_CXX = app/test/usb_audio_test.cpp
 CC_MAP_TEST = $(HOST_DIR)/cc_map_test
 CC_MAP_TEST_CXX = app/test/cc_map_test.cpp app/main/cc_map.cpp app/main/preset.cpp app/main/preset_units.cpp app/main/preset_file.cpp app/main/safe_file.cpp
 # The graph model's own test: a host model of the diagram and its bounds,
@@ -237,6 +243,8 @@ fw-test: format-check $(FW_TEST_C) $(FW_TEST_CXX)
 	$(DHCP_SERVER_TEST)
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(WEBSOCKET_MIDI_TEST) $(WEBSOCKET_MIDI_TEST_CXX)
 	$(WEBSOCKET_MIDI_TEST)
+	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(USB_AUDIO_TEST) $(USB_AUDIO_TEST_CXX)
+	$(USB_AUDIO_TEST)
 
 # The format check: one script, which the ESP-IDF build runs too
 # (app/main/CMakeLists.txt), so a build outside make cannot skip it.

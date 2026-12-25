@@ -4,16 +4,30 @@
 // License: CERN-OHL-S v2
 //
 // One device on the chip's USB-OTG controller, the socket marked USB, with
-// two functions a computer sees side by side: a MIDI 1.0 port (usb_midi.h)
-// and a network adapter (usb_network.hpp). This module is the USB side of
-// both: the descriptors, the device stack, and the network function's
-// frames in and out.
+// three functions a computer sees side by side: a MIDI 1.0 port
+// (usb_midi.h), a network adapter (usb_network.hpp) and a stereo sound card
+// (usb_audio.hpp). This module is the USB side of the three: the
+// descriptors, the device stack, and the network function's frames in and
+// out.
 #pragma once
 
 #include <cstdint>
 #include <span>
 
 namespace usb_device {
+
+// The configuration's interfaces, by the numbers the computer names them
+// with.
+enum Interface : uint8_t {
+    interface_midi_control = 0,
+    interface_midi_streaming,
+    interface_network_control,
+    interface_network_data,
+    interface_audio_control,
+    interface_audio_playback,
+    interface_audio_capture,
+    interface_count,
+};
 
 // Install the device stack and attach to the bus. Call once, after the MIDI
 // parser and the network interface exist: the host's first bytes go to them.

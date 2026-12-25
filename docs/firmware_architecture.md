@@ -251,10 +251,17 @@ so a two-way link there means the panel port's optocoupler no longer
 drives UART2's.
 
 **The USB device.** `usb_device` puts the synth on the socket marked `USB` as
-one device with two functions, TinyUSB under esp_tinyusb (`usb_device.cpp`): a
-MIDI 1.0 port and a network adapter (CDC-NCM), each with a 64-byte bulk
+one device with three functions, TinyUSB under esp_tinyusb (`usb_device.cpp`):
+a MIDI 1.0 port and a network adapter (CDC-NCM), each with a 64-byte bulk
+endpoint each way, and a stereo sound card (Audio 1.0) with an isochronous
 endpoint each way. The device is installed before the engine link is built, so
 a host sees it in the first second whatever state the gateware is in.
+
+The controller sets two limits, and the three functions sit at both. It has
+five transmit FIFOs, so four IN endpoints beside the control endpoint: MIDI,
+the network's two and the sound card's capture. And the receive FIFO and all
+transmit FIFOs share one memory of 256 words, of which TinyUSB's allocator
+gives out 241 of the 242 it has (the sum is in `usb_device.cpp`).
 
 `usb_midi` is the MIDI function. The host's bytes go through a parser instance
 of their own — running status belongs to a stream, and the DIN inputs' silence
@@ -263,6 +270,24 @@ no half message crosses a packet boundary — and are published as
 `MIDI_SOURCE_USB`. Its output is the same queue the BLE surface reads
 (`midi_out`), which is what makes a preset read-back observable on the cable
 that asked for it.
+
+**The sound card.** `usb_audio` is the audio function: two channels of 16
+bits at 48 kHz each way. What the computer records is the synth's output, the
+pair the TDM bus carries, and what it plays joins the effects' wet on the
+return line, and so the mix at the master limiter's input. A full-scale sample
+from the computer is the output's full scale there. The TDM task is the one
+caller of both directions, a chunk of 16 frames at a time: the bus's clock is
+the audio's.
+
+The capture endpoint is asynchronous and the playback endpoint adaptive, the
+pair a class driver takes without a feedback endpoint, for which the
+controller has no transmit FIFO left. Capture runs at the synth's rate, a
+frame more or fewer in a packet as TinyUSB's FIFO runs full or low. Playback
+arrives at the computer's rate, and nothing converts between the two: the
+frames that wait are kept inside a window (`PlaybackPacer` in
+`usb_audio_core.hpp`, tested on the host) by dropping a chunk when more than
+12 ms wait and by falling silent, until 6 ms wait again, when they run out.
+Each is heard, and the console's `usbaudio` counts both.
 
 **The network.** `usb_network` makes the cable a network of its own,
 10.98.76.48/29, with the synth at 10.98.76.54: an lwIP interface with a fixed

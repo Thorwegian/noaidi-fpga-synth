@@ -58,6 +58,10 @@ working that hard.
   line carries back (`effects` is the normal path, the sends through the
   scene's effects; `probe`: two fixed words to read the path's alignment)
   and `tdm delay <ms>` (0 to 1000) how much later the echo modes go.
+- **The USB sound card:** `usbaudio` prints which of the two streams the
+  computer has open, the frames each has carried, how many frames of
+  playback wait, and the playback's underruns and drops: the times it ran
+  out and fell silent, and the times it threw a chunk away to keep up.
 - **The tempo clock:** `tempo` shows the tempo in use, which source drives
   it (the internal BPM, or MIDI clock from any input, falling back to the
   internal BPM after 1.5 s of silence) and running or stopped;

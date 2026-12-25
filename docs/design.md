@@ -451,7 +451,9 @@ subtract = linear scaling) and just gains a sensitivity amount.
   format. The return joins the mix at the master limiter's input: the
   mix (Q4.14 + guard) and the return (Q18.14) share the 14 fraction
   bits, so they add as they stand and the limiter takes the sum with
-  the dry mix. The return line carries the ESP32's effects output only;
+  the dry mix. The return line carries what the ESP32 adds to the mix, its
+  effects' output and what a computer plays to the USB sound card
+  (`usb_audio.cpp`);
   the mix is never on it. `CTRL[8:7]` = 3 puts the return alone on the
   outputs (`memory_map.md`). The line in is pulled down, so it reads zeros while
   nothing drives it. On the ESP32 (`tdm_link.cpp`) the bus is two I2S

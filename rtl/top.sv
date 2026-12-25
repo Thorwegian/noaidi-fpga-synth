@@ -287,8 +287,8 @@ module top (
     // their own and not in the limiter's multiplier: the mix the
     // limiter takes is one sample behind mix_left, one more sample of
     // latency through the post-mix chain for the dry and the wet alike.
-    // The return line carries the ESP32's effects output only; the mix
-    // is never on it.
+    // The return line carries what the ESP32 adds, its effects' output
+    // and the USB sound card's playback; the mix is never on it.
     //----------------------------------------------------------------
     wire signed [synth_pkg::SUM_W:0] mixed_left  = (synth_pkg::SUM_W + 1)'(mix_left) + (synth_pkg::SUM_W + 1)'(return_left);
     wire signed [synth_pkg::SUM_W:0] mixed_right = (synth_pkg::SUM_W + 1)'(mix_right) + (synth_pkg::SUM_W + 1)'(return_right);

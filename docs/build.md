@@ -65,7 +65,7 @@ The socket marked `USB` is the chip's USB-OTG controller, its PHY assigned to
 it by eFuse
 ([docs/yd_esp32_s3.md](https://github.com/Thorwegian/noaidi-fpga-synth-kicad/blob/main/docs/yd_esp32_s3.md)
 in the board's repository), and the firmware presents the synth
-there as one device with two functions. The console and the flashing path are
+there as one device with three functions. The console and the flashing path are
 on the socket marked `COM` and do not move.
 
 - **A MIDI 1.0 port.** A computer sees **Model 1**, sends notes and
@@ -79,6 +79,13 @@ on the socket marked `COM` and do not move.
   `ws://10.98.76.54/midi` is the synth's MIDI port for a panel in a browser:
   binary frames of whole MIDI messages, four panels at once
   (`tools/lab/websocket_midi_pass.py` is the pass over it).
+- **A sound card** (USB Audio 1.0, the class driver every system has): two
+  channels of 16 bits at 48 kHz each way. Recording from it gives the synth's
+  output; what is played to it comes out of the synth's outputs with the
+  synth's own sound, through the master limiter. The synth's sample clock
+  and the computer's are two clocks and nothing converts between them yet,
+  so playback drops a third of a millisecond or falls silent for a few
+  milliseconds now and then; the console's `usbaudio` counts how often.
 
 The synth presents as `Model 1` under `cafe:4015`, TinyUSB's example vendor
 and a made-up product number: a prototype identity, so that nobody mistakes

@@ -4,19 +4,42 @@
 // License: CERN-OHL-S v2
 //
 // TinyUSB under esp_tinyusb, full speed only (the S3's OTG controller runs
-// at 12 Mbit/s). The configuration is a composite of two functions:
+// at 12 Mbit/s). The configuration is a composite of three functions:
 //
-//   interface 0, 1   MIDI 1.0: audio control and MIDI streaming, a 64-byte
-//                    bulk endpoint each way (usb_midi.cpp)
-//   interface 2, 3   CDC-NCM, a network adapter: a notification endpoint
-//                    and a 64-byte bulk endpoint each way (usb_network.cpp)
+//   interface 0, 1     MIDI 1.0: audio control and MIDI streaming, a
+//                      64-byte bulk endpoint each way (usb_midi.cpp)
+//   interface 2, 3     CDC-NCM, a network adapter: a notification endpoint
+//                      and a 64-byte bulk endpoint each way
+//                      (usb_network.cpp)
+//   interface 4, 5, 6  Audio 1.0, a stereo sound card: audio control, the
+//                      playback stream and the capture stream, an
+//                      isochronous endpoint each (usb_audio.cpp)
 //
 // NCM is the network class every current system carries a driver for:
 // Linux, macOS and Windows 11 bind it with nothing installed.
 //
-// The controller has four IN endpoints beside the control endpoint
-// (ep_in_count = 5 in TinyUSB's dwc2_esp32.h); these two functions use
-// three of them.
+// The audio function is TinyUSB's own full-speed headset
+// (examples/device/uac2_headset, its Audio 1.0 descriptor) without the
+// volume unit and with two channels each way: the playback endpoint is
+// adaptive and the capture endpoint asynchronous, so neither needs a
+// feedback endpoint. The computer sends playback at its own clock's rate
+// and the synth sends capture at its own.
+//
+// The controller sets two limits, and the three functions sit at both:
+//
+// - Five transmit FIFOs, so four IN endpoints beside the control endpoint
+//   (ep_in_count = 5 in TinyUSB's dwc2_esp32.h). MIDI, the network's two
+//   and the capture stream are the four. TinyUSB gives an IN endpoint the
+//   transmit FIFO of its own number (dcd_dwc2.c, edpt_activate), so the
+//   four are numbered 1 to 4: an IN endpoint 5 has no FIFO, and its
+//   packets never reach the cable.
+// - One memory of 256 words for the receive FIFO and every transmit FIFO
+//   (otg_dfifo_depth), of which TinyUSB keeps 14 for its DMA. Its
+//   allocator (dfifo_alloc in dcd_dwc2.c) gives the receive FIFO
+//   13 + 1 + 2 x (largest OUT packet in words + 1) + 2 x 7 words and each
+//   IN endpoint its packet: 128 for a playback packet of 196 bytes, 4 x 16
+//   for the control endpoint, MIDI and the network's two, 49 for capture:
+//   241 of 242.
 
 #include "usb_device.hpp"
 
@@ -30,27 +53,78 @@
 #include "tinyusb_net.h"
 #include "tusb.h"
 
+#include "usb_audio_core.hpp"
 #include "usb_network.hpp"
 
 namespace {
 
+using namespace usb_device;
+
 constexpr char tag[] = "usb_device";
 
 // ── Descriptors ────────────────────────────────────────────────────
-enum : uint8_t {
-    interface_midi_control = 0,
-    interface_midi_streaming,
-    interface_network_control,
-    interface_network_data,
-    interface_count,
-};
-
 // An endpoint's address is its number, with the top bit set for IN.
 constexpr uint8_t endpoint_midi_out             = 0x01;
 constexpr uint8_t endpoint_midi_in              = 0x82;
 constexpr uint8_t endpoint_network_notification = 0x83;
 constexpr uint8_t endpoint_network_out          = 0x04;
 constexpr uint8_t endpoint_network_in           = 0x84;
+constexpr uint8_t endpoint_audio_playback       = 0x05;
+constexpr uint8_t endpoint_audio_capture        = 0x81;
+
+// The audio function's terminals, by the numbers its descriptors name them
+// with: the playback comes in from the computer and leaves at the synth's
+// outputs, the capture comes in from the synth's output and leaves to the
+// computer.
+enum : uint8_t {
+    terminal_playback_stream = 1,
+    terminal_playback_speaker,
+    terminal_capture_line,
+    terminal_capture_stream,
+};
+
+// A terminal type TinyUSB's audio.h has no name for: a line connector (USB
+// Device Class Definition for Terminal Types, release 1.0, table 2-4).
+constexpr uint16_t terminal_type_line_connector = 0x0603;
+
+constexpr uint16_t stereo =
+        AUDIO10_CHANNEL_CONFIG_LEFT_FRONT | AUDIO10_CHANNEL_CONFIG_RIGHT_FRONT;
+
+// A stream's endpoint is isochronous, and its attributes say whose clock
+// paces it: the computer's for the playback, the synth's for the capture.
+constexpr uint8_t isochronous_adaptive =
+        static_cast<uint8_t>(TUSB_XFER_ISOCHRONOUS)
+        | static_cast<uint8_t>(TUSB_ISO_EP_ATT_ADAPTIVE);
+constexpr uint8_t isochronous_asynchronous =
+        static_cast<uint8_t>(TUSB_XFER_ISOCHRONOUS)
+        | static_cast<uint8_t>(TUSB_ISO_EP_ATT_ASYNCHRONOUS);
+
+// One streaming interface: its idle setting without an endpoint, and its
+// one stream.
+#define AUDIO_STREAM_LENGTH                                                    \
+    (TUD_AUDIO10_DESC_STD_AS_LEN + TUD_AUDIO10_DESC_STD_AS_LEN                 \
+     + TUD_AUDIO10_DESC_CS_AS_INT_LEN + TUD_AUDIO10_DESC_TYPE_I_FORMAT_LEN(1)  \
+     + TUD_AUDIO10_DESC_STD_AS_ISO_EP_LEN + TUD_AUDIO10_DESC_CS_AS_ISO_EP_LEN)
+#define AUDIO_STREAM(interface, terminal, endpoint, attributes)                \
+    TUD_AUDIO10_DESC_STD_AS_INT(interface, 0, 0, 0),                           \
+            TUD_AUDIO10_DESC_STD_AS_INT(interface, 1, 1, 0),                   \
+            TUD_AUDIO10_DESC_CS_AS_INT(terminal, 1,                            \
+                                       AUDIO10_DATA_FORMAT_TYPE_I_PCM),        \
+            TUD_AUDIO10_DESC_TYPE_I_FORMAT(                                    \
+                    usb_audio::channel_count, sizeof(usb_audio::Sample),       \
+                    8 * sizeof(usb_audio::Sample), usb_audio::sample_rate_hz), \
+            TUD_AUDIO10_DESC_STD_AS_ISO_EP(endpoint, attributes,               \
+                                           usb_audio::packet_bytes_max, 1, 0), \
+            TUD_AUDIO10_DESC_CS_AS_ISO_EP(                                     \
+                    AUDIO10_CS_AS_ISO_DATA_EP_ATT_SAMPLING_FRQ,                \
+                    AUDIO10_CS_AS_ISO_DATA_EP_LOCK_DELAY_UNIT_MILLISEC, 1)
+
+constexpr uint16_t audio_terminals_length =
+        2
+        * (TUD_AUDIO10_DESC_INPUT_TERM_LEN + TUD_AUDIO10_DESC_OUTPUT_TERM_LEN);
+constexpr uint16_t audio_length =
+        TUD_AUDIO10_DESC_STD_AC_LEN + TUD_AUDIO10_DESC_CS_AC_LEN(2)
+        + audio_terminals_length + 2 * AUDIO_STREAM_LENGTH;
 
 enum : uint8_t {
     string_language = 0,
@@ -66,8 +140,9 @@ enum : uint8_t {
     string_count,
 };
 
-constexpr uint16_t configuration_length =
-        TUD_CONFIG_DESC_LEN + TUD_MIDI_DESC_LEN + TUD_CDC_NCM_DESC_LEN;
+constexpr uint16_t configuration_length = TUD_CONFIG_DESC_LEN
+                                          + TUD_MIDI_DESC_LEN
+                                          + TUD_CDC_NCM_DESC_LEN + audio_length;
 
 const uint8_t configuration_descriptor[] = {
         TUD_CONFIG_DESCRIPTOR(1, interface_count, 0, configuration_length, 0x00,
@@ -78,7 +153,29 @@ const uint8_t configuration_descriptor[] = {
                 interface_network_control, string_network,
                 string_host_hardware_address, endpoint_network_notification, 64,
                 endpoint_network_out, endpoint_network_in, 64, CFG_TUD_NET_MTU),
+        TUD_AUDIO10_DESC_STD_AC(interface_audio_control, 0, 0),
+        TUD_AUDIO10_DESC_CS_AC(0x0100, audio_terminals_length,
+                               interface_audio_playback,
+                               interface_audio_capture),
+        TUD_AUDIO10_DESC_INPUT_TERM(terminal_playback_stream,
+                                    AUDIO_TERM_TYPE_USB_STREAMING, 0,
+                                    usb_audio::channel_count, stereo, 0, 0),
+        TUD_AUDIO10_DESC_OUTPUT_TERM(terminal_playback_speaker,
+                                     AUDIO_TERM_TYPE_OUT_GENERIC_SPEAKER, 0,
+                                     terminal_playback_stream, 0),
+        TUD_AUDIO10_DESC_INPUT_TERM(terminal_capture_line,
+                                    terminal_type_line_connector, 0,
+                                    usb_audio::channel_count, stereo, 0, 0),
+        TUD_AUDIO10_DESC_OUTPUT_TERM(terminal_capture_stream,
+                                     AUDIO_TERM_TYPE_USB_STREAMING, 0,
+                                     terminal_capture_line, 0),
+        AUDIO_STREAM(interface_audio_playback, terminal_playback_stream,
+                     endpoint_audio_playback, isochronous_adaptive),
+        AUDIO_STREAM(interface_audio_capture, terminal_capture_stream,
+                     endpoint_audio_capture, isochronous_asynchronous),
 };
+static_assert(sizeof(configuration_descriptor) == configuration_length,
+              "the configuration's length field is its length");
 
 // The network function is tied to its two interfaces by an interface
 // association descriptor, and a device that carries one says so in its

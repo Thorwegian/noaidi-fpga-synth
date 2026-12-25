@@ -17,10 +17,11 @@
 // which is tdm_transceiver.sv's: the MSB one bit clock after the word
 // select changes, a slot a word, a frame a sample.
 //
-// One task reads a chunk of frames from each line, builds the return
-// chunk (tdm_slots.hpp) and writes it. For now the return is the echo the
-// first bring-up needs: the send the console names goes back in the
-// return's slots, in the sends' own format.
+// One task reads a chunk of frames from each line, hands the sends to the
+// effects task, builds the return chunk (the effects' wet and what the USB
+// sound card plays, usb_audio.hpp) and writes it; the chunk's output pair
+// goes to the sound card on the way. The console's `tdm echo` puts a send,
+// the probe words or nothing on the return instead (tdm_slots.hpp).
 
 #include "tdm_link.h"
 
@@ -44,6 +45,7 @@
 #include "effects.h"
 #include "external_heap.hpp"
 #include "tdm_slots.hpp"
+#include "usb_audio.hpp"
 
 namespace {
 
@@ -67,6 +69,11 @@ constexpr size_t chunk_words =
         static_cast<size_t>(tdm::slots_per_frame * dma_frame_num);
 constexpr size_t chunk_bytes = chunk_words * sizeof(uint32_t);
 using Chunk                  = std::array<uint32_t, chunk_words>;
+
+// A chunk as the USB sound card carries it: a sample a channel a frame.
+using UsbChunk = std::array<usb_audio::Sample,
+                            static_cast<size_t>(
+                                    dma_frame_num *usb_audio::channel_count)>;
 
 // A read or a write waits this long for the bus to move a chunk. The
 // bus's own clocks make a chunk take 333 us; a timeout means the FPGA is
@@ -237,6 +244,22 @@ void tdm_task(void *) {
             status.sends_dropped.fetch_add(1, std::memory_order_relaxed);
         }
 
+        // The USB sound card (usb_audio.hpp): the chunk's output pair to
+        // the computer, and a chunk of what the computer plays.
+        UsbChunk recorded;
+        UsbChunk played;
+        for (int i = 0; i < dma_frame_num; i++) {
+            const size_t frame = static_cast<size_t>(i) * tdm::slots_per_frame;
+            const size_t pair =
+                    static_cast<size_t>(i) * usb_audio::channel_count;
+            recorded[pair] = usb_audio::sample_of_output(
+                    line0[frame + tdm::output_left]);
+            recorded[pair + 1] = usb_audio::sample_of_output(
+                    line0[frame + tdm::output_right]);
+        }
+        usb_audio::capture(recorded);
+        const bool have_playback = usb_audio::playback(played);
+
         const tdm::ReturnSource source =
                 status.source.load(std::memory_order_relaxed);
         tdm::build_return(line0, line1, back, source);
@@ -252,14 +275,18 @@ void tdm_task(void *) {
             for (int i = 0; i < dma_frame_num; i++) {
                 const size_t frame =
                         static_cast<size_t>(i) * tdm::slots_per_frame;
-                back[frame + tdm::return_left] =
-                        have_wet ? static_cast<uint32_t>(
-                                           return_ring[due].left[i])
-                                 : 0;
-                back[frame + tdm::return_right] =
-                        have_wet ? static_cast<uint32_t>(
-                                           return_ring[due].right[i])
-                                 : 0;
+                const size_t pair =
+                        static_cast<size_t>(i) * usb_audio::channel_count;
+                int32_t left  = have_wet ? return_ring[due].left[i] : 0;
+                int32_t right = have_wet ? return_ring[due].right[i] : 0;
+                if (have_playback) {
+                    left = usb_audio::mixed(
+                            left, usb_audio::return_of_sample(played[pair]));
+                    right = usb_audio::mixed(right, usb_audio::return_of_sample(
+                                                            played[pair + 1]));
+                }
+                back[frame + tdm::return_left]  = static_cast<uint32_t>(left);
+                back[frame + tdm::return_right] = static_cast<uint32_t>(right);
             }
         } else {
             tdm::delay_return(back, *delay_line);

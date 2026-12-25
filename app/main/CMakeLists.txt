@@ -7,7 +7,7 @@ set(main_srcs
     "main.cpp" "event_bus.cpp" "midi_in.c" "midi_log.cpp"
     "midi_parser.c" "spi_link.cpp" "engine_link.cpp" "engine_image.cpp" "engine_selftest.cpp" "sound_engine.cpp"
     "voice_alloc.cpp" "cc_map.cpp" "midi_out.cpp" "midi_sysex.cpp" "midi_clock.cpp" "effects.cpp" "ble_midi.c" "console.c" "cli.cpp" "cli_banks.cpp" "cli_system.c" "cli_csp.cpp"
-    "usb_device.cpp" "usb_midi.cpp" "usb_network.cpp" "http_server.cpp" "websocket_midi.cpp" "case_light.cpp" "light_modes.cpp" "tdm_link.cpp" "storage.c" "preset_units.cpp" "preset.cpp" "preset_file.cpp" "safe_file.cpp" "banks.cpp"
+    "usb_device.cpp" "usb_midi.cpp" "usb_audio.cpp" "usb_network.cpp" "http_server.cpp" "websocket_midi.cpp" "case_light.cpp" "light_modes.cpp" "tdm_link.cpp" "storage.c" "preset_units.cpp" "preset.cpp" "preset_file.cpp" "safe_file.cpp" "banks.cpp"
     "csp/csp.cpp" "csp/program_builder.cpp" "csp/envelope.cpp" "csp/dsp_graph.cpp" "csp/selftest.cpp"
     "../lib/tomlc17/src/tomlc17.c")
 if(CONFIG_NOAIDI_STRESS_TEST)
@@ -24,6 +24,22 @@ idf_component_register(SRCS ${main_srcs}
                        PRIV_INCLUDE_DIRS "../lib/tomlc17/src")
 
 target_compile_definitions(${COMPONENT_LIB} PRIVATE NOAIDI_BUILD="${NOAIDI_BUILD}")
+
+# TinyUSB's audio class (usb_audio.cpp) is sized when TinyUSB itself is
+# compiled, by macros esp_tinyusb's configuration has no keys for, so they
+# go to its library from here, and from it to this component: one function
+# with a stream each way, a packet of at most 196 bytes (49 frames of two
+# 16-bit samples, usb_audio_core.hpp), four packets of FIFO for the capture
+# and sixteen for the playback, whose pacing needs the room.
+idf_component_get_property(tinyusb_lib espressif__esp_tinyusb COMPONENT_LIB)
+target_compile_definitions(${tinyusb_lib} PUBLIC
+    CFG_TUD_AUDIO=1
+    CFG_TUD_AUDIO_ENABLE_EP_IN=1
+    CFG_TUD_AUDIO_ENABLE_EP_OUT=1
+    CFG_TUD_AUDIO_FUNC_1_EP_IN_SZ_MAX=196
+    CFG_TUD_AUDIO_FUNC_1_EP_OUT_SZ_MAX=196
+    CFG_TUD_AUDIO_FUNC_1_EP_IN_SW_BUF_SZ=784
+    CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ=3136)
 
 # The format check runs ahead of this component's compilation, so every path
 # that builds the firmware runs it: `make fw`'s prerequisite is one door in,
