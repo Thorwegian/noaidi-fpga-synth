@@ -464,8 +464,12 @@ subtract = linear scaling) and just gains a sensitivity amount.
   channel), the products of all partitions but the first summed in slices
   while the block's input arrives. Its impulse response is exponentially decaying white noise
   (a random sign at every sample, every sample the envelope's size),
-  60 dB down at the decay time, with the plate's tone filters (a 350 Hz
-  high-pass, a 3.5 kHz low-pass) applied to the response as it is generated. The bring-up sources still answer to the console:
+  60 dB down at the decay time, with the plate's high-pass (a parameter of
+  the Reverb, 350 Hz as it loads) applied to the response as it is generated.
+  The plate's low-pass (a parameter too, 3.5 kHz as it loads) is the one
+  pole ahead of the decimation to 24 kHz, so it moves without a new
+  response. A new decay or high-pass is built once the two have been still
+  for 250 ms; every other effect parameter follows at once. The bring-up sources still answer to the console:
   `tdm echo send1|send2|off|probe`, delayed by `tdm delay <ms>` (0 to
   1000).
 - **Output low-pass** (`output_lpf.sv`): a one-pole 6 dB/oct lowpass on the mix,

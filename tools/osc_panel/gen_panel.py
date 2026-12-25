@@ -394,6 +394,8 @@ def fx_tab():
         widgets.append(section(f"send {s} effect", [fx_switch(s)]))
         rev = section(f"send {s} reverb", [
             fx_param(s, "rv", 0, f"Decay, 0.3-2 s (@{{fx{s}_rv_p0}})", 90),
+            fx_param(s, "rv", 2, f"Low cut, 20 Hz-2 kHz (@{{fx{s}_rv_p2}})", 79),
+            fx_param(s, "rv", 1, f"High cut, 0.5-20 kHz (@{{fx{s}_rv_p1}})", 67),
         ])
         rev["visible"] = f"#{{@{{fx{s}_effect}} == 2}}"
         widgets.append(rev)
@@ -401,6 +403,8 @@ def fx_tab():
             fx_param(s, "dl", 0, f"Time L, 0-9 (@{{fx{s}_dl_p0}})", 2, 0, 9),
             fx_param(s, "dl", 1, f"Time R, 0-9 (@{{fx{s}_dl_p1}})", 1, 0, 9),
             fx_param(s, "dl", 2, f"Feedback, 0-95 % (@{{fx{s}_dl_p2}})", 47),
+            fx_param(s, "dl", 4, f"Low cut, 20 Hz-2 kHz (@{{fx{s}_dl_p4}})", 75),
+            fx_param(s, "dl", 3, f"High cut, 0.5-20 kHz (@{{fx{s}_dl_p3}})", 79),
         ])
         dly["visible"] = f"#{{@{{fx{s}_effect}} == 1}}"
         widgets.append(dly)

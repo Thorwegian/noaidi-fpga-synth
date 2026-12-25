@@ -30,20 +30,21 @@ namespace effects {
 constexpr float sample_rate = 48000.0f;
 constexpr float pi          = 3.14159265358979f;
 
-// One sample of a ring line, `delay` samples behind the write head, read
-// with linear interpolation.
+// One sample of a ring line, `delay` samples behind the write head (from
+// none to the line's length), read with linear interpolation. The delay is
+// split into whole samples and a fraction, so the place is whole-number
+// arithmetic with one comparison a wrap: no library call and no division.
 inline float read_line(const std::vector<float> &line, std::size_t write,
                        float delay) {
-    const std::size_t size = line.size();
-    const float pos        = static_cast<float>(write) - delay;
-    const long whole       = static_cast<long>(std::floor(pos));
-    const float frac       = pos - static_cast<float>(whole);
-    const long n           = static_cast<long>(size);
-    const std::size_t i0   = static_cast<std::size_t>(((whole % n) + n) % n);
-    const std::size_t i1   = (i0 + 1) % size;
-    const float a          = line[i0];
-    const float b          = line[i1];
-    return a + (b - a) * frac;
+    const std::size_t size  = line.size();
+    const std::size_t whole = static_cast<std::size_t>(delay);
+    const float fraction    = delay - static_cast<float>(whole);
+    std::size_t newer       = write + size - whole;
+    if (newer >= size) {
+        newer -= size;
+    }
+    const std::size_t older = newer == 0 ? size - 1 : newer - 1;
+    return line[newer] + (line[older] - line[newer]) * fraction;
 }
 
 // --- Note divisions: the Delay's time parameter, by number -------------
@@ -79,8 +80,13 @@ inline float division_seconds(int division, float bpm) {
 // --- One-pole filters ---------------------------------------------------
 class LowPass {
 public:
-    void set_corner(float hz, float rate = sample_rate) {
-        c_ = 1.0f - std::exp(-2.0f * pi * hz / rate);
+    // A corner's coefficient. It holds an exponential, so it is worked out
+    // where a setting is prepared, never where samples are processed.
+    static float coefficient(float hz, float rate = sample_rate) {
+        return 1.0f - std::exp(-2.0f * pi * hz / rate);
+    }
+    void set_coefficient(float coefficient) {
+        c_ = coefficient;
     }
     float process(float x) {
         state_ += c_ * (x - state_);
@@ -97,8 +103,9 @@ private:
 
 class HighPass {
 public:
-    void set_corner(float hz, float rate = sample_rate) {
-        lp_.set_corner(hz, rate);
+    // The coefficient is the low-pass's of the same corner.
+    void set_coefficient(float coefficient) {
+        lp_.set_coefficient(coefficient);
     }
     float process(float x) {
         return x - lp_.process(x);
@@ -122,7 +129,8 @@ public:
 
     Delay() : left_(capacity(), 0.0f), right_(capacity(), 0.0f) {
         set_times(0.5f, 0.25f);
-        set_tone(default_highpass, default_lowpass);
+        set_tone(LowPass::coefficient(default_highpass),
+                 LowPass::coefficient(default_lowpass));
     }
 
     void set_times(float left_seconds, float right_seconds) {
@@ -148,17 +156,23 @@ public:
             feedback_r_ = feedback_;
             return;
         }
-        feedback_l_ = std::pow(feedback_, delay_l_ / longer);
-        feedback_r_ = std::pow(feedback_, delay_r_ / longer);
-        feedback_l_ = feedback_l_ > 0.95f ? 0.95f : feedback_l_;
-        feedback_r_ = feedback_r_ > 0.95f ? 0.95f : feedback_r_;
+        // The cap on the knob holds for the shorter side too.
+        const float shorter = delay_l_ < delay_r_ ? delay_l_ : delay_r_;
+        const float raised =
+                shorter == longer
+                        ? feedback_
+                        : std::min(std::pow(feedback_, shorter / longer),
+                                   0.95f);
+        feedback_l_ = delay_l_ == longer ? feedback_ : raised;
+        feedback_r_ = delay_r_ == longer ? feedback_ : raised;
     }
 
-    void set_tone(float highpass_hz, float lowpass_hz) {
-        hp_l_.set_corner(highpass_hz);
-        hp_r_.set_corner(highpass_hz);
-        lp_l_.set_corner(lowpass_hz);
-        lp_r_.set_corner(lowpass_hz);
+    // The loop's two corners, as their coefficients (LowPass::coefficient).
+    void set_tone(float highpass_coefficient, float lowpass_coefficient) {
+        hp_l_.set_coefficient(highpass_coefficient);
+        hp_r_.set_coefficient(highpass_coefficient);
+        lp_l_.set_coefficient(lowpass_coefficient);
+        lp_r_.set_coefficient(lowpass_coefficient);
     }
 
     // Adds the wet signal to out_l/out_r and advances the line.
@@ -211,6 +225,59 @@ private:
     LowPass lp_l_, lp_r_;
 };
 
+// --- Quadrature oscillator ----------------------------------------------
+// A point turned round the unit circle by one fixed step a sample: its
+// coordinates are a cosine and a sine of one frequency, for four multiplies
+// a sample and no library call. The step is the cosine and the sine of the
+// angle a sample, worked out where a rate is prepared.
+class QuadratureOscillator {
+public:
+    struct Step {
+        float cosine, sine;
+    };
+
+    static Step step(float hz) {
+        const float angle = 2.0f * pi * hz / sample_rate;
+        return {std::cos(angle), std::sin(angle)};
+    }
+
+    void set_step(Step step) {
+        step_ = step;
+    }
+    float sine() const {
+        return sine_;
+    }
+    float cosine() const {
+        return cosine_;
+    }
+
+    void advance() {
+        const float turned = cosine_ * step_.cosine - sine_ * step_.sine;
+        sine_              = sine_ * step_.cosine + cosine_ * step_.sine;
+        cosine_            = turned;
+    }
+
+    // Rounding moves the point off the circle a little at every step. One
+    // step of Newton's iteration for the inverse square root, exact enough
+    // this near 1, puts it back; once a chunk is often enough.
+    void settle() {
+        const float correction =
+                1.5f - 0.5f * (cosine_ * cosine_ + sine_ * sine_);
+        cosine_ *= correction;
+        sine_ *= correction;
+    }
+
+    void reset() {
+        cosine_ = 1.0f;
+        sine_   = 0.0f;
+    }
+
+private:
+    Step step_{1.0f, 0.0f};
+    float cosine_ = 1.0f;
+    float sine_   = 0.0f;
+};
+
 // --- Chorus -------------------------------------------------------------
 class Chorus {
 public:
@@ -219,39 +286,36 @@ public:
     static constexpr float default_rate_hz    = 0.6f;
     static constexpr float max_delay_seconds  = 0.030f;
 
-    Chorus() : left_(capacity(), 0.0f), right_(capacity(), 0.0f) {}
+    Chorus() : left_(capacity(), 0.0f), right_(capacity(), 0.0f) {
+        set_rate(QuadratureOscillator::step(default_rate_hz));
+    }
 
-    void set_rate(float hz) {
-        rate_ = hz;
+    // The LFO's rate, as its step a sample (QuadratureOscillator::step).
+    void set_rate(QuadratureOscillator::Step step) {
+        lfo_.set_step(step);
     }
 
     // Adds the wet signal to the outputs.
     void process(const float *in_l, const float *in_r, float *out_l,
                  float *out_r, std::size_t frames) {
+        constexpr float base  = base_delay_seconds * sample_rate;
+        constexpr float depth = depth_seconds * sample_rate;
         for (std::size_t i = 0; i < frames; i++) {
-            const float lfo_l = std::sin(phase_ * 2.0f * pi);
-            const float lfo_r = std::cos(phase_ * 2.0f * pi);
-            const float delay_l =
-                    (base_delay_seconds + depth_seconds * lfo_l) * sample_rate;
-            const float delay_r =
-                    (base_delay_seconds + depth_seconds * lfo_r) * sample_rate;
-            out_l[i] += read_line(left_, write_, delay_l);
-            out_r[i] += read_line(right_, write_, delay_r);
+            out_l[i] += read_line(left_, write_, base + depth * lfo_.sine());
+            out_r[i] += read_line(right_, write_, base + depth * lfo_.cosine());
             left_[write_]  = in_l[i];
             right_[write_] = in_r[i];
             write_         = (write_ + 1) % capacity();
-            phase_ += rate_ / sample_rate;
-            if (phase_ >= 1.0f) {
-                phase_ -= 1.0f;
-            }
+            lfo_.advance();
         }
+        lfo_.settle();
     }
 
     void reset() {
         std::fill(left_.begin(), left_.end(), 0.0f);
         std::fill(right_.begin(), right_.end(), 0.0f);
         write_ = 0;
-        phase_ = 0.0f;
+        lfo_.reset();
     }
 
 private:
@@ -261,8 +325,7 @@ private:
 
     std::vector<float> left_, right_;
     std::size_t write_ = 0;
-    float phase_       = 0.0f;
-    float rate_        = default_rate_hz;
+    QuadratureOscillator lfo_;
 };
 
 } // namespace effects

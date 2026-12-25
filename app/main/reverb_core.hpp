@@ -93,20 +93,18 @@ inline constexpr float reverb_rate = 24000.0f;
 
 // The plate's impulse response, a sample at a time: white noise under an
 // exponential envelope that is 60 dB down at the end of the decay window,
-// then the plate's tone filters at the reverb's rate. The noise does not
+// then the plate's high-pass at the reverb's rate. The noise does not
 // depend on the decay: a longer decay is the same plate, longer.
 class PlateResponse {
 public:
-    static constexpr float highpass_hz = 350.0f;
-    // At the reverb's rate the one-pole is 1 dB down at 2 kHz, 2.7 dB at
-    // its corner and 7 dB at 10 kHz.
-    static constexpr float lowpass_hz = 3500.0f;
+    static constexpr float default_highpass = 350.0f;
 
-    explicit PlateResponse(float decay_seconds)
+    explicit PlateResponse(float decay_seconds,
+                           float highpass_hz = default_highpass)
         : length_(static_cast<std::size_t>(decay_seconds * reverb_rate)),
           step_(std::exp(-6.9078f / static_cast<float>(length_))) {
-        highpass_.set_corner(highpass_hz, reverb_rate);
-        lowpass_.set_corner(lowpass_hz, reverb_rate);
+        highpass_.set_coefficient(
+                LowPass::coefficient(highpass_hz, reverb_rate));
     }
 
     std::size_t length() const {
@@ -121,11 +119,11 @@ public:
         const float raw  = sign * envelope_;
         envelope_ *= step_;
         energy_ += raw * raw;
-        return lowpass_.process(highpass_.process(raw));
+        return highpass_.process(raw);
     }
 
-    // The energy so far of the noise under its envelope, before the tone
-    // filters: the wet's level is set against this, so the tone takes its
+    // The energy so far of the noise under its envelope, before the
+    // high-pass: the wet's level is set against this, so the tone takes its
     // share of the level away and nothing makes up for it.
     float energy() const {
         return energy_;
@@ -138,7 +136,6 @@ private:
     float envelope_ = 1.0f;
     float energy_   = 0.0f;
     HighPass highpass_;
-    LowPass lowpass_;
 };
 
 class Reverb {
@@ -157,6 +154,12 @@ public:
     static constexpr float max_decay_seconds = 2.0f;
     static constexpr float min_decay_seconds = 0.3f;
     static constexpr float default_decay     = 1.5f;
+    // The plate's low-pass is the decimator's: one pole at 48 kHz ahead of
+    // the step down to 24 kHz. It sets the tone, 3 dB down at its corner
+    // and 9 dB at 10 kHz as it loads, and it is all that holds down what
+    // folds back from above 12 kHz: 11 dB or more as it loads, 4 dB with
+    // its corner at 10 kHz and 1 dB at 20 kHz.
+    static constexpr float default_lowpass = 3500.0f;
     static constexpr std::size_t max_partitions =
             (static_cast<std::size_t>(max_decay_seconds * reverb_rate) + block
              - 1)
@@ -182,8 +185,7 @@ public:
             tail_[ch].assign(block, 0.0f);
         }
         scratch_.assign(block, 0.0f);
-        dec_l_.set_corner(decimator_corner);
-        dec_r_.set_corner(decimator_corner);
+        set_lowpass(LowPass::coefficient(default_lowpass));
         build();
     }
 
@@ -196,14 +198,25 @@ public:
     Reverb(const Reverb &)            = delete;
     Reverb &operator=(const Reverb &) = delete;
 
-    // A new decay time rebuilds the response and empties the plate.
-    void set_decay(float seconds) {
+    // A new decay time or high-pass corner rebuilds the response and
+    // empties the plate.
+    void set_response(float decay_seconds,
+                      float highpass_hz = PlateResponse::default_highpass) {
         const float decay =
-                std::clamp(seconds, min_decay_seconds, max_decay_seconds);
-        if (decay != decay_) {
-            decay_ = decay;
+                std::clamp(decay_seconds, min_decay_seconds, max_decay_seconds);
+        if (decay != decay_ || highpass_hz != highpass_hz_) {
+            decay_       = decay;
+            highpass_hz_ = highpass_hz;
             build();
         }
+    }
+
+    // A new low-pass corner moves the decimator's pole, given as its
+    // coefficient at the bus's rate (LowPass::coefficient): the response
+    // and what rings in the plate stay as they are.
+    void set_lowpass(float coefficient) {
+        dec_l_.set_coefficient(coefficient);
+        dec_r_.set_coefficient(coefficient);
     }
 
     float decay() const {
@@ -288,7 +301,7 @@ private:
         partitions_              = (length + block - 1) / block;
         float max_bin            = 0.0f;
         for (int pass = 0; pass < 2; pass++) {
-            PlateResponse response(decay_);
+            PlateResponse response(decay_, highpass_hz_);
             for (std::size_t p = 0; p < partitions_; p++) {
                 std::fill(fftw_, fftw_ + 2 * fft_size, 0.0f);
                 const std::size_t count = std::min(block, length - p * block);
@@ -317,7 +330,9 @@ private:
         if (v <= -32768.0f) {
             return -32768;
         }
-        return static_cast<int16_t>(std::lrintf(v));
+        // To the nearest step by half a step and a cast, which the FPU
+        // does; lrintf is a library call, and this runs for every bin.
+        return static_cast<int16_t>(v < 0.0f ? v - 0.5f : v + 0.5f);
     }
 
     // The table is partition-major: a partition's bins sit next to each
@@ -489,14 +504,14 @@ private:
     bool pending_ready_ = false;
     std::vector<float> scratch_;
     LowPass dec_l_, dec_r_;
-    float upsample_prev_[2]                 = {0.0f, 0.0f};
-    int half_                               = 0;
-    static constexpr float decimator_corner = 10000.0f;
-    std::size_t partitions_                 = 0;
-    std::size_t hist_head_                  = 0;
-    std::size_t fill_                       = 0;
-    std::size_t read_                       = 0;
-    float decay_                            = default_decay;
+    float upsample_prev_[2] = {0.0f, 0.0f};
+    int half_               = 0;
+    std::size_t partitions_ = 0;
+    std::size_t hist_head_  = 0;
+    std::size_t fill_       = 0;
+    std::size_t read_       = 0;
+    float decay_            = default_decay;
+    float highpass_hz_      = PlateResponse::default_highpass;
 };
 
 } // namespace effects

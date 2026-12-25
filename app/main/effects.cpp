@@ -119,17 +119,30 @@ void print_scene() {
             const int tl = slot.param[effects::delay_param_time_left];
             const int tr = slot.param[effects::delay_param_time_right];
             const int fb = slot.param[effects::delay_param_feedback];
-            std::printf(", time left %d (%.0f ms), time right %d (%.0f ms), "
-                        "feedback %d (%.2f)",
-                        tl, effects::division_seconds(tl, bpm) * 1000.0f, tr,
-                        effects::division_seconds(tr, bpm) * 1000.0f, fb,
-                        effects::delay_feedback_from_param(
-                                static_cast<uint8_t>(fb)));
+            const int lp = slot.param[effects::delay_param_lowpass];
+            const int hp = slot.param[effects::delay_param_highpass];
+            std::printf(
+                    ", time left %d (%.0f ms), time right %d (%.0f ms), "
+                    "feedback %d (%.2f), low-pass %d (%.0f Hz), "
+                    "high-pass %d (%.0f Hz)",
+                    tl, effects::division_seconds(tl, bpm) * 1000.0f, tr,
+                    effects::division_seconds(tr, bpm) * 1000.0f, fb,
+                    effects::delay_feedback_from_param(
+                            static_cast<uint8_t>(fb)),
+                    lp, effects::lowpass_from_param(static_cast<uint8_t>(lp)),
+                    hp, effects::highpass_from_param(static_cast<uint8_t>(hp)));
         } else if (slot.effect == effects::Id::reverb) {
             const int decay = slot.param[effects::reverb_param_decay];
-            std::printf(", decay %d (%.2f s)", decay,
-                        effects::reverb_decay_from_param(
-                                static_cast<uint8_t>(decay)));
+            const int lp    = slot.param[effects::reverb_param_lowpass];
+            const int hp    = slot.param[effects::reverb_param_highpass];
+            std::printf(
+                    ", decay %d (%.2f s), low-pass %d (%.0f Hz), "
+                    "high-pass %d (%.0f Hz)",
+                    decay,
+                    effects::reverb_decay_from_param(
+                            static_cast<uint8_t>(decay)),
+                    lp, effects::lowpass_from_param(static_cast<uint8_t>(lp)),
+                    hp, effects::highpass_from_param(static_cast<uint8_t>(hp)));
         } else if (slot.effect == effects::Id::chorus) {
             const int rate = slot.param[effects::chorus_param_rate];
             std::printf(", rate %d (%.2f Hz)", rate,
@@ -221,11 +234,45 @@ void bench_body(const char *where) {
     heap_caps_free(const_cast<int16_t *>(walk));
     (void) x;
     (void) fa;
+    // A float to a whole number, three ways: newlib's lrintf, half a step
+    // and a cast, and the cast alone. The values are made here, so the
+    // compiler cannot work the sums out.
+    static std::array<float, 1024> values;
+    for (std::size_t i = 0; i < values.size(); i++) {
+        values[i] = (static_cast<float>((i * 37) % 1024) - 512.0f) * 61.7f;
+    }
+    constexpr int conversions  = 100000;
+    volatile int32_t converted = 0;
+    int32_t total              = 0;
+    const int64_t c0           = esp_timer_get_time();
+    for (int i = 0; i < conversions; i++) {
+        total += static_cast<int32_t>(std::lrintf(values[i % 1024]));
+    }
+    converted        = total;
+    total            = 0;
+    const int64_t c1 = esp_timer_get_time();
+    for (int i = 0; i < conversions; i++) {
+        const float v = values[i % 1024];
+        total += static_cast<int32_t>(v < 0.0f ? v - 0.5f : v + 0.5f);
+    }
+    converted        = total;
+    total            = 0;
+    const int64_t c2 = esp_timer_get_time();
+    for (int i = 0; i < conversions; i++) {
+        total += static_cast<int32_t>(values[i % 1024]);
+    }
+    converted        = total;
+    const int64_t c3 = esp_timer_get_time();
+    (void) converted;
     std::printf("  bench %s: cpu %d MHz; int loop %ld us; float loop %ld us; "
                 "psram 144 KB walk %ld us (sum %d)\n",
                 where, esp_clk_cpu_freq(), static_cast<long>(t1 - t0),
                 static_cast<long>(t2 - t1), static_cast<long>(t6 - t5),
                 static_cast<int>(sum));
+    std::printf("  bench %s: 100,000 floats to whole numbers: lrintf %ld "
+                "us; half a step and a cast %ld us; a cast %ld us\n",
+                where, static_cast<long>(c1 - c0), static_cast<long>(c2 - c1),
+                static_cast<long>(c3 - c2));
 }
 
 volatile bool bench_done = false;
@@ -348,23 +395,10 @@ extern "C" void effects_process_chunk(const int32_t *const send_left[2],
     local = scene;
     portEXIT_CRITICAL(&scene_mux);
     const float bpm = midi_clock_bpm();
-    // A knob sweep sends a frame per step and every step wants a rebuild of
-    // the reverb's impulse response: wait until the scene has been still for
-    // 250 ms, so one turn of a knob costs one rebuild.
-    static effects::Scene pending;
-    static float pending_bpm  = 0.0f;
-    static int64_t pending_at = 0;
-    const int64_t now_us      = esp_timer_get_time();
     if (bpm != engine_bpm || !same(local, engine_scene)) {
-        if (bpm != pending_bpm || !same(local, pending)) {
-            pending     = local;
-            pending_bpm = bpm;
-            pending_at  = now_us;
-        } else if (now_us - pending_at > 250000) {
-            engine->configure(local, bpm);
-            engine_scene = local;
-            engine_bpm   = bpm;
-        }
+        engine->configure(local, bpm);
+        engine_scene = local;
+        engine_bpm   = bpm;
     }
 
     float in_l[effects::sends][n];

@@ -11,6 +11,9 @@
 //      (one block of latency)
 //   3. the response's tone: little of the band around 60 Hz, 1 kHz through
 //   4. silence in, silence out
+//   5. the tone corners move the wet: a lower low-pass takes the band
+//      around 6 kHz down, a higher high-pass the band around 100 Hz
+//   6. a new low-pass leaves the plate ringing; a new high-pass empties it
 //------------------------------------------------------------------------
 #include <cmath>
 #include <cstdio>
@@ -49,10 +52,14 @@ std::vector<float> plate_response(float decay) {
 // The wet's RMS over the last second of two, for a send of sixteen sines
 // `step` Hz apart from `first`: one sine alone meets one random bin of the
 // plate, sixteen meet its average.
-float wet_rms_of_band(float first, float step) {
+float wet_rms_of_band(
+        float first, float step,
+        float highpass_hz = effects::PlateResponse::default_highpass,
+        float lowpass_hz  = effects::Reverb::default_lowpass) {
     const std::size_t n = 96000; // two seconds at 48 kHz
     effects::Reverb plate;
-    plate.set_decay(0.5f);
+    plate.set_response(0.5f, highpass_hz);
+    plate.set_lowpass(effects::LowPass::coefficient(lowpass_hz));
     std::vector<float> in(n, 0.0f), out_l(n, 0.0f), out_r(n, 0.0f);
     for (int tone = 0; tone < 16; tone++) {
         const float hz = first + step * static_cast<float>(tone);
@@ -106,10 +113,10 @@ int main() {
                     energy, fall);
         check(fall < -55.0 && fall > -59.0,
               "the envelope falls 60 dB across the decay window");
-        // The low-pass at 3.5 kHz keeps about a third of white noise's
+        // The high-pass at 350 Hz takes about an eighth of white noise's
         // power in the reverb's 12 kHz band.
-        check(energy > 0.25 && energy < 0.5,
-              "the tone filters take their share of the unit energy");
+        check(energy > 0.8 && energy < 0.95,
+              "the high-pass takes its share of the unit energy");
 
         // Signs of one size: the noise's energy under the envelope is the
         // envelope's own, the sum of its squares.
@@ -142,7 +149,7 @@ int main() {
     {
         const float decay = 0.5f;
         effects::Reverb rv;
-        rv.set_decay(decay);
+        rv.set_response(decay);
         const std::vector<float> ir = plate_response(decay);
         check(rv.decay() == decay, "the plate takes the decay");
         check(rv.partitions()
@@ -155,7 +162,8 @@ int main() {
         // The reference chain: the impulse, the decimator's low-pass, every
         // second sample.
         effects::LowPass dec;
-        dec.set_corner(10000.0f);
+        dec.set_coefficient(effects::LowPass::coefficient(
+                effects::Reverb::default_lowpass));
         std::vector<float> x24;
         x24.reserve(n / 2);
         for (std::size_t i = 0; i < n; i++) {
@@ -230,6 +238,58 @@ int main() {
             silent = silent && v == 0.0f;
         }
         check(silent, "silence in, silence out");
+    }
+
+    // 5. the tone corners move the wet
+    {
+        const float high_default = effects::PlateResponse::default_highpass;
+        const float low_default  = effects::Reverb::default_lowpass;
+        const float dark = wet_rms_of_band(5970.0f, 4.0f, high_default, 500.0f);
+        const float open =
+                wet_rms_of_band(5970.0f, 4.0f, high_default, 20000.0f);
+        const float full = wet_rms_of_band(70.0f, 4.0f, 20.0f, low_default);
+        const float thin = wet_rms_of_band(70.0f, 4.0f, 2000.0f, low_default);
+        std::printf("  wet RMS around 6 kHz: low-pass at 500 Hz %.4f, at "
+                    "20 kHz %.4f; around 100 Hz: high-pass at 20 Hz %.4f, "
+                    "at 2 kHz %.4f\n",
+                    dark, open, full, thin);
+        check(open > 4.0f * dark,
+              "a low-pass at 500 Hz takes the band around 6 kHz down");
+        check(full > 4.0f * thin,
+              "a high-pass at 2 kHz takes the band around 100 Hz down");
+    }
+
+    // 6. a new low-pass leaves the plate ringing; a new high-pass empties it
+    {
+        const std::size_t period = effects::Reverb::period;
+        auto peak_after          = [period](bool move_lowpass) {
+            effects::Reverb plate;
+            std::vector<float> in(3 * period, 0.0f), out_l(3 * period, 0.0f),
+                    out_r(3 * period, 0.0f);
+            in[0] = 1.0f;
+            plate.process(in.data(), in.data(), out_l.data(), out_r.data(),
+                                   2 * period);
+            if (move_lowpass) {
+                plate.set_lowpass(effects::LowPass::coefficient(500.0f));
+            } else {
+                plate.set_response(effects::Reverb::default_decay, 2000.0f);
+            }
+            plate.process(in.data() + 2 * period, in.data() + 2 * period,
+                                   out_l.data() + 2 * period, out_r.data() + 2 * period,
+                                   period);
+            float peak = 0.0f;
+            for (std::size_t i = 2 * period; i < 3 * period; i++) {
+                peak = std::fmax(peak, std::fabs(out_l[i]));
+            }
+            return peak;
+        };
+        const float ringing = peak_after(true);
+        const float emptied = peak_after(false);
+        std::printf("  wet peak in the block after a new corner: low-pass "
+                    "%.4f, high-pass %.4f\n",
+                    ringing, emptied);
+        check(ringing > 0.001f, "a new low-pass leaves the plate ringing");
+        check(emptied == 0.0f, "a new high-pass empties the plate");
     }
 
     std::printf("\n");

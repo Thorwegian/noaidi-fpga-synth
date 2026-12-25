@@ -8,6 +8,8 @@
 //   3. the feedback: the second left repeat is 0.35 of the first
 //   4. the band-pass: the repeats of 50 Hz die away, a 1 kHz tone survives
 //   5. the Chorus: an impulse comes back 9..15 ms later
+//   6. the quadrature oscillator: after ten minutes still on the unit
+//      circle, at the rate asked for, the cosine a quarter turn ahead
 //------------------------------------------------------------------------
 #include <cmath>
 #include <cstdio>
@@ -57,7 +59,8 @@ int main() {
 
     // 2. the Delay's timing, with the tone filter wide open
     effects::Delay d;
-    d.set_tone(20.0f, 20000.0f);
+    d.set_tone(effects::LowPass::coefficient(20.0f),
+               effects::LowPass::coefficient(20000.0f));
     d.set_times(0.5f, 0.25f);
     d.set_feedback(0.35f);
     // 2.2 s: enough for two 500 ms repeats
@@ -132,6 +135,45 @@ int main() {
         check(near(left, 1.0f, 0.5f) && near(right, 1.0f, 0.5f),
               "the Chorus returns the impulse");
         check(at >= 432 && at <= 720, "the Chorus delay is 9 to 15 ms");
+    }
+
+    // 6. the quadrature oscillator, at the ends of the Chorus's rates
+    for (float hz : {0.05f, 2.0f}) {
+        effects::QuadratureOscillator lfo;
+        lfo.set_step(effects::QuadratureOscillator::step(hz));
+        const bool at_start     = lfo.sine() == 0.0f && lfo.cosine() == 1.0f;
+        const std::size_t count = 600 * 48000; // ten minutes
+        std::size_t rises = 0, first = 0, last = 0;
+        float off_circle = 0.0f, cosine_at_rise = 1.0f;
+        float before = lfo.sine();
+        for (std::size_t i = 0; i < count; i++) {
+            lfo.advance();
+            if (i % 16 == 15) {
+                lfo.settle();
+            }
+            if (before < 0.0f && lfo.sine() >= 0.0f) {
+                first = rises == 0 ? i : first;
+                last  = i;
+                rises++;
+                cosine_at_rise = std::fmin(cosine_at_rise, lfo.cosine());
+            }
+            before     = lfo.sine();
+            off_circle = std::fmax(off_circle,
+                                   std::fabs(lfo.cosine() * lfo.cosine()
+                                             + lfo.sine() * lfo.sine() - 1.0f));
+        }
+        const float period = static_cast<float>(last - first)
+                             / static_cast<float>(rises - 1) / 48000.0f;
+        std::printf("  oscillator at %.2f Hz: period %.4f s over %zu turns, "
+                    "%.1e off the circle at the worst\n",
+                    hz, period, rises - 1, off_circle);
+        check(at_start, "the oscillator starts at sine 0, cosine 1");
+        check(std::fabs(period * hz - 1.0f) < 0.005f,
+              "the oscillator keeps the rate asked for");
+        check(off_circle < 1e-4f,
+              "the oscillator stays on the unit circle for ten minutes");
+        check(cosine_at_rise > 0.999f,
+              "the cosine is at its top where the sine rises through zero");
     }
 
     std::printf("\n");

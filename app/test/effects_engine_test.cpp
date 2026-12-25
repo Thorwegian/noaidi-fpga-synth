@@ -10,6 +10,14 @@
 //   4. an idle send (off) returns silence
 //   5. the Reverb's defaults, and a send through it is not silent
 //   6. one Reverb: a send that takes it takes it from the other
+//   7. the tone corners: their scales' ends, and the defaults near the
+//      corners the effects had when they were fixed
+//   8. the Delay's corners reach its loop: a low low-pass rounds the echo
+//      off, a high high-pass takes its body away
+//   9. the plate's new response waits until its decay has been still for
+//      250 ms, and a further change starts the wait again
+//  10. the Chorus's rate reaches its LFO: at the fastest rate an impulse
+//      comes back later than at the slowest
 //------------------------------------------------------------------------
 #include <cmath>
 #include <cstdio>
@@ -181,6 +189,132 @@ int main() {
         scene.select(0, effects::Id::delay);
         check(scene.send[1].effect == effects::Id::reverb,
               "selecting a Delay leaves the other send's Reverb running");
+    }
+
+    // 7. the tone corners' scales and defaults
+    {
+        auto near = [](float value, float wanted) {
+            return std::fabs(value / wanted - 1.0f) < 0.02f;
+        };
+        check(near(effects::lowpass_from_param(0), 500.0f)
+                      && near(effects::lowpass_from_param(127), 20000.0f),
+              "the low-pass runs from 500 Hz to 20 kHz");
+        check(near(effects::highpass_from_param(0), 20.0f)
+                      && near(effects::highpass_from_param(127), 2000.0f),
+              "the high-pass runs from 20 Hz to 2 kHz");
+        effects::Scene scene; // Reverb on send 1, Delay on send 2
+        const effects::SendState &plate = scene.send[0];
+        const effects::SendState &echo  = scene.send[1];
+        check(near(effects::lowpass_from_param(
+                           echo.param[effects::delay_param_lowpass]),
+                   effects::Delay::default_lowpass)
+                      && near(effects::highpass_from_param(
+                                      echo.param
+                                              [effects::delay_param_highpass]),
+                              effects::Delay::default_highpass),
+              "the Delay's default corners are 5 kHz and 300 Hz");
+        check(near(effects::lowpass_from_param(
+                           plate.param[effects::reverb_param_lowpass]),
+                   effects::Reverb::default_lowpass)
+                      && near(effects::highpass_from_param(
+                                      plate.param
+                                              [effects::reverb_param_highpass]),
+                              effects::PlateResponse::default_highpass),
+              "the Reverb's default corners are 3.5 kHz and 350 Hz");
+    }
+
+    // 8. the Delay's corners reach its loop. The right echo of an impulse
+    //    on send 2 comes back at 250 ms (frame 12000).
+    {
+        auto right_echo = [](int param, uint8_t value) {
+            effects::Scene scene;
+            effects::select_effect(scene.send[0], effects::Id::off);
+            scene.send[1].param[param] = value;
+            effects::Engine engine;
+            engine.configure(scene, 120.0f);
+            return run(engine, 800, 1).right;
+        };
+        std::size_t at        = 0;
+        const float peak_dark = peak_at(
+                right_echo(effects::delay_param_lowpass, 0), 12000, 12480, at);
+        const float peak_open =
+                peak_at(right_echo(effects::delay_param_lowpass, 127), 12000,
+                        12480, at);
+        auto body = [](const std::vector<float> &wet) {
+            float sum = 0.0f;
+            for (std::size_t i = 12000; i < 12480; i++) {
+                sum += wet[i];
+            }
+            return sum;
+        };
+        const float body_full =
+                body(right_echo(effects::delay_param_highpass, 0));
+        const float body_thin =
+                body(right_echo(effects::delay_param_highpass, 127));
+        std::printf("  delay echo: peak %.3f with the low-pass at 500 Hz, "
+                    "%.3f at 20 kHz; sum over 10 ms %.3f with the high-pass "
+                    "at 20 Hz, %.3f at 2 kHz\n",
+                    peak_dark, peak_open, body_full, body_thin);
+        check(peak_open > 5.0f * peak_dark,
+              "the Delay's low-pass at 500 Hz rounds the echo off");
+        check(body_full > 0.2f && std::fabs(body_thin) < 0.02f,
+              "the Delay's high-pass at 2 kHz takes the echo's body away");
+    }
+
+    // 9. the plate's new response waits for a still decay. A new response
+    //    empties the plate, so the wet of an impulse rings until it is
+    //    built and is silent after.
+    {
+        const std::size_t hold = effects::Engine::response_hold / chunk;
+        effects::Scene scene; // Reverb on send 1
+        effects::Engine engine;
+        run(engine, 400); // the impulse, and the plate rings
+        auto rings_after = [&engine](std::size_t chunks) {
+            std::vector<float> zeros(chunk, 0.0f), left(chunk), right(chunk);
+            const float *in[2] = {zeros.data(), zeros.data()};
+            float peak         = 0.0f;
+            for (std::size_t c = 0; c < chunks; c++) {
+                engine.process(in, in, left.data(), right.data());
+                for (float v : left) {
+                    peak = std::fmax(peak, std::fabs(v));
+                }
+            }
+            return peak > 0.0f;
+        };
+        scene.send[0].param[effects::reverb_param_decay] = 60;
+        engine.configure(scene, 120.0f);
+        const bool held = rings_after(hold - 10);
+        scene.send[0].param[effects::reverb_param_decay] = 61;
+        engine.configure(scene, 120.0f);
+        const bool held_anew = rings_after(hold - 10);
+        rings_after(10); // the wait ends in here
+        const bool built = !rings_after(10);
+        check(held, "the plate rings on while its decay is not yet still");
+        check(held_anew, "a further change starts the wait again");
+        check(built, "the new response is built 250 ms after the last change");
+    }
+
+    // 10. the Chorus's rate reaches its LFO. The left line's delay is
+    //     12 ms and 3 ms times the LFO's sine, which has turned further
+    //     by the time a faster LFO's impulse is read.
+    {
+        auto returns_at = [](uint8_t rate) {
+            effects::Scene scene;
+            effects::select_effect(scene.send[0], effects::Id::chorus);
+            effects::select_effect(scene.send[1], effects::Id::off);
+            scene.send[0].param[effects::chorus_param_rate] = rate;
+            effects::Engine engine;
+            engine.configure(scene, 120.0f);
+            std::size_t at = 0;
+            peak_at(run(engine, 60).left, 400, 800, at);
+            return at;
+        };
+        const std::size_t slow = returns_at(0);
+        const std::size_t fast = returns_at(127);
+        std::printf("  chorus impulse back at frame %zu at the slowest rate, "
+                    "%zu at the fastest\n",
+                    slow, fast);
+        check(fast >= slow + 10, "the Chorus's rate reaches its LFO");
     }
 
     std::printf("\n");
