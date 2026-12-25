@@ -12,6 +12,14 @@
 
 - Agents write canonical C++ with the STL, *never* janky C hacks (C-style buffer juggling, sentinel values). C++ where it protects (RAII, std::string/std::string_view, std::optional, strong types, no raw buffers); a libc or POSIX call where it is the precise tool for the job (strcasestr, fsync, rename): chip (newlib) and host (glibc) are both POSIX. C code that does not conform goes on the agent's task list: agents *will* port C modules to C++ at every chance (dependencies excepted).
 
+- Check what the processor does before using a function. The ESP32-S3's FPU has no transcendental functions (sine, cosine, exponential, power, logarithm): none where samples, chunks or messages are processed.
+
+- Check the Espressif DSP library (esp-dsp) for a function before writing one.
+
+- No coefficient is computed in a tight loop.
+
+- A reboot under load says the code needs improving. No workaround that hides it.
+
 - Avoid `double`; the ESP32-S3 has no double FPU: "These calculations are emulated in software and are very slow" (https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-guides/performance/speed.html).
 
 - Code in C-like languages is formatted in the style of the Oracle Java API Documentation.
