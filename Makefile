@@ -8,6 +8,9 @@
 #   make pack       synthesize + place/route -> rtl/pack.fs
 #   make sram       load pack.fs into FPGA SRAM (volatile, fast)
 #   make flash      write pack.fs to FPGA flash (persistent)
+#   make fpga-clock set the FPGA module's clock generator to the design's
+#                   clock and store it (tools/lab/board_clock.py): a new
+#                   board needs it once
 #   make fw         build the ESP32 firmware, then warn of every function of
 #                   app/main that neither the firmware nor the csp tool
 #                   links, oldest first (tools/firmware/unused_functions.py)
@@ -82,8 +85,13 @@ IDF ?= $(CURDIR)/tools/esp_idf.sh idf.py
 STORAGE_IMAGE = python3 tools/storage/storage_image.py
 # The console port, the CH343 in the module's socket marked COM. Its name is
 # not stable (the USB device adds an ACM port of its own), so the by-id name
-# comes first; the ACM/usbmodem globs are the fallback.
+# comes first; the ACM/usbmodem globs are the fallback. idf.py and the
+# storage tool take the port from the environment: without it they try
+# every serial port, the FPGA module's two before this one.
 ESPPORT ?= $(firstword $(wildcard /dev/serial/by-id/usb-1a86_USB_Single_Serial_*-if00 /dev/ttyACM* /dev/cu.usbmodem*))
+ifneq ($(ESPPORT),)
+export ESPPORT
+endif
 HOST_CC  ?= cc
 HOST_CXX ?= c++
 HOST_DIR  = app/build/host
@@ -148,6 +156,10 @@ sram:
 
 flash:
 	$(MAKE) -C rtl flash
+
+fpga-clock:
+	python3 tools/lab/board_clock.py --design
+	@echo "now restart the ESP32 (its reset button), so the engine link writes its image again"
 
 tools:
 	scripts/tools.sh install
@@ -257,4 +269,4 @@ fw-storage-read:
 clean:
 	$(MAKE) -C rtl clean
 
-.PHONY: all tools tools-check tools-upgrade sim pack sram flash fw fw-flash fw-monitor fw-console fw-test csp csp-test format format-check fw-storage-flash fw-storage-write fw-storage-read clean
+.PHONY: all tools tools-check tools-upgrade sim pack sram flash fpga-clock fw fw-flash fw-monitor fw-console fw-test csp csp-test format format-check fw-storage-flash fw-storage-write fw-storage-read clean

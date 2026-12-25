@@ -182,7 +182,7 @@ MIDI in ──► ESP32-S3 ──SPI master──► Tang Nano 20K (GW2AR-18C)
   band as inharmonic mirrors, or stand above it as images.
 - Sample rate **96 kHz**; SYSCLK **73.728 MHz = 768 × 96 kHz**, from
   the board's MS5351 CLK0 on FPGA package pin 10.
-- Per-board one-time setup: `pll_clk O0=73728K -s` (whole kHz only —
+- Per-board one-time setup, `make fpga-clock`: `pll_clk O0=73728K -s` (whole kHz only —
   decimal-M is invalid syntax; the `-s` is load-bearing: without it
   the setting reverts on the next power blip) on the BL616
   console (Ctrl+X Ctrl+C Enter at 115200). A board without this has

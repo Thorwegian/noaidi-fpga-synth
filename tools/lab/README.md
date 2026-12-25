@@ -226,7 +226,7 @@ Board, acceptance and measurement (`tools/lab/`):
 | `board.py` | console commands in, replies out (above) |
 | `acceptance.py` | the three acceptances of a bitstream on the board, as one run: the boot's self-test, `csp verify`, and each baseline loaded by Bank Select and Program Change, checked on the console and recorded; the limiter's reduction polled through each take and reported for the triad |
 | `chip_check.py` | the chip check's board half: the co-simulation's method on silicon |
-| `board_clock.py` | the board's system clock from the BL616 CLI on `/dev/ttyUSB1`, no rebuild |
+| `board_clock.py` | the board's system clock from the BL616 CLI (the FPGA module's second serial port, found by its by-id name), no rebuild; `make fpga-clock` is its `--design` |
 | `usb_midi_pass.py` | the whole pass over the USB cable: every message a player sends, the wedge cases, and the round trip |
 | `lfo_probe.py` | what an LFO does to the pitch: a sine, one note near a kilohertz, the shape named and the swing in semitones; `--plot` draws it |
 | `esp32s3_probe/` | an ESP-IDF probe for ESP32-S3 boards: chip, memory, pin scan, PSRAM speed, Wi-Fi, the RGB LED (`docs/yd_esp32_s3.md` in noaidi-fpga-synth-kicad) |
