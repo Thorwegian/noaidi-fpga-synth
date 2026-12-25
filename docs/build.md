@@ -11,6 +11,7 @@ make sim         # full gateware sim suite in Verilator (make -j4 sim to paralle
 make pack        # synthesize + place/route -> rtl/pack.fs
 make sram        # load bitstream into FPGA SRAM (volatile, fast)
 make flash       # write bitstream to FPGA flash (persistent)
+make fpga-clock  # set and store the FPGA module's clock (a new board, once)
 make fw          # build the ESP32 firmware
 make fw-flash    # build + flash the firmware (port must be free)
 make fw-monitor  # attach the IDF serial monitor (boot log, crash decoding)
@@ -42,7 +43,8 @@ A new board needs two things once.
 **The Tang Nano's clock.** The MS5351 must be programmed or pin 10 runs
 at the wrong frequency — everything then *seems* to work except
 audio rates, and SPDIF shows carrier-but-no-lock; a gateware PLL is
-never the workaround. Connect to the BL616
+never the workaround. `make fpga-clock` sets it and stores it, then
+restart the ESP32. By hand: connect to the BL616
 CLI at 115200 baud (Ctrl+X Ctrl+C Enter) and run the command below.
 The value must be whole kilohertz — an `M` suffix with a decimal
 point is invalid syntax for this command — and `-s` is what makes it
