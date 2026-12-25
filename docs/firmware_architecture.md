@@ -274,7 +274,9 @@ that asked for it.
 **The sound card.** `usb_audio` is the audio function: two channels of 16
 bits at 48 kHz each way. What the computer records is the synth's output, the
 pair the TDM bus carries, and what it plays joins the effects' wet on the
-return line, and so the mix at the master limiter's input. A full-scale sample
+return line, and so the mix at the master limiter's input, after the FPGA's
+output low-pass: the effects' wet carries that filter's twin
+(`effects_engine.hpp`), the playback goes in as it is. A full-scale sample
 from the computer is the output's full scale there. The TDM task is the one
 caller of both directions, a chunk of 16 frames at a time: the bus's clock is
 the audio's.

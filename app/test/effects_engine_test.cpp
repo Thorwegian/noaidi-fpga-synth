@@ -18,6 +18,9 @@
 //      250 ms, and a further change starts the wait again
 //  10. the Chorus's rate reaches its LFO: at the fastest rate an impulse
 //      comes back later than at the slowest
+//  11. the wet sum goes back through the output low-pass's twin: the
+//      twin's step is the FPGA's filter's at every second of its samples,
+//      and an echo's tail falls by the twin's pole
 //------------------------------------------------------------------------
 #include <cmath>
 #include <cstdio>
@@ -170,8 +173,9 @@ int main() {
         }
         std::printf("  reverb: wet peak over 300 chunks %.4f\n", peak);
         // The plate spreads the impulse's energy over the whole decay as
-        // noise: the wet's peak is a few hundredths of the impulse.
-        check(peak > 0.01f, "a send through the Reverb comes back in the wet");
+        // noise, and the output low-pass's twin rounds it off: the wet's
+        // peak is about a hundredth of the impulse.
+        check(peak > 0.005f, "a send through the Reverb comes back in the wet");
     }
 
     // 6. one Reverb: a send that takes it takes it from the other, and
@@ -263,7 +267,8 @@ int main() {
 
     // 9. the plate's new response waits for a still decay. A new response
     //    empties the plate, so the wet of an impulse rings until it is
-    //    built and is silent after.
+    //    built and is silent after: 180 dB under the impulse or less, once
+    //    the output low-pass's twin has let go of the plate's last sample.
     {
         const std::size_t hold = effects::Engine::response_hold / chunk;
         effects::Scene scene; // Reverb on send 1
@@ -279,7 +284,7 @@ int main() {
                     peak = std::fmax(peak, std::fabs(v));
                 }
             }
-            return peak > 0.0f;
+            return peak > 1e-9f;
         };
         scene.send[0].param[effects::reverb_param_decay] = 60;
         engine.configure(scene, 120.0f);
@@ -287,7 +292,7 @@ int main() {
         scene.send[0].param[effects::reverb_param_decay] = 61;
         engine.configure(scene, 120.0f);
         const bool held_anew = rings_after(hold - 10);
-        rings_after(10); // the wait ends in here
+        rings_after(20); // the wait ends in here, and the twin's tail
         const bool built = !rings_after(10);
         check(held, "the plate rings on while its decay is not yet still");
         check(held_anew, "a further change starts the wait again");
@@ -315,6 +320,48 @@ int main() {
                     "%zu at the fastest\n",
                     slow, fast);
         check(fast >= slow + 10, "the Chorus's rate reaches its LFO");
+    }
+
+    // 11. the output low-pass's twin. The FPGA's filter moves an eighth of
+    //     the way to its input at every 96 kHz sample; held at 1.0 it
+    //     stands at 1 - (7/8)^n after n of them, and the twin stands there
+    //     after half as many of its own.
+    {
+        effects::LowPass twin;
+        twin.set_coefficient(effects::output_lowpass_coefficient);
+        float fpga     = 0.0f;
+        float furthest = 0.0f;
+        for (int sample = 0; sample < 64; sample++) {
+            for (int step = 0; step < 2; step++) {
+                fpga += (1.0f - fpga) / 8.0f;
+            }
+            furthest =
+                    std::fmax(furthest, std::fabs(twin.process(1.0f) - fpga));
+        }
+        std::printf("  output low-pass's twin: furthest from the FPGA's step "
+                    "%.2g\n",
+                    furthest);
+        check(furthest < 1e-6f,
+              "the twin's step is the FPGA's output low-pass's at 48 kHz");
+
+        // The Delay's right echo with its own corners wide (20 kHz, 20 Hz)
+        // is all but one sample, so what follows its peak is the twin's
+        // tail: each sample 49/64 of the one before.
+        effects::Scene scene;
+        effects::select_effect(scene.send[0], effects::Id::off);
+        scene.send[1].param[effects::delay_param_lowpass]  = 127;
+        scene.send[1].param[effects::delay_param_highpass] = 0;
+        effects::Engine engine;
+        engine.configure(scene, 120.0f);
+        const std::vector<float> echo = run(engine, 800, 1).right;
+        std::size_t at                = 0;
+        const float peak              = peak_at(echo, 12000, 12480, at);
+        const float fall              = echo[at + 2] / echo[at + 1];
+        std::printf("  delay echo through the twin: peak %.3f, then falling "
+                    "by %.3f a sample\n",
+                    peak, fall);
+        check(std::fabs(fall - 49.0f / 64.0f) < 0.02f,
+              "the wet sum goes back through the output low-pass's twin");
     }
 
     std::printf("\n");

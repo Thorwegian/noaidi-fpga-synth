@@ -4,8 +4,9 @@
 // License: CERN-OHL-S v2
 //
 // The bus's chunks are 48 kHz, the effects' own rate: each send's stereo
-// pair goes into its effect as it arrives and the wet sum goes back as it
-// is. A chunk is 16 frames, a third of a millisecond.
+// pair goes into its effect as it arrives and the wet sum goes back
+// through the output low-pass's twin. A chunk is 16 frames, a third of a
+// millisecond.
 #pragma once
 
 #include <algorithm>
@@ -39,6 +40,16 @@ struct ParameterTables {
     }
 };
 
+// The output low-pass's twin. The FPGA's output low-pass
+// (rtl/dsp/output_lpf.sv) filters the voices' mix and not the return, so
+// the wet sum takes the same pole here. That filter moves an eighth of the
+// way to its input at every 96 kHz sample, and a sample of this rate is two
+// of those steps.
+constexpr float output_lowpass_step_96k = 1.0f / 8.0f;
+constexpr float output_lowpass_coefficient =
+        1.0f
+        - (1.0f - output_lowpass_step_96k) * (1.0f - output_lowpass_step_96k);
+
 class Engine {
 public:
     static constexpr std::size_t frames = 16;
@@ -55,6 +66,9 @@ public:
             select_effect(slot, Id::off);
         }
         configure(Scene(), 120.0f);
+        for (LowPass &channel : output_lowpass_) {
+            channel.set_coefficient(output_lowpass_coefficient);
+        }
         // Nothing rings yet: the plate takes its numbers without the hold.
         reverb_.set_lowpass(tables_.lowpass[plate_lowpass_]);
         build_response();
@@ -137,8 +151,8 @@ public:
         return bpm_;
     }
 
-    // One chunk: each send's stereo floats in, the wet sum out, overwritten
-    // (`frames` of each).
+    // One chunk: each send's stereo floats in, the wet sum out through the
+    // output low-pass's twin, overwritten (`frames` of each).
     void process(const float *const send_left[sends],
                  const float *const send_right[sends], float *wet_left,
                  float *wet_right) {
@@ -179,6 +193,10 @@ public:
             reverb_.process(plate_left.data(), plate_right.data(), wet_left,
                             wet_right, frames);
         }
+        for (std::size_t i = 0; i < frames; i++) {
+            wet_left[i]  = output_lowpass_[0].process(wet_left[i]);
+            wet_right[i] = output_lowpass_[1].process(wet_right[i]);
+        }
     }
 
     void reset() {
@@ -187,6 +205,9 @@ public:
             chorus_[s].reset();
         }
         reverb_.reset();
+        for (LowPass &channel : output_lowpass_) {
+            channel.reset();
+        }
     }
 
 private:
@@ -202,6 +223,7 @@ private:
     Delay delay_[sends];
     Chorus chorus_[sends];
     Reverb reverb_;
+    LowPass output_lowpass_[2]; // left, right
     bool reverb_used_ = false;
     // The plate's parameters as the scene has them, and for how many
     // frames its response has been asked for.

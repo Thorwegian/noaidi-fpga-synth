@@ -32,7 +32,7 @@ module tb_output_lpf;
     logic signed [23:0] in = 0;
     wire  signed [23:0] out;
 
-    output_lpf #(.SHIFT(3)) dut (
+    output_lpf #(.WIDTH(24), .SHIFT(3)) dut (
         .clk(clk), .rst_n(rst_n), .tick(tick), .in(in), .out(out));
 
     integer errors = 0;

@@ -275,23 +275,32 @@ module top (
     );
 
     //----------------------------------------------------------------
-    // The post-mix chain: the effects return joins the mix at
-    // the master limiter's input, then the limiter with the output clip
-    // (master_limiter.sv), then the output low-pass, each taking and
-    // publishing a stereo sample at the tick.
+    // The post-mix chain: the output low-pass on the voices' mix
+    // (output_lpf.sv: one-pole 6 dB/oct, corner ≈ 2 kHz, settling to
+    // exact zero on silence), then the effects return joins at the
+    // master limiter's input, then the limiter with the output clip
+    // (master_limiter.sv), each taking and publishing a stereo sample
+    // at the tick. The limiter is last, so its ceiling holds at the
+    // outputs.
     //
     // The return has the sends' format (Q18.14); the mix is Q4.14 +
-    // guard, the same 14 fraction bits, so the two add as they stand
-    // and the limiter clamps the sum with the dry mix. The sum is
-    // registered at the tick, so the add and the clamp end in a flop of
-    // their own and not in the limiter's multiplier: the mix the
-    // limiter takes is one sample behind mix_left, one more sample of
-    // latency through the post-mix chain for the dry and the wet alike.
-    // The return line carries what the ESP32 adds, its effects' output
-    // and the USB sound card's playback; the mix is never on it.
+    // guard, the same 14 fraction bits, before the low-pass and after
+    // it, so the two add as they stand and the limiter clamps the sum
+    // with the dry mix. The sum is registered at the tick, so the add
+    // and the clamp end in a flop of their own and not in the limiter's
+    // multiplier: the low-pass is a sample and the register one more
+    // through the post-mix chain for the dry mix, and the return meets
+    // the register alone. The return line carries what the ESP32 adds,
+    // its effects' output and the USB sound card's playback; the mix is
+    // never on it, and the low-pass is not on the return: the ESP32
+    // filters its effects itself.
     //----------------------------------------------------------------
-    wire signed [synth_pkg::SUM_W:0] mixed_left  = (synth_pkg::SUM_W + 1)'(mix_left) + (synth_pkg::SUM_W + 1)'(return_left);
-    wire signed [synth_pkg::SUM_W:0] mixed_right = (synth_pkg::SUM_W + 1)'(mix_right) + (synth_pkg::SUM_W + 1)'(return_right);
+    logic signed [25:0] filtered_left, filtered_right;
+    output_lpf #(.WIDTH(26), .SHIFT(3)) u_lpf_l (.clk (sysclk), .rst_n (rst_n), .tick (sample_tick), .in (mix_left),  .out (filtered_left));
+    output_lpf #(.WIDTH(26), .SHIFT(3)) u_lpf_r (.clk (sysclk), .rst_n (rst_n), .tick (sample_tick), .in (mix_right), .out (filtered_right));
+
+    wire signed [synth_pkg::SUM_W:0] mixed_left  = (synth_pkg::SUM_W + 1)'(filtered_left) + (synth_pkg::SUM_W + 1)'(return_left);
+    wire signed [synth_pkg::SUM_W:0] mixed_right = (synth_pkg::SUM_W + 1)'(filtered_right) + (synth_pkg::SUM_W + 1)'(return_right);
     logic signed [25:0] master_left, master_right;
     always_ff @(posedge sysclk or negedge rst_n) begin
         if (!rst_n) begin
@@ -318,8 +327,8 @@ module top (
     //----------------------------------------------------------------
     // The sum the outputs carry: the limited mix, or the effects send
     // CTRL names in its place, for the lab: a send has no other way to
-    // the ear. A send never meets the master limiter, so it goes
-    // round it: the sample's full scale is the sum's 8.0, a partial's own
+    // the ear. A send meets neither the output low-pass nor the master
+    // limiter, so it goes round both: the sample's full scale is the sum's 8.0, a partial's own
     // rail, with every bit of the sum's fraction, and it is clipped
     // there. That is sixteen times the mix's full scale, so a send is
     // heard 24 dB under its part in the mix. The effects return, which
@@ -383,17 +392,9 @@ module top (
     always_ff @(posedge sysclk) tone_sine <= tone_sine_lut[tone_phase[23:14]];
     wire signed [23:0] tone_sample = {tone_sine, 8'b0};
 
-    //----------------------------------------------------------------
-    // Output low-pass (output_lpf.sv): one-pole 6 dB/oct on the mix,
-    // corner ≈ 2 kHz, settling to exact zero on silence; before the
-    // test-tone mux, so the purity reference stays unfiltered
-    //----------------------------------------------------------------
-    logic signed [23:0] lpf_l, lpf_r;
-    output_lpf #(.SHIFT(3)) u_lpf_l (.clk (sysclk), .rst_n (rst_n), .tick (sample_tick), .in (sample_left),  .out (lpf_l));
-    output_lpf #(.SHIFT(3)) u_lpf_r (.clk (sysclk), .rst_n (rst_n), .tick (sample_tick), .in (sample_right), .out (lpf_r));
-
-    wire signed [23:0] out_left  = test_tone_sync ? tone_sample : lpf_l;
-    wire signed [23:0] out_right = test_tone_sync ? tone_sample : lpf_r;
+    // The outputs' pair: the sum above, or the test tone in its place.
+    wire signed [23:0] out_left  = test_tone_sync ? tone_sample : sample_left;
+    wire signed [23:0] out_right = test_tone_sync ? tone_sample : sample_right;
 
     //----------------------------------------------------------------
     // 96 kHz S/PDIF transmitter (pin 27, the listening path) and the I2S master

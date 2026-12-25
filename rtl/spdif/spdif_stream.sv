@@ -48,7 +48,7 @@ module spdif_stream (
     input  wire [35:0] probe_pair,      // the probe's pair as of the last pass: {even, odd}
     input  wire [11:0] probe_register,  // the register the pair was read at, csp_pkg::ADDRESS_W bits (the dump walks DMEM's two files)
     input  wire [17:0] sink_word,       // the sink word at the probe's address, as the partials read it
-    input  wire signed [23:0] mix_left, // the partial pipeline's mix, before the output low-pass
+    input  wire signed [23:0] mix_left, // the sum the outputs carry (top.sv): the limited mix, or the monitor's choice
     input  wire signed [23:0] mix_right,
     output logic [31:0] word,           // the word for this sample
     output logic [15:0] frames_sent,    // frames completed since reset

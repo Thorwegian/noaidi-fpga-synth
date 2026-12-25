@@ -57,10 +57,10 @@ flowchart TD
         CSP --> SINKS["sink area<br/>1024 words × 2 pages"]
         PTR --> PIPE["Partial pipeline — 256 partials,<br/>one per two cycles:<br/>osc → SVF → SVF → gain → mix"]
         SINKS --> PIPE
-        PIPE --> LIM["master limiter + clip"]
-        LIM --> LPF["output low-pass"]
-        LPF --> OUT96["96 kHz S/PDIF + I2S master"]
-        LPF --> DEC["half-band resampler ÷ 2"]
+        PIPE --> LPF["output low-pass"]
+        LPF --> LIM["master limiter + clip"]
+        LIM --> OUT96["96 kHz S/PDIF + I2S master"]
+        LIM --> DEC["half-band resampler ÷ 2"]
         DEC --> OUT48["48 kHz S/PDIF (pin 86, the lab's TOSLINK)"]
         STREAM["data stream (CTRL[3])"] --> OUT48
     end
@@ -163,9 +163,10 @@ commit bit. Every `CTRL` write sets every level: pass the hold, the test
 tone, the stream and the monitor along with a swap.
 
 `CTRL[8:7]` puts an effects send on the outputs in place of the mix, for the
-lab: a send has no other way to the ear. It goes round the master
-limiter, which a send never meets: the sample's full scale is the sum's
-8.0, clipped there, then through the same low-pass, DAC and S/PDIF. The
+lab: a send has no other way to the ear. It goes round the output
+low-pass and the master limiter, which a send never meets: the sample's
+full scale is the sum's 8.0, clipped there, then through the same DAC
+and S/PDIF. The
 mix's full scale is 0.5, so a send is heard 24 dB under its part in the mix.
 The effects return, the pair the TDM bus brings in (`design.md`, Audio
 outputs), joins the mix before the master limiter; 3 puts it alone on

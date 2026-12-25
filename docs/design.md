@@ -299,8 +299,11 @@ release never balance against each other. It replaced `reso_att_lut`, an
 attenuation by the resonance code alone.
 
 **The post-mix chain** (`top.sv`): blocks that each take and
-publish a stereo sample at the tick, an insert chain. First the master
-limiter with the output clip (`master_limiter.sv`): a feedback peak
+publish a stereo sample at the tick, an insert chain. First the output
+low-pass on the voices' mix (Audio outputs, below), then the effects
+return joins, and last the master
+limiter with the output clip (`master_limiter.sv`), so that its ceiling
+holds at the outputs: a feedback peak
 limiter modelled on the 1176's sidechain
 minus the FET's curve. The output's peak (max of |L|, |R|, before the
 clip) drives a linear gain whose log integrates the overshoot
@@ -315,8 +318,7 @@ them. Feedback means the first samples of a step over the threshold
 reach the clip (`sat24`, the guaranteed catch: 17 samples from 16 dB
 over) and the detector follows the rectified waveform inside a low
 note's cycle, the 1176's own traits; a comparator with a fixed step was
-tried first and limit-cycles. Then the output low-pass, then the
-half-band tap. The gain is published linear on `DIAG_LIMITER`; the
+tried first and limit-cycles. Then the half-band tap. The gain is published linear on `DIAG_LIMITER`; the
 firmware takes the log for its health line and the console's meter.
 
 **State RAM**: semi dual-ported BSRAM. A state is read at the stage
@@ -474,11 +476,16 @@ subtract = linear scaling) and just gains a sensitivity amount.
   for 250 ms; every other effect parameter follows at once. The bring-up sources still answer to the console:
   `tdm echo send1|send2|off|probe`, delayed by `tdm delay <ms>` (0 to
   1000).
-- **Output low-pass** (`output_lpf.sv`): a one-pole 6 dB/oct lowpass on the mix,
-  `out += (in − out) >>> 3` at 96 kHz → corner ≈ 2 kHz — the
+- **Output low-pass** (`output_lpf.sv`): a one-pole 6 dB/oct lowpass on the
+  voices' mix, `out += (in − out) >>> 3` at 96 kHz → corner ≈ 2 kHz — the
   warm/vintage stop. The shift is ear-tuned: `>>> 4` (~950 Hz) is too
-  dark, `>>> 2` (~4.4 kHz) too bright. Sits before the test-tone mux
-  so the purity reference stays unfiltered.
+  dark, `>>> 2` (~4.4 kHz) too bright. It sits ahead of the master
+  limiter, in the mix's own word (Q4.14 + guard), and the effects return
+  joins after it: the ESP32 puts the same corner on its effects' wet sum
+  (`effects_engine.hpp`, a one-pole at 48 kHz, within 0.5 dB of this one
+  to 10 kHz and 2 dB brighter at 20 kHz), and what a computer plays to
+  the USB sound card is not filtered. The test tone replaces the outputs'
+  pair after the limiter, so the purity reference is unfiltered.
 
 ## Planned work
 

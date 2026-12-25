@@ -1,7 +1,8 @@
 //------------------------------------------------------------------------
-// master_limiter.sv -- the master limiter and the output clip, the first
-// block of the post-mix chain: the pipeline's raw Q4.14 stereo
-// sum in, the limited Q0.24 pair out, once a sample.
+// master_limiter.sv -- the master limiter and the output clip, the last
+// block of the post-mix chain: the low-passed mix with the effects
+// return, a Q4.14 stereo sum, in, the limited Q0.24 pair out, once a
+// sample.
 //
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
