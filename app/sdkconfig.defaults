@@ -23,6 +23,14 @@ CONFIG_SPIRAM_USE_MALLOC=y
 # (the reverb's FFT blocks among them) on core 1. State shared across the
 # two is either behind a spinlock (the effects scene, the tempo clock) or
 # passed by queue (the sends and the wet return, tdm_link.cpp).
+#
+# The two cores share one instruction cache and one data cache, in front of
+# the flash and the PSRAM, and both are at their largest (ESP-IDF's defaults
+# are half of each). At the defaults the effects on core 1 take a quarter
+# longer over a chunk while core 0 handles network packets, and the reverb's
+# wet return then arrives late.
+CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+CONFIG_ESP32S3_DATA_CACHE_64KB=y
 
 # The console is on the module's CH343 USB-to-UART bridge, the socket marked
 # COM: UART0 on GPIO43 and GPIO44 at 115200, the rate the ROM prints its boot
@@ -45,12 +53,14 @@ CONFIG_TINYUSB_NET_MODE_NCM=y
 CONFIG_TINYUSB_CDC_ENABLED=n
 CONFIG_TINYUSB_MSC_ENABLED=n
 
-# The network on that socket (usb_network.cpp). lwIP's task runs below every
-# task that carries a note or a sample (the MIDI inputs and the voice
-# allocator, at 5, are the lowest of them): a packet is never handled at the
-# cost of the sound. The firmware has its own DHCP server
-# (dhcp_server_core.hpp), so ESP-IDF's is left out.
+# The network on that socket (usb_network.cpp). lwIP's task runs on core 0,
+# with the rest of the control side, and below every task that carries a
+# note or a sample (the MIDI inputs and the voice allocator, at 5, are the
+# lowest of them): a packet is never handled at the cost of the sound. The
+# firmware has its own DHCP server (dhcp_server_core.hpp), so ESP-IDF's is
+# left out.
 CONFIG_LWIP_TCPIP_TASK_PRIO=4
+CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
 CONFIG_LWIP_DHCPS=n
 
 # BLE MIDI: NimBLE peripheral hosting the standard

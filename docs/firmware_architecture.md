@@ -291,9 +291,13 @@ version 15 uses only the `ethN` names.
 `http_server` is ESP-IDF's HTTP server on that interface. It answers
 `GET /` with "Hello, World".
 
-lwIP's task runs at priority 4 and the HTTP server's at 3, below every task
-that carries a note or a sample: the network is served from what the sound
-leaves over.
+lwIP's task runs at priority 4 and the HTTP server's at 3, both on core 0 and
+below every task that carries a note or a sample: the network is served from
+what the sound leaves over. Priority does not cover the caches, which the two
+cores share: the instruction cache and the data cache are at their largest
+(32 KiB and 64 KiB, `sdkconfig.defaults`), because at ESP-IDF's defaults of
+half that the effects on core 1 take a quarter longer over a chunk while
+core 0 handles packets, and the reverb's wet return arrives late.
 
 ## Case light
 

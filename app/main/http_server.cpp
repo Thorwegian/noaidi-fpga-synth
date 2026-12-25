@@ -17,6 +17,8 @@ constexpr char tag[] = "http_server";
 // Below every task that carries a note or a sample: a page is never served
 // at the cost of the sound.
 constexpr unsigned task_priority = 3;
+// With the rest of the control side; core 1 is the effects'.
+constexpr BaseType_t task_core = 0;
 
 esp_err_t greet(httpd_req_t *request) {
     httpd_resp_set_type(request, "text/plain; charset=utf-8");
@@ -30,6 +32,7 @@ namespace http_server {
 void init() {
     httpd_config_t configuration = HTTPD_DEFAULT_CONFIG();
     configuration.task_priority  = task_priority;
+    configuration.core_id        = task_core;
 
     httpd_handle_t server = nullptr;
     esp_err_t err         = httpd_start(&server, &configuration);
