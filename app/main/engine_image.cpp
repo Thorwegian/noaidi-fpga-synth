@@ -51,16 +51,18 @@ void EngineImage::forget() {
 int EngineImage::send(EnginePort &port, int limit,
                       fpga_map::dword_t ctrl_bits) {
     // Every dword carries its own address, so a burst takes the pending
-    // words as they come, consecutive or not.
+    // words as they come, consecutive or not. The pending bits are searched
+    // a machine word at a time (libstdc++'s _Find_first and _Find_next), so
+    // a tick with nothing to send costs a compare for every 32 addresses.
     int sent = 0;
     std::array<fpga_map::dword_t, burst_dwords> burst;
     int count = 0;
-    for (int address = 0; address < words && sent + count < limit; ++address) {
-        if (!pending_[address]) {
-            continue;
-        }
-        burst[count++] = fpga_map::fifo_dword(
-                address, static_cast<uint32_t>(value_[address]));
+    for (size_t address = pending_._Find_first();
+         address < pending_.size() && sent + count < limit;
+         address = pending_._Find_next(address)) {
+        burst[count++] =
+                fpga_map::fifo_dword(static_cast<int>(address),
+                                     static_cast<uint32_t>(value_[address]));
         pending_[address] = false;
         known_[address]   = true;
         if (count == burst_dwords) {
