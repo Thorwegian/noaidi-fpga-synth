@@ -336,7 +336,14 @@ module tb_top;
         if (frame % 16 == 5) return_word = right ? 32'sh8000_0000 : 32'sh7FFF_FFFF;
         else                 return_word = right ? -(32'sd2000 + 32'sd53 * frame) : 32'sd1000 + 32'sd37 * frame;
     endfunction
-    // the limiter's input word for a mix and a return summed, clamped to its 26 bits
+    // the output low-pass's next word: an eighth of the way from its word to the mix, with
+    // the remainder of the step before (output_lpf.sv)
+    function automatic logic signed [25:0] lowpass_expect(input logic signed [25:0] mix, input logic signed [25:0] filtered, input logic [2:0] remainder);
+        logic signed [27:0] sum;
+        sum = 28'(mix) - 28'(filtered) + 28'($signed({1'b0, remainder}));
+        lowpass_expect = 26'(28'(filtered) + (sum >>> 3));
+    endfunction
+    // the limiter's input word for a low-passed mix and a return summed, clamped to its 26 bits
     function automatic logic signed [25:0] limiter_input_expect(input logic signed [SUM_W-1:0] mix, input logic signed [SUM_W-1:0] ret);
         logic signed [SUM_W:0] sum;
         sum = (SUM_W + 1)'(mix) + (SUM_W + 1)'(ret);
@@ -504,8 +511,10 @@ module tb_top;
     integer send_faults;
     logic signed [SUM_W-1:0] send_whole, send_half;   // the mix's sum as a send's, and half of it
     integer return_faults, return_clipped, delay_faults;
-    integer mix_faults, mix_clamped;
+    integer mix_faults, mix_clamped, lowpass_faults, lowpass_moving;
     logic signed [25:0] prev_mix_left, prev_mix_right;
+    logic signed [25:0] prev_filtered_left, prev_filtered_right;
+    logic [2:0] prev_remainder_left, prev_remainder_right;
     logic signed [SUM_W-1:0] prev_return_left, prev_return_right;
 
     initial begin
@@ -825,8 +834,8 @@ module tb_top;
         end else $display("pass: the note sounds in the output's and both sends' slots, both sides");
         checkn("the second line's two slots left over carry zeros", tdm_sounding[1][1] + tdm_sounding[1][3], 0);
         // the return: what the bench's sender put on the line in, held slot for slot at the
-        // frame's end, taken up to 96 kHz and summed with the mix at the master limiter's
-        // input. Every second sample at 96 kHz is the half-band's centre tap alone: the pair
+        // frame's end, taken up to 96 kHz and summed with the low-passed mix at the master
+        // limiter's input. Every second sample at 96 kHz is the half-band's centre tap alone: the pair
         // the line carried RETURN_DELAY frames before, bit for bit (the samples between are
         // tb_halfband's to check).
         return_driving = 1;
@@ -836,6 +845,8 @@ module tb_top;
         send_faults = 0;
         mix_faults = 0;
         mix_clamped = 0;
+        lowpass_faults = 0;
+        lowpass_moving = 0;
         for (int k = 0; k < 96; k++) begin
             do @(posedge sysclk); while (dut.slot != 10'd2);
             if (frame_began) begin
@@ -845,22 +856,35 @@ module tb_top;
                     dut.return_right !== sent_right[return_frames - 1 - RETURN_DELAY]) delay_faults++;
             end
             if (dut.sample_left !== dut.limited_left || dut.sample_right !== dut.limited_right) send_faults++;
-            // master_left is the sum registered at the tick: the mix and the return that
-            // mix_left and return_left held a sample ago
+            // the low-pass steps at the tick, from the mix that mix_left held a sample ago;
+            // master_left is the sum registered at the same tick: the low-pass's word and the
+            // return that filtered_left and return_left held a sample ago
             if (k > 0) begin
-                if (dut.master_left !== limiter_input_expect(prev_mix_left, prev_return_left) ||
-                    dut.master_right !== limiter_input_expect(prev_mix_right, prev_return_right)) mix_faults++;
+                if (dut.filtered_left !== lowpass_expect(prev_mix_left, prev_filtered_left, prev_remainder_left) ||
+                    dut.filtered_right !== lowpass_expect(prev_mix_right, prev_filtered_right, prev_remainder_right)) lowpass_faults++;
+                if (dut.filtered_left !== prev_filtered_left || dut.filtered_right !== prev_filtered_right) lowpass_moving++;
+                if (dut.master_left !== limiter_input_expect(SUM_W'(prev_filtered_left), prev_return_left) ||
+                    dut.master_right !== limiter_input_expect(SUM_W'(prev_filtered_right), prev_return_right)) mix_faults++;
             end
-            prev_mix_left     = dut.mix_left;
-            prev_mix_right    = dut.mix_right;
-            prev_return_left  = dut.return_left;
-            prev_return_right = dut.return_right;
+            prev_mix_left        = dut.mix_left;
+            prev_mix_right       = dut.mix_right;
+            prev_filtered_left   = dut.filtered_left;
+            prev_filtered_right  = dut.filtered_right;
+            prev_remainder_left  = dut.u_lpf_l.err;
+            prev_remainder_right = dut.u_lpf_r.err;
+            prev_return_left     = dut.return_left;
+            prev_return_right    = dut.return_right;
             if (dut.master_left === 26'sh1FFFFFF || dut.master_left === 26'sh2000000) mix_clamped++;
             if (dut.master_right === 26'sh1FFFFFF || dut.master_right === 26'sh2000000) mix_clamped++;
         end
         checkn("the return's pair is the pair the line in carried, frame for frame", return_faults, 0);
         checkn("the return at 96 kHz: every second sample the pair of 16 frames before", delay_faults, 0);
-        checkn("the limiter's input is the mix plus the return, clamped to its rails", mix_faults, 0);
+        checkn("the output low-pass takes the mix, a step a sample", lowpass_faults, 0);
+        if (lowpass_moving == 0) begin
+            $display("FAIL: the mix is still, so the low-pass's step was not exercised");
+            errors = errors + 1;
+        end else $display("pass: the low-pass's word moved in %0d of 95 samples", lowpass_moving);
+        checkn("the limiter's input is the low-passed mix plus the return, clamped to its rails", mix_faults, 0);
         if (mix_clamped < 6) begin
             $display("FAIL: the rail-sized return words clamp the limiter's input, both sides: %0d samples clamped, at least 6 wanted", mix_clamped);
             errors = errors + 1;
