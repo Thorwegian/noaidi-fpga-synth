@@ -32,6 +32,9 @@ extern "C" {
 
 #define EVENT_BUS_MAX_SUBSCRIBERS 4
 
+// How many panels the WebSocket MIDI port serves at once.
+#define MIDI_WEBSOCKET_CONNECTIONS 4
+
 typedef enum {
     EVT_MIDI = 1,
     EVT_PRESET, // a preset request to voice_alloc (voice_alloc.h)
@@ -46,6 +49,13 @@ typedef enum {
     MIDI_SOURCE_DIN2,         // UART2, the second DIN input
     MIDI_SOURCE_BLE,          // MIDI over Bluetooth LE
     MIDI_SOURCE_USB,          // the chip's USB-OTG socket, as a USB MIDI device
+    // The MIDI port over a WebSocket (websocket_midi.hpp). Each of its
+    // connections is a source of its own, so that a change made on one
+    // panel reaches the others: this is the first, and the rest follow it
+    // to MIDI_SOURCE_WEBSOCKET_LAST.
+    MIDI_SOURCE_WEBSOCKET,
+    MIDI_SOURCE_WEBSOCKET_LAST =
+            MIDI_SOURCE_WEBSOCKET + MIDI_WEBSOCKET_CONNECTIONS - 1,
 } midi_source_t;
 
 // A preset request: replace the active preset, or copy it out. Sent

@@ -16,8 +16,11 @@
 
 #include "midi_out.h"
 
+#include <algorithm>
+#include <array>
 #include <cinttypes>
 #include <cstdint>
+#include <span>
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -30,6 +33,7 @@
 #include "ble_midi.h"
 #include "usb_midi.h"
 #include "event_bus.h"
+#include "websocket_midi.hpp"
 
 namespace {
 
@@ -48,7 +52,7 @@ struct Outgoing {
     uint8_t except; // the source not to send it to
     bool sysex;     // raw holds a complete F0..F7 frame
     uint8_t raw_len;
-    uint8_t raw[16];
+    std::array<uint8_t, 16> raw;
 };
 
 QueueHandle_t s_queue;
@@ -134,19 +138,29 @@ bool notify(const BlePacket &packet) {
 
 // ---- the task -----------------------------------------------------------------------------------------
 
-// A wired surface takes each message as it is: a USB MIDI event packet needs
-// no timestamp framing, and the one source to skip is its own.
-void send_usb(const Outgoing &outgoing) {
-    if (outgoing.except == MIDI_SOURCE_USB || !usb_midi_connected()) {
-        return;
-    }
+// A message as the bytes a wire carries: a SysEx frame whole, or the status
+// byte and its data, which `scratch` then holds.
+std::span<const uint8_t> wire_bytes(const Outgoing &outgoing,
+                                    std::array<uint8_t, 3> &scratch) {
     if (outgoing.sysex) {
-        usb_midi_send(outgoing.raw, outgoing.raw_len);
-        return;
+        return std::span(outgoing.raw).first(outgoing.raw_len);
     }
-    const uint8_t bytes[3] = {outgoing.message.status, outgoing.message.data[0],
-                              outgoing.message.data[1]};
-    usb_midi_send(bytes, 1u + outgoing.message.len);
+    scratch = {outgoing.message.status, outgoing.message.data[0],
+               outgoing.message.data[1]};
+    return std::span(scratch).first(1u + outgoing.message.len);
+}
+
+// The wired surfaces take each message as it is, with no timestamp framing:
+// the USB MIDI port, which skips what came from it, and the WebSocket port,
+// which skips the one connection a message came through (it knows which
+// from the source).
+void send_wired(const Outgoing &outgoing) {
+    std::array<uint8_t, 3> scratch;
+    const std::span<const uint8_t> bytes = wire_bytes(outgoing, scratch);
+    if (outgoing.except != MIDI_SOURCE_USB && usb_midi_connected()) {
+        usb_midi_send(bytes.data(), bytes.size());
+    }
+    websocket_midi::send(bytes, outgoing.except);
 }
 
 // Sends what the packet holds, if anything, and begins the next.
@@ -172,11 +186,11 @@ void midi_out_task(void *) {
         packet.begin(ble_midi_packet_max());
         bool more = true;
         while (more) {
-            send_usb(item);
+            send_wired(item);
             if (ble && item.except != MIDI_SOURCE_BLE) {
                 if (item.sysex) {
                     flush(packet);
-                    if (!packet.add_raw(item.raw, item.raw_len)) {
+                    if (!packet.add_raw(item.raw.data(), item.raw_len)) {
                         ++s_dropped;
                     }
                     flush(packet);
@@ -214,16 +228,14 @@ void midi_out_init(void) {
 }
 
 void midi_out_send_sysex(const uint8_t *bytes, uint8_t length, uint8_t except) {
-    if (s_queue == nullptr || length == 0 || length > sizeof(Outgoing::raw)) {
+    Outgoing item{};
+    if (s_queue == nullptr || length == 0 || length > item.raw.size()) {
         return;
     }
-    Outgoing item{};
     item.except  = except;
     item.sysex   = true;
     item.raw_len = length;
-    for (uint8_t i = 0; i < length; ++i) {
-        item.raw[i] = bytes[i];
-    }
+    std::copy_n(bytes, length, item.raw.begin());
     if (xQueueSend(s_queue, &item, 0) != pdTRUE) {
         ++s_dropped;
     }

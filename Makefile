@@ -31,7 +31,9 @@
 #                   the notes they hear; and the DHCP server
 #                   (app/main/dhcp_server_core.hpp) answers a client's
 #                   messages with an address and never with a router or a
-#                   DNS server
+#                   DNS server; and the WebSocket MIDI port
+#                   (app/main/websocket_midi_core.hpp) queues a message for
+#                   every connection but the one it came through
 #   make csp        build tools/csp: the CSP assembler and simulator
 #                   (app/build/host/csp asm|sim|image program.s; `image`
 #                   writes the rows and the ROM as hex for a bench, which
@@ -121,6 +123,8 @@ REVERB_TEST = $(HOST_DIR)/reverb_test
 REVERB_TEST_CXX = app/test/reverb_test.cpp
 DHCP_SERVER_TEST = $(HOST_DIR)/dhcp_server_test
 DHCP_SERVER_TEST_CXX = app/test/dhcp_server_test.cpp
+WEBSOCKET_MIDI_TEST = $(HOST_DIR)/websocket_midi_test
+WEBSOCKET_MIDI_TEST_CXX = app/test/websocket_midi_test.cpp
 CC_MAP_TEST = $(HOST_DIR)/cc_map_test
 CC_MAP_TEST_CXX = app/test/cc_map_test.cpp app/main/cc_map.cpp app/main/preset.cpp app/main/preset_units.cpp app/main/preset_file.cpp app/main/safe_file.cpp
 # The graph model's own test: a host model of the diagram and its bounds,
@@ -231,6 +235,8 @@ fw-test: format-check $(FW_TEST_C) $(FW_TEST_CXX)
 	$(REVERB_TEST)
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(DHCP_SERVER_TEST) $(DHCP_SERVER_TEST_CXX)
 	$(DHCP_SERVER_TEST)
+	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(WEBSOCKET_MIDI_TEST) $(WEBSOCKET_MIDI_TEST_CXX)
+	$(WEBSOCKET_MIDI_TEST)
 
 # The format check: one script, which the ESP-IDF build runs too
 # (app/main/CMakeLists.txt), so a build outside make cannot skip it.

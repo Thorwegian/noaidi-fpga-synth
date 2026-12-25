@@ -13,9 +13,11 @@
 // part's preset and the effects scene (voice_alloc.cpp checks the count).
 //
 // Outputs today: MIDI over BLE, as notifications on the MIDI characteristic
-// (ble_midi.c frames nothing; this module does, see midi_out.cpp). UART0's
-// TX pin is free for a wired MIDI OUT when the board has the driver; it
-// joins as a second output on the same queue.
+// (ble_midi.c frames nothing; this module does, see midi_out.cpp); the USB
+// MIDI port (usb_midi.h); and the MIDI port over a WebSocket, each of whose
+// connections is a source of its own (websocket_midi.hpp). UART0's TX pin
+// is free for a wired MIDI OUT when the board has the driver; it joins as
+// one more output on the same queue.
 #pragma once
 
 #include <stdint.h>

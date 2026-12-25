@@ -75,7 +75,10 @@ on the socket marked `COM` and do not move.
   driver). The synth is at `10.98.76.54` and gives the computer
   `10.98.76.53` by DHCP. It offers no router and no DNS server, so the
   computer's own network and Internet access are left as they were.
-  `curl http://10.98.76.54/` answers `Hello, World`.
+  `curl http://10.98.76.54/` answers `Hello, World`, and
+  `ws://10.98.76.54/midi` is the synth's MIDI port for a panel in a browser:
+  binary frames of whole MIDI messages, four panels at once
+  (`tools/lab/websocket_midi_pass.py` is the pass over it).
 
 The synth presents as `Model 1` under `cafe:4015`, TinyUSB's example vendor
 and a made-up product number: a prototype identity, so that nobody mistakes

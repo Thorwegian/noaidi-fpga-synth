@@ -163,8 +163,10 @@ the way a hardware synth's panel does.
   performance, not state, and are never sent on (no THRU, and a surface
   never hears itself). What the wheel moves and by how much (CC 3, CC 9)
   is the preset's, and is sent.
-- **Where.** Every MIDI output the synth has: MIDI over BLE today, the
-  wired MIDI OUT on a free UART's TX pin when the board has it.
+- **Where.** Every MIDI output the synth has: MIDI over BLE, the USB MIDI
+  port and each connection of the MIDI port over a WebSocket
+  (`firmware_architecture.md`); the wired MIDI OUT on a free UART's TX pin
+  when the board has it.
 - **What a value reads back as.** Each CC's law inverted: the knob value
   whose law lands nearest the field, the exact one where it exists (a
   7-bit knob into a 4-way switch reads back as the switch's position,

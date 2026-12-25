@@ -10,6 +10,8 @@
 #include "esp_http_server.h"
 #include "esp_log.h"
 
+#include "websocket_midi.hpp"
+
 namespace {
 
 constexpr char tag[] = "http_server";
@@ -49,6 +51,7 @@ void init() {
     if (err != ESP_OK) {
         ESP_LOGE(tag, "no handler for /: %s", esp_err_to_name(err));
     }
+    websocket_midi::init(server);
 }
 
 } // namespace http_server

@@ -62,6 +62,10 @@ CONFIG_TINYUSB_MSC_ENABLED=n
 CONFIG_LWIP_TCPIP_TASK_PRIO=4
 CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
 CONFIG_LWIP_DHCPS=n
+# The MIDI port over a WebSocket (websocket_midi.hpp). A connection is
+# opened, or refused when all are taken, before the handshake is answered.
+CONFIG_HTTPD_WS_SUPPORT=y
+CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y
 
 # BLE MIDI: NimBLE peripheral hosting the standard
 # MIDI 1.0 over BLE service (03B80E5A-EDE8-4B33-A751-6CE34EC4C700).

@@ -228,6 +228,7 @@ Board, acceptance and measurement (`tools/lab/`):
 | `chip_check.py` | the chip check's board half: the co-simulation's method on silicon |
 | `board_clock.py` | the board's system clock from the BL616 CLI (the FPGA module's second serial port, found by its by-id name), no rebuild; `make fpga-clock` is its `--design` |
 | `usb_midi_pass.py` | the whole pass over the USB cable: every message a player sends, the wedge cases, and the round trip |
+| `websocket_midi_pass.py` | the whole pass over the WebSocket MIDI port (`ws://10.98.76.54/midi`): notes, the state request, two panels following each other, the USB MIDI port and the panels hearing each other, the fifty frames a second, the round trip, and what is not a panel's |
 | `lfo_probe.py` | what an LFO does to the pitch: a sine, one note near a kilohertz, the shape named and the swing in semitones; `--plot` draws it |
 | `esp32s3_probe/` | an ESP-IDF probe for ESP32-S3 boards: chip, memory, pin scan, PSRAM speed, Wi-Fi, the RGB LED (`docs/yd_esp32_s3.md` in noaidi-fpga-synth-kicad) |
 | `baselines.py` | the lab's baselines: each one's program in the Tests bank, its preset file, its transposition and its benchmark |

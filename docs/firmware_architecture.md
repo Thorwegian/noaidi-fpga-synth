@@ -291,6 +291,38 @@ version 15 uses only the `ethN` names.
 `http_server` is ESP-IDF's HTTP server on that interface. It answers
 `GET /` with "Hello, World".
 
+**The MIDI port over a WebSocket.** `websocket_midi` offers the synth's MIDI
+port at `ws://10.98.76.54/midi`, for a panel that a browser loads from the
+synth itself: such a page cannot use Web MIDI, which browsers keep for secure
+contexts, and `http://10.98.76.54/` is not one. A binary frame carries whole
+MIDI 1.0 messages end to end, each with its status byte, which are the bytes
+Web MIDI's `send()` takes and its `midimessage` event gives: a panel written
+for the one runs on the other. A frame stands alone, so no running status and
+no half message crosses from one to the next.
+
+To the firmware each connection is a MIDI port like the others. It has a
+parser of its own and publishes under a source of its own
+(`MIDI_SOURCE_WEBSOCKET` and the three after it: four panels at once, a fifth
+is refused before the handshake). `midi_out` hands every message that leaves
+to the port, which queues it for every connection but the one it came
+through, so two panels follow each other and neither hears itself. A panel
+asks for the whole state as any surface does, with the SysEx state request
+(`midi_schema.md`).
+
+What leaves for a connection gathers for up to 20 ms and goes as one frame:
+at most fifty frames a second on each, and a lone change leaves at once. A
+state sync, 848 controllers, is some twenty frames, not a frame a controller.
+The connections and their gathering frames are `websocket_midi_core.hpp`,
+tested on the host.
+
+A panel has no use for more than about fifty changes a second: the synth
+applies edits at most 66 times a second, whatever the rate they arrive at
+(`voice_alloc.cpp`). Measured on the board (`tools/lab/websocket_midi_pass.py`),
+a second panel follows a lone change in 11 ms and a knob swept at fifty
+changes a second within 18 ms at the median and 40 ms at the worst. At 200 a
+second the synth does not keep up: nothing is lost, and the second panel
+falls behind, by as much as two seconds after two.
+
 lwIP's task runs at priority 4 and the HTTP server's at 3, both on core 0 and
 below every task that carries a note or a sample: the network is served from
 what the sound leaves over. Priority does not cover the caches, which the two
