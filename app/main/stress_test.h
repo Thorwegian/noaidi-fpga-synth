@@ -10,4 +10,12 @@
 // deterministically, with no external MIDI source.
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void stress_test_start(void);
+
+#ifdef __cplusplus
+}
+#endif

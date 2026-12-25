@@ -250,16 +250,50 @@ optocoupler. The carrier's J12 header carries `PANEL_UART_TX` and
 so a two-way link there means the panel port's optocoupler no longer
 drives UART2's.
 
-**The USB device.** `usb_midi` puts the synth on the socket marked `USB` as a
-MIDI 1.0 device (`usb_midi.cpp`): one interface, one bulk endpoint each way at
-64 bytes, TinyUSB under esp_tinyusb. The host's bytes go through a parser
-instance of their own — running status belongs to a stream, and the DIN
-inputs' silence rules do not apply here, since a USB stream has no Active
-Sensing to send and no half message crosses a packet boundary — and are
-published as `MIDI_SOURCE_USB`. Its output is the same queue the BLE surface
-reads (`midi_out`), which is what makes a preset read-back observable on the
-cable that asked for it. The device is installed before the engine link is
-built, so a host sees it in the first second whatever state the gateware is in.
+**The USB device.** `usb_device` puts the synth on the socket marked `USB` as
+one device with two functions, TinyUSB under esp_tinyusb (`usb_device.cpp`): a
+MIDI 1.0 port and a network adapter (CDC-NCM), each with a 64-byte bulk
+endpoint each way. The device is installed before the engine link is built, so
+a host sees it in the first second whatever state the gateware is in.
+
+`usb_midi` is the MIDI function. The host's bytes go through a parser instance
+of their own — running status belongs to a stream, and the DIN inputs' silence
+rules do not apply here, since a USB stream has no Active Sensing to send and
+no half message crosses a packet boundary — and are published as
+`MIDI_SOURCE_USB`. Its output is the same queue the BLE surface reads
+(`midi_out`), which is what makes a preset read-back observable on the cable
+that asked for it.
+
+**The network.** `usb_network` makes the cable a network of its own,
+10.98.76.48/29, with the synth at 10.98.76.54: an lwIP interface with a fixed
+address, whose frames the network function carries. The firmware's DHCP server
+(`dhcp_server_core.hpp`, tested on the host) gives the computer 10.98.76.53,
+and the four addresses below it to further stations when the computer bridges
+the adapter. Its replies carry the address, the subnet mask and the lease
+time. They name no router and no DNS server, so a computer learns a route to
+these eight addresses and nothing else, and does not take the synth for a way
+to the Internet. ESP-IDF's own DHCP server always names a DNS server (itself,
+when it is given none), which is why the firmware does not use it. The server
+keeps no clock: when all five addresses are bound, a new client takes the one
+whose client has been silent the longest.
+
+The range is one a computer is unlikely to meet elsewhere: in a count of the
+LAN addresses of 1.8 million home storage devices
+(<https://blog.benjojo.co.uk/post/picking-unused-rfc1918-ip-space>) none was
+on 10.98.76.0/24. The prefix is as long as five clients allow, so that it
+shadows as little as possible of any network that does use the range.
+
+Both ends of the link have one of the chip's own universally administered
+hardware addresses. Linux names a USB network adapter `usbN` when its address
+is locally administered and `ethN` when it is not, and Android before
+version 15 uses only the `ethN` names.
+
+`http_server` is ESP-IDF's HTTP server on that interface. It answers
+`GET /` with "Hello, World".
+
+lwIP's task runs at priority 4 and the HTTP server's at 3, below every task
+that carries a note or a sample: the network is served from what the sound
+leaves over.
 
 ## Case light
 

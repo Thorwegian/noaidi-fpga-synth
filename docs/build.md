@@ -65,10 +65,17 @@ The socket marked `USB` is the chip's USB-OTG controller, its PHY assigned to
 it by eFuse
 ([docs/yd_esp32_s3.md](https://github.com/Thorwegian/noaidi-fpga-synth-kicad/blob/main/docs/yd_esp32_s3.md)
 in the board's repository), and the firmware presents the synth
-there as a MIDI 1.0 device: a computer sees **Model 1**, sends notes and
-controllers to it, and reads its parameter feedback and preset dump back on
-the same cable. The console and the flashing path are on the socket marked
-`COM` and do not move.
+there as one device with two functions. The console and the flashing path are
+on the socket marked `COM` and do not move.
+
+- **A MIDI 1.0 port.** A computer sees **Model 1**, sends notes and
+  controllers to it, and reads its parameter feedback and preset dump back on
+  the same cable.
+- **A network adapter** (CDC-NCM; Linux, macOS and Windows 11 have the
+  driver). The synth is at `10.98.76.54` and gives the computer
+  `10.98.76.53` by DHCP. It offers no router and no DNS server, so the
+  computer's own network and Internet access are left as they were.
+  `curl http://10.98.76.54/` answers `Hello, World`.
 
 The synth presents as `Model 1` under `cafe:4015`, TinyUSB's example vendor
 and a made-up product number: a prototype identity, so that nobody mistakes

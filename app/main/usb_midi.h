@@ -3,11 +3,12 @@
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-// One MIDI 1.0 interface on the chip's USB-OTG controller, the socket marked
-// USB: the lab computer is the host, the synth the device. Bytes from the
-// host are parsed and published on the event bus as MIDI_SOURCE_USB; the
-// synth's own parameter feedback goes back on the same cable, which is what
-// makes a preset read-back observable where the request was made.
+// The MIDI 1.0 function of the USB device on the socket marked USB
+// (usb_device.hpp): the computer is the host, the synth the device. Bytes
+// from the host are parsed and published on the event bus as
+// MIDI_SOURCE_USB; the synth's own parameter feedback goes back on the same
+// cable, which is what makes a preset read-back observable where the request
+// was made.
 
 #pragma once
 
@@ -19,8 +20,8 @@
 extern "C" {
 #endif
 
-// Install the USB device stack and attach. Call once, after the event bus
-// exists and before anything publishes MIDI.
+// Make the parser of the host's bytes ready. Call once, after the event bus
+// exists and before the USB device is installed.
 void usb_midi_init(void);
 
 // The host has the device configured: writes go out, reads come in.

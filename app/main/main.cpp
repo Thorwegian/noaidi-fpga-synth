@@ -1,8 +1,9 @@
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 
-#include <stdio.h>
-#include <inttypes.h>
+#include <cinttypes>
+#include <cstdio>
+
 #include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -26,10 +27,13 @@
 #include "stress_test.h"
 #include "storage.h"
 #include "usb_midi.h"
+#include "usb_device.hpp"
+#include "usb_network.hpp"
+#include "http_server.hpp"
 #include "case_light.h"
 #include "tdm_link.h"
 
-void app_main(void) {
+extern "C" void app_main(void) {
     // The serial console next: from here on stdout and ESP_LOG print
     // through it (console.h).
     console_init();
@@ -40,36 +44,36 @@ void app_main(void) {
     // running (a USB-JTAG hard-reset quirk): trust this line, not
     // esptool's exit code.
     const esp_app_desc_t *ad = esp_app_get_description();
-    printf("=== noaidi fw %s (built %s %s) ===\n", NOAIDI_BUILD, ad->date,
-           ad->time);
+    std::printf("=== noaidi fw %s (built %s %s) ===\n", NOAIDI_BUILD, ad->date,
+                ad->time);
 
     /* Print chip information */
     esp_chip_info_t chip_info;
     uint32_t flash_size;
     esp_chip_info(&chip_info);
-    printf("This is %s chip with %d CPU core(s), %s%s%s%s, ", CONFIG_IDF_TARGET,
-           chip_info.cores,
-           (chip_info.features & CHIP_FEATURE_WIFI_BGN) ? "WiFi/" : "",
-           (chip_info.features & CHIP_FEATURE_BT) ? "BT" : "",
-           (chip_info.features & CHIP_FEATURE_BLE) ? "BLE" : "",
-           (chip_info.features & CHIP_FEATURE_IEEE802154)
-                   ? ", 802.15.4 (Zigbee/Thread)"
-                   : "");
+    std::printf("This is %s chip with %d CPU core(s), %s%s%s%s, ",
+                CONFIG_IDF_TARGET, chip_info.cores,
+                (chip_info.features & CHIP_FEATURE_WIFI_BGN) ? "WiFi/" : "",
+                (chip_info.features & CHIP_FEATURE_BT) ? "BT" : "",
+                (chip_info.features & CHIP_FEATURE_BLE) ? "BLE" : "",
+                (chip_info.features & CHIP_FEATURE_IEEE802154)
+                        ? ", 802.15.4 (Zigbee/Thread)"
+                        : "");
 
     unsigned major_rev = chip_info.revision / 100;
     unsigned minor_rev = chip_info.revision % 100;
-    printf("silicon revision v%d.%d, ", major_rev, minor_rev);
-    if (esp_flash_get_size(NULL, &flash_size) != ESP_OK) {
-        printf("Get flash size failed");
+    std::printf("silicon revision v%d.%d, ", major_rev, minor_rev);
+    if (esp_flash_get_size(nullptr, &flash_size) != ESP_OK) {
+        std::printf("Get flash size failed");
         return;
     }
 
-    printf("%" PRIu32 "MB %s flash\n", flash_size / (uint32_t) (1024 * 1024),
-           (chip_info.features & CHIP_FEATURE_EMB_FLASH) ? "embedded"
-                                                         : "external");
+    std::printf("%" PRIu32 "MB %s flash\n", flash_size / (1024u * 1024u),
+                (chip_info.features & CHIP_FEATURE_EMB_FLASH) ? "embedded"
+                                                              : "external");
 
-    printf("Minimum free heap size: %" PRIu32 " bytes\n",
-           esp_get_minimum_free_heap_size());
+    std::printf("Minimum free heap size: %" PRIu32 " bytes\n",
+                esp_get_minimum_free_heap_size());
 
     // Preset storage: mount before anything loads a preset.
     storage_init();
@@ -82,11 +86,18 @@ void app_main(void) {
     midi_clock_init();
     effects_init();
 
-    // The synth as a USB MIDI device on the socket marked USB (usb_midi.h).
-    // Its own channel, the chip's USB-OTG controller, so it needs neither the
-    // FPGA nor the engine and comes up before both: a host sees the device in
-    // the first second, whatever state the gateware is in.
+    // The synth as a USB device on the socket marked USB (usb_device.hpp): a
+    // MIDI port and a network adapter. Its own channel, the chip's USB-OTG
+    // controller, so it needs neither the FPGA nor the engine and comes up
+    // before both: a host sees the device in the first second, whatever
+    // state the gateware is in. The parser of the host's MIDI and the
+    // network interface come first, since the host's first bytes go to them.
     usb_midi_init();
+    usb_network::init();
+    usb_device::init();
+
+    // The page a browser gets over that network (http_server.hpp).
+    http_server::init();
 
     // The light in the case, as soon as there is a console to register its
     // command with: it needs neither the FPGA nor the engine, and a synth
@@ -119,7 +130,7 @@ void app_main(void) {
     // which takes sole ownership of the SPI link from here on (it loads the
     // CSP's control program); then it turns MIDI into the engine's
     // parameters and notes.
-    printf("=== voice concept: 32 voices x 8 partials, 16 parts ===\n");
+    std::printf("=== voice concept: 32 voices x 8 partials, 16 parts ===\n");
     voice_alloc_init();
 
     // The TDM bus to the FPGA: the audio side, this chip the slave of the
@@ -143,6 +154,6 @@ void app_main(void) {
 #endif
     // NOTE: boot-capture tooling waits for the "play the keyboard"
     // marker - keep the prefix if this line ever changes.
-    printf("play the keyboard\n");
+    std::printf("play the keyboard\n");
     cli_init(); // console commands and status bar
 }

@@ -55,7 +55,7 @@ flowchart LR
   Flashed, the cycle costs the firmware's boot image alone — about 7 s in
   `engine_link` — and then the synth's USB device installs.
 - **Wait for the device's own line, not a fixed sleep.** The synth's USB device
-  installs about 902 ms after a reset, and `usb_midi` logs `host attached the
+  installs about 902 ms after a reset, and `usb_device` logs `host attached the
   bus` when the host enumerates it. That line is what a script should wait for:
   a presence check that sleeps and then looks can pass on a device that has not
   arrived yet, and it did while the engine link was retried ahead of the device.

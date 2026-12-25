@@ -67,4 +67,4 @@ bool read_repeated(uint32_t address, dword_t *dwords, size_t count);
 
 } // namespace spi_link
 
-#include "spi_link.h" // the C entry points main.c uses: init, and the boot check
+#include "spi_link.h" // the C entry points main.cpp uses: init, and the boot check
