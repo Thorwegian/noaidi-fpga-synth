@@ -37,9 +37,11 @@
 // Schedule. A tick moves the pointers, and its words go into the block
 // through the one write port, a word a clock, from the second clock after
 // the tick: by then the caller's words are the new sample's (what the tick
-// registers, and the output filter's clock after it), and they hold for
-// the sample. The UP words are written after a sample_tick48, the DOWN
-// words after every sample_tick. The sample_tick48 also starts the run:
+// registers), and they hold for the sample. The UP words are written
+// after a sample_tick48, the DOWN words after every sample_tick, so a
+// DOWN word is taken two clocks later after a sample_tick48 than after
+// the tick between: a word that moved in between would go down as a
+// sample and its repeat. The sample_tick48 also starts the run:
 // the UP words' two outputs each, then the DOWN words, an output at a time,
 // the word's top bits and then its low bits, a tap a clock. A pipeline (the
 // row, the block's two clocks, the word, the operand, the product, the sum)

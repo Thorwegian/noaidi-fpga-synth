@@ -392,9 +392,22 @@ module top (
     always_ff @(posedge sysclk) tone_sine <= tone_sine_lut[tone_phase[23:14]];
     wire signed [23:0] tone_sample = {tone_sine, 8'b0};
 
-    // The outputs' pair: the sum above, or the test tone in its place.
-    wire signed [23:0] out_left  = test_tone_sync ? tone_sample : sample_left;
-    wire signed [23:0] out_right = test_tone_sync ? tone_sample : sample_right;
+    // The outputs' pair: the sum above, or the test tone in its place,
+    // registered at the tick. The limiter publishes its pair some clocks
+    // after the tick, and the resampler takes the words that go down
+    // from the second clock after it (halfband_resampler.sv, Schedule),
+    // at one clock after a 96 kHz tick and at another after a 48 kHz
+    // one: the register holds the pair for the sample, a sample late.
+    logic signed [23:0] out_left, out_right;
+    always_ff @(posedge sysclk or negedge rst_n) begin
+        if (!rst_n) begin
+            out_left  <= '0;
+            out_right <= '0;
+        end else if (sample_tick) begin
+            out_left  <= test_tone_sync ? tone_sample : sample_left;
+            out_right <= test_tone_sync ? tone_sample : sample_right;
+        end
+    end
 
     //----------------------------------------------------------------
     // 96 kHz S/PDIF transmitter (pin 27, the listening path) and the I2S master

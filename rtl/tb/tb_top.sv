@@ -332,6 +332,23 @@ module tb_top;
     logic signed [TDM_SLOT_BITS-1:0] sent_left [RETURN_FRAMES], sent_right [RETURN_FRAMES];   // every frame's pair
     logic frame_began = 0;                   // the 96 kHz sample under way began a frame of the bus
     always @(posedge sysclk) if (dut.sample_tick) frame_began <= dut.sample_tick48;
+    // the resampler's rule for the words that go down (halfband_resampler.sv, Schedule): from
+    // the second clock after a tick they are the new sample's and hold for the sample. Its
+    // writes take the outputs' pair at one clock after a 96 kHz tick and at another after a
+    // 48 kHz one, so a pair that moves later than that goes down as a sample and its repeat.
+    integer clocks_since_tick = 0;
+    integer output_moves = 0;
+    logic signed [23:0] held_left, held_right;
+    always @(posedge sysclk) begin
+        if (dut.sample_tick) clocks_since_tick <= 0;
+        else                 clocks_since_tick <= clocks_since_tick + 1;
+        if (clocks_since_tick == 1) begin
+            held_left  <= dut.out_left;
+            held_right <= dut.out_right;
+        end else if (clocks_since_tick > 1 && (dut.out_left !== held_left || dut.out_right !== held_right)) begin
+            output_moves <= output_moves + 1;
+        end
+    end
     function automatic logic signed [TDM_SLOT_BITS-1:0] return_word(input integer frame, input logic right);
         if (frame % 16 == 5) return_word = right ? 32'sh8000_0000 : 32'sh7FFF_FFFF;
         else                 return_word = right ? -(32'sd2000 + 32'sd53 * frame) : 32'sd1000 + 32'sd37 * frame;
@@ -890,6 +907,7 @@ module tb_top;
             errors = errors + 1;
         end else $display("pass: the rail-sized return words clamp the limiter's input, both sides (%0d samples)", mix_clamped);
         checkn("the outputs carry the limiter's sample while the return comes in", send_faults, 0);
+        checkn("the outputs' pair holds from the second clock after a tick, as the resampler takes it", output_moves, 0);
         write_dwords[0] = 36'(MONITOR_RETURN) << CTRL_MONITOR_LOW;
         write_burst(MAP_CTRL, 1, 1);
         repeat (2 * 1536) @(posedge sysclk);
