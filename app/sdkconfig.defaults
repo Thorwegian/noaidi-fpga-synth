@@ -80,6 +80,9 @@ CONFIG_COMPILER_CXX_RTTI=y
 # CPU share (cli_system.c).
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y
 CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+# The run times are counted in microseconds: in 64 bits, since 32 wrap
+# after 71.6 minutes and the shares then read over 100 %.
+CONFIG_FREERTOS_RUN_TIME_COUNTER_TYPE_U64=y
 
 # Preset storage (docs/storage_format.md): a FAT partition on the
 # wear-levelling layer, 512-byte sectors so a ~650-byte preset takes
