@@ -4,10 +4,11 @@
 // License: CERN-OHL-S v2
 //
 // docs/storage_format.md, "Names": a preset's name is its file's, and a
-// category's its folder's, so a name is what a FAT volume with long names
-// holds and every computer the card or a file may visit can show. The rule
-// is here alone, for whatever writes a name: a save from the console, a
-// file that comes over MIDI.
+// category's its folder's. The synth's own file system would hold almost
+// any name; the rule is what every computer a preset may be copied to can
+// hold and show, FAT with long names the narrowest of them. It is here
+// alone, for whatever writes a name: a save from the console, a file that
+// comes over MIDI.
 
 #pragma once
 

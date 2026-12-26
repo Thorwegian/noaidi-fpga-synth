@@ -195,8 +195,7 @@ void test_names() {
     }
     for (const char *outside :
          {"", "/banks.toml", "Presets/", "Presets//x.toml", "../x.toml",
-          "Presets/../../x.toml", "Presets/./x.toml", ".", "..",
-          "Presets\\..\\x.toml", "Presets/User\\x.toml"}) {
+          "Presets/../../x.toml", "Presets/./x.toml", ".", ".."}) {
         check(!file_dump::path_is_inside(outside),
               std::string("\"") + outside + "\" does not");
     }

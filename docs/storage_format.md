@@ -5,16 +5,16 @@ License: CERN-OHL-S v2
 
 How the synth stores presets and settings in its own flash, so a
 computer can back up, inspect, edit and restore them. Everything on
-the device is plain text in a FAT file system.
+the device is plain text in a LittleFS file system.
 
 ## File system
 
 | Property | Value |
 |---|---|
-| Partition | `storage`, type `data`, subtype `fat`, in a custom partition table |
-| File system | FAT on the ESP-IDF wear-levelling layer, 512-byte sectors (`CONFIG_WL_SECTOR_SIZE_512`, safety mode), 512-byte clusters |
-| Long filenames | on (`CONFIG_FATFS_LFN_HEAP`), up to 255 characters per name (`CONFIG_FATFS_MAX_LFN`) |
-| Filename encoding | UTF-8 (`CONFIG_FATFS_API_ENCODING_UTF_8`) |
+| Partition | `storage`, type `data`, subtype `littlefs`, in a custom partition table |
+| File system | [LittleFS](https://github.com/littlefs-project/littlefs), through the [`joltwallet/littlefs`](https://github.com/joltwallet/esp_littlefs) component, in 4096-byte blocks, one flash sector each |
+| Filenames | UTF-8, up to 255 bytes per name, compared byte for byte: letter case tells two names apart |
+| File times | none: the synth has no clock (`CONFIG_LITTLEFS_USE_MTIME` off) |
 | Mount point | `/storage` |
 
 On the ESP32-S3 module's 16 MB flash the partition table is:
@@ -24,33 +24,49 @@ On the ESP32-S3 module's 16 MB flash the partition table is:
 | `nvs` | data | nvs | `0x9000` | `0x6000` |
 | `phy_init` | data | phy | `0xF000` | `0x1000` |
 | `factory` | app | factory | `0x10000` | `0x300000` (3 MB) |
-| `storage` | data | fat | `0x310000` | `0x2F0000` (2.9 MB) |
+| `storage` | data | littlefs | `0x310000` | `0x2F0000` (2.9 MB) |
 
 The flash from `0x600000` up is unallocated. The format does not depend
 on the partition size: a larger `storage` partition changes nothing
 else.
 
-**Capacity.** A file takes whole clusters. A preset file is about 650
-bytes, two 512-byte clusters, plus up to about 200 bytes of directory
-entries for a long name. The 2.9 MB partition therefore holds about
-2400 presets after the FAT tables, the folders and the wear-levelling
-overhead: eighteen banks of 128. With 4096-byte clusters it would hold
-only about 700.
+**Capacity.** LittleFS keeps a file of up to 512 bytes inside its
+folder's own blocks. A larger file takes whole 4096-byte blocks, and a
+folder takes at least two. A preset file is 750 to 1,050 bytes: one
+block. Of the partition's 752 blocks, the factory storage and the folders
+the firmware makes at mount take 90. Into the rest the image tool fits
+638 presets of 1,047 bytes spread over the twelve User categories, or 618
+in one folder (measured with `tools/storage/storage_image.py pack`). The
+file system writes a change to a free block before it lets the old one
+go, so it needs room to work in: count on about 600 presets, four banks
+of 128 and most of a fifth.
 
-The 512-byte sectors cost write speed, because each write rewrites the
-4 KB flash sector beneath it. Saves are rare and small, so this does
-not matter. Safety mode keeps a copy of the flash sector while it is
-rewritten, so a power loss mid-write loses no neighbouring data.
+**Why LittleFS.** It is made for flash without a controller of its own.
+- **A save is one erase.** Storing a 1,047-byte preset erases one flash
+  sector, the file's own block, and takes 51 to 76 ms (measured on the
+  board with ESP-IDF's flash counters). The same save through FAT on
+  ESP-IDF's wear-levelling layer, in its power-safe mode with 512-byte
+  sectors, took 51 erases and 3.4 s.
+- **A write that is cut short loses only itself.** A file's new contents
+  are committed when the file is closed, and a rename or a removal either
+  happens or does not, through a power loss or a restart (littlefs's
+  README: "All POSIX operations, such as remove and rename, are atomic,
+  even in event of power-loss"). Of FAT, Espressif's guide to its file
+  systems says "the biggest weakness is its low resilience against sudden
+  power-off events".
+- **It levels the wear itself,** so there is no layer under it.
+
+The price is the block size: a preset takes 4096 bytes of flash, where
+512-byte clusters would give it 1024 or 1536.
 
 ### Reaching the files from a computer
 - **Over serial:** `make fw-storage-read DIR=folder` reads
   the partition and unpacks it into a folder;
   `make fw-storage-write DIR=folder` packs a folder and writes it back.
-  Both use `tools/storage/storage_image.py`. That tool runs ESP-IDF's
-  own FatFs on the computer, because ESP-IDF's image generator
-  (`wl_fatfsgen.py`) upper-cases folder names and lower-cases long
-  names. It also handles the wear-levelling layer, including a
-  partition the synth has been writing to.
+  Both use `tools/storage/storage_image.py`. That tool compiles the
+  firmware's own copy of LittleFS for the computer and runs it against a
+  RAM disk, with the firmware's settings. It therefore reads whatever the
+  synth has written, and writes what the synth could have written itself.
 - **As a USB drive:** not implemented. The ESP32-S3's USB OTG can present
   the partition to the computer as a drive, the firmware unmounting it
   while the computer has it.
@@ -121,7 +137,12 @@ A name:
 - contains none of `\ / : * ? " < > |` and no control characters;
 - does not start or end with a space, and does not end with a dot;
 - differs from every other name in the same folder by more than
-  letter case, because FAT compares names case-insensitively.
+  letter case. The synth's file system would tell two such names apart,
+  but a player would not, and neither would a computer whose file system
+  ignores letter case once the presets are copied there.
+
+A path that names a file (in `banks.toml`, in `system.toml`, at the
+console, over MIDI) names it exactly, letter case included.
 
 The firmware applies the rule when it saves a new preset: a name it
 refuses is not written, and the console says which rule the name broke.

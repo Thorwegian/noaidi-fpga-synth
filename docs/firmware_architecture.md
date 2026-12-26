@@ -219,7 +219,7 @@ different facts:
 
 ## Preset storage
 
-`storage` mounts the FAT partition at `/storage` and loads
+`storage` mounts the LittleFS partition at `/storage` and loads
 `system.toml`'s startup preset at boot; `preset_file` and `preset_units`
 read, write and save preset files ([storage_format.md](storage_format.md)).
 `banks` maps Bank Select and Program Change onto preset files through

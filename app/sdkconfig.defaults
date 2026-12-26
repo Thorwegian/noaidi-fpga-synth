@@ -128,15 +128,9 @@ CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
 # after 71.6 minutes and the shares then read over 100 %.
 CONFIG_FREERTOS_RUN_TIME_COUNTER_TYPE_U64=y
 
-# Preset storage (docs/storage_format.md): a FAT partition on the
-# wear-levelling layer, 512-byte sectors so a ~650-byte preset takes
-# two sectors instead of a 4 KB one, safety mode so a power loss
-# mid-write keeps the rest of the flash sector, and long UTF-8 names.
+# Preset storage (docs/storage_format.md): a LittleFS partition, with the
+# esp_littlefs component's own settings but for one: the synth has no
+# clock, so no time is stored with a file.
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
-CONFIG_WL_SECTOR_SIZE_512=y
-CONFIG_WL_SECTOR_MODE_SAFE=y
-CONFIG_FATFS_SECTOR_512=y
-CONFIG_FATFS_LFN_HEAP=y
-CONFIG_FATFS_MAX_LFN=255
-CONFIG_FATFS_API_ENCODING_UTF_8=y
+CONFIG_LITTLEFS_USE_MTIME=n

@@ -195,7 +195,7 @@ std::string to_text(const preset_t &p) {
 }
 
 bool factory_path(const std::string &path) {
-    return strcasestr(path.c_str(), "/Presets/Factory/") != nullptr;
+    return path.find("/Presets/Factory/") != std::string::npos;
 }
 
 bool save(const std::string &path, const preset_t &p, std::string &error) {
@@ -247,8 +247,9 @@ const char *preset_name_refusal(const char *folder, const char *name) {
             continue;
         }
         closedir(d);
-        // FAT compares names case-insensitively: two names a letter case
-        // apart are one file to the storage and two to the player.
+        // Two names a letter case apart are one name to a player, and one
+        // file to a computer that compares names so (FAT, and what copies
+        // a preset there).
         return "a name differs from every other in the folder by more than "
                "letter case";
     }

@@ -103,7 +103,7 @@ for diagnosis, with what their output does and does not mean:
 commands went with that, and the gateware's trap (system dword 0x7)
 has no console front today.
 
-Storage: `make fw-storage-read DIR=x` pulls the FAT partition (presets,
+Storage: `make fw-storage-read DIR=x` pulls the storage partition (presets,
 banks) into a folder, `fw-storage-write` the other way; both need the console
 port. The synth's own preset saves are bare TOML without the copyright header,
 so port values rather than overwriting a Factory file.

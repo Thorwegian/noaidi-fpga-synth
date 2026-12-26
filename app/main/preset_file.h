@@ -42,8 +42,8 @@ int preset_file_recover(const char *dir);
 // Why storage_format.md refuses name as a new preset's name in folder (a
 // filesystem path), in the console's words; NULL when it may be written. A
 // file already holding the name is the caller's to judge, and a name a
-// letter case apart from another in the folder is refused, since FAT
-// compares names case-insensitively.
+// letter case apart from another in the folder is refused: the two are one
+// name to a player, and to a computer that compares names so.
 const char *preset_name_refusal(const char *folder, const char *name);
 
 #ifdef __cplusplus
@@ -61,8 +61,7 @@ inline constexpr std::string_view factory_notice =
         "# Copyright © 2026 Thor H. Linløkken <thj@thj.no>\n"
         "# License: CERN-OHL-S v2\n";
 
-// Whether path lies under Presets/Factory/ (compared as FAT does,
-// ignoring case).
+// Whether path lies under Presets/Factory/.
 bool factory_path(const std::string &path);
 
 // Read a preset from text already in memory, or from a file. On failure p

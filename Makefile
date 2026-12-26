@@ -63,10 +63,9 @@
 #   make fw-storage-read DIR=x   replace folder x with the synth's storage
 #   make fw-storage-write DIR=x  replace the synth's storage with folder x
 #
-# The storage targets use tools/storage/storage_image.py (ESP-IDF's own
-# image generator loses the case of file names), which finds ESP-IDF
-# through the firmware build: run "make fw" once first. ESPPORT picks the
-# serial port.
+# The storage targets use tools/storage/storage_image.py, which finds
+# ESP-IDF and the file system's sources through the firmware build: run
+# "make fw" once first. ESPPORT picks the serial port.
 #   make tools      fetch the OSS CAD Suite releases pinned in
 #                   tools/oss-cad-suite.version (the flow) and
 #                   tools/oss-cad-suite-pack.version (its gowin_pack alone

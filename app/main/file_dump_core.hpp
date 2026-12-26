@@ -235,14 +235,12 @@ constexpr bool every_part(std::string_view path, Sound sound) {
 }
 
 // Whether a path stays under the storage's root, to which it is joined as
-// it stands: no part of it empty, "." or "..", and no "\" in it, which
-// FatFs takes for a "/" (ff.c, IsSeparator). This is all a file that is
+// it stands: no part of it empty, "." or "..". This is all a file that is
 // read is asked: one the storage holds is not judged by its name.
 constexpr bool path_is_inside(std::string_view path) {
-    return path.find('\\') == std::string_view::npos
-           && every_part(path, [](std::string_view part, bool) {
-                  return !part.empty() && part != "." && part != "..";
-              });
+    return every_part(path, [](std::string_view part, bool) {
+        return !part.empty() && part != "." && part != "..";
+    });
 }
 
 // Where a file from MIDI may go, and the files there (docs/storage_format.md,

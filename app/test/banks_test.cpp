@@ -148,6 +148,18 @@ int main(int argc, char **argv) {
         } else {
             std::printf("%s: reads back exactly\n", argv[a]);
         }
+        // Every program is a file beside the banks file, named exactly: the
+        // storage tells letter case apart.
+        const std::string given = argv[a];
+        const std::string root  = given.substr(0, given.rfind('/') + 1);
+        for (const auto &[number, bank] : factory) {
+            for (const std::string &program : bank.programs) {
+                check(access((root + program).c_str(), R_OK) == 0,
+                      ("bank " + std::to_string(number) + ": " + program
+                       + " is a file of the storage")
+                              .c_str());
+            }
+        }
     }
 
     std::printf("banks: %s (%d failures)\n", failures ? "FAIL" : "ALL PASS",

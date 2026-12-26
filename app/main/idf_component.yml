@@ -6,6 +6,12 @@
 ##
 ## Espressif's DSP library (esp-dsp) supplies the fixed-point (16-bit) FFT
 ## the reverb's convolution runs on (dsps_fft2r_sc16).
+##
+## LittleFS, the storage's file system, as the esp_littlefs component wraps
+## it for ESP-IDF's virtual file system (docs/storage_format.md). The
+## storage tool compiles the same copy of the library for the computer
+## (tools/storage).
 dependencies:
   esp_tinyusb: "~3.0.0"
   espressif/esp-dsp: "^1.5.0"
+  joltwallet/littlefs: "~1.23.4"

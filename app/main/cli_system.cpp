@@ -34,7 +34,6 @@
 #include "esp_mac.h"
 #include "esp_system.h"
 #include "esp_timer.h"
-#include "esp_vfs_fat.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/freertos_debug.h"
 #include "freertos/task.h"
@@ -228,18 +227,14 @@ int cmd_uptime(int, char **) {
 }
 
 int cmd_df(int, char **) {
-    std::uint64_t total      = 0;
-    std::uint64_t free_bytes = 0;
-    if (!storage_mounted()
-        || esp_vfs_fat_info(STORAGE_ROOT, &total, &free_bytes) != ESP_OK) {
+    std::size_t total = 0;
+    std::size_t used  = 0;
+    if (!storage_usage(&total, &used)) {
         std::printf("df: no storage\n");
         return 1;
     }
-    std::printf("  %s   %llu of %llu bytes free (%llu%% used)\n", STORAGE_ROOT,
-                static_cast<unsigned long long>(free_bytes),
-                static_cast<unsigned long long>(total),
-                static_cast<unsigned long long>(
-                        total ? 100 * (total - free_bytes) / total : 0));
+    std::printf("  %s   %zu of %zu bytes free (%zu%% used)\n", STORAGE_ROOT,
+                total - used, total, total ? 100 * used / total : 0);
     return 0;
 }
 
