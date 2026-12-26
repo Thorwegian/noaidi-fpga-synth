@@ -17,8 +17,9 @@ usage: baseline_recording.py <out.wav> [--bank N] [--program N[,N...]]
                              [--device hw:1,0] [--tail SECONDS]
 
 The preset is chosen as a player's controller would choose it, by Bank Select
-and a Program Change (app/storage/banks.toml: bank 1 is Factory, 0 Supersaw,
-1 Galaxy; the lab's baselines are the Tests bank's programs, baselines.py);
+and a Program Change (app/storage/banks.toml: bank 136 is Factory/Pads, 0
+Supersaw, 1 Galaxy; the lab's baselines are the Tests bank's programs,
+baselines.py);
 several programs, comma-separated, play
 the sequence once each in one recording, a Program Change before each walk
 (a listening test of the preset change itself); --transpose moves every note
@@ -42,7 +43,7 @@ import wave
 import numpy as np
 
 import capture_card
-from baselines import bank_select
+from baselines import PADS_BANK, bank_select
 from synth_port import find_synth_port
 
 BPM = 60.0
@@ -55,10 +56,10 @@ VELOCITY = 0x64
 def main():
     parser = argparse.ArgumentParser(description="the baseline recording")
     parser.add_argument("out", help="the WAV file to write")
-    parser.add_argument("--bank", type=int, default=1,
-                        help="the bank the programs are of (Bank Select goes out before every Program Change): 1 is Factory, 0 is General MIDI's")
+    parser.add_argument("--bank", type=int, default=PADS_BANK,
+                        help="the bank the programs are of (Bank Select goes out before every Program Change): %d is Factory/Pads, 0 is General MIDI's" % PADS_BANK)
     parser.add_argument("--program", default="1",
-                        help="MIDI program (Factory bank: 0 Supersaw, 1 Galaxy), or several comma-separated, the sequence once each; "
+                        help="MIDI program (Factory/Pads: 0 Supersaw, 1 Galaxy), or several comma-separated, the sequence once each; "
                              "negative sends no Program Change (the preset loaded already)")
     parser.add_argument("--transpose", type=int, default=0, help="semitones added to every note of the sequence")
     parser.add_argument("--port", default=None, help="the ALSA sequencer port of the synth (default: the Noaidi client)")

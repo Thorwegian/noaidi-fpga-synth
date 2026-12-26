@@ -20,6 +20,9 @@ player's controller would: Bank Select, then Program Change.
 from collections import namedtuple
 
 TESTS_BANK = 16383                                # Bank Select MSB 127, LSB 127
+# The bank the takes that are not baselines choose their preset from:
+# Factory/Pads, 0 Supersaw, 1 Galaxy, 2 Crystals.
+PADS_BANK = 1 << 7 | 8                            # Bank Select MSB 1, LSB 8
 
 # program:   the preset's program in the Tests bank
 # preset:    its file, from the storage's root

@@ -26,7 +26,7 @@ import threading
 import time
 
 import capture_card
-from baselines import bank_select
+from baselines import PADS_BANK, bank_select
 from synth_port import find_synth_port
 
 SHUT = [(73, 0), (107, 64), (1, 0), (77, 0), (115, 0), (110, 0), (116, 0)]
@@ -39,7 +39,7 @@ SWEEP_SECONDS = 4.0
 def main():
     parser = argparse.ArgumentParser(description="the noise waveform's take")
     parser.add_argument("out", help="the WAV file to write")
-    parser.add_argument("--program", type=int, default=0, help="MIDI program in the Factory bank, bank 1: 0 Supersaw, 1 Galaxy")
+    parser.add_argument("--program", type=int, default=0, help="MIDI program in the Factory/Pads bank: 0 Supersaw, 1 Galaxy")
     parser.add_argument("--port", default=None, help="the ALSA sequencer port of the synth (default: the Noaidi client)")
     parser.add_argument("--device", default="hw:1,0", help="the ALSA capture device of the S/PDIF input")
     parser.add_argument("--tail", type=float, default=3.0, help="seconds recorded after the last release")
@@ -81,7 +81,7 @@ def controls(midi, pairs):
 def take(args, midi):
     midi("FE")
     time.sleep(0.3)
-    midi(*bank_select(1), "C0 %02X" % args.program)
+    midi(*bank_select(PADS_BANK), "C0 %02X" % args.program)
     time.sleep(1.0)
     controls(midi, SHUT + SWEEP)
     time.sleep(0.5)

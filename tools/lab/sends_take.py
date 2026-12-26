@@ -47,7 +47,7 @@ import serial
 
 import capture_card
 import midi_wire
-from baselines import bank_select
+from baselines import PADS_BANK, bank_select
 from console_port import find_console
 from synth_port import find_synth_port
 
@@ -73,7 +73,7 @@ def main():
     parser = argparse.ArgumentParser(description="the effects sends' take")
     parser.add_argument("out", help="the WAV file to write")
     parser.add_argument("--program", type=int, default=0,
-                        help="MIDI program in the Factory bank, bank 1, for both parts")
+                        help="MIDI program in the Factory/Pads bank, for both parts")
     parser.add_argument("--port", default=None,
                         help="the ALSA sequencer port of the synth (default: the Noaidi client)")
     parser.add_argument("--device", default="hw:1,0",
@@ -126,7 +126,7 @@ def main():
 
 def program_change(channel, program):
     """Bank 1 and the program, on a channel, as aseqsend's hex."""
-    return ["B%X %s" % (channel, message[3:]) for message in bank_select(1)] + ["C%X %02X" % (channel, program)]
+    return ["B%X %s" % (channel, message[3:]) for message in bank_select(PADS_BANK)] + ["C%X %02X" % (channel, program)]
 
 
 def take(args, midi, monitor):

@@ -1,4 +1,13 @@
 format = 1
+# A bank's number is its Bank Select: the higher seven bits (CC 0) say whose
+# the presets are, the lower seven (CC 32) which category folder they are of.
+#
+#   CC 0     0 General MIDI   1 Factory   2 User   127 the lab's tests
+#   CC 32    0 Arps  1 Basses  2 Bells  3 Brass  4 FX  5 Keys  6 Leads
+#            7 Organs  8 Pads  9 Percussion  10 Plucks  11 Strings,
+#            then a folder that is not one of the twelve, from 12
+#
+# Bank 136 is CC 0 = 1, CC 32 = 8: Factory/Pads.
 
 [bank.0]
 name = "GM"
@@ -68,21 +77,120 @@ programs = [
     "Presets/Factory/GM/FrenchHorn.toml", # 60
 ]
 
-[bank.1]
-name = "Factory"
+[bank.128]
+name = "Factory/Arps"
+programs = []
+
+[bank.129]
+name = "Factory/Basses"
 programs = [
-    "Presets/Factory/Pads/Supersaw.toml",        # 0
-    "Presets/Factory/Pads/Galaxy.toml",          # 1
-    "Presets/Factory/Basses/PowerBass.toml",     # 2
-    "Presets/Factory/Leads/BetterOffAlone.toml", # 3
-    "Presets/Factory/Leads/Commodore.toml",      # 4
-    "Presets/Factory/Bells/Future.toml",         # 5
-    "Presets/Factory/Drums/Snare.toml",          # 6
-    "Presets/Factory/Keys/Polysynth.toml",       # 7
+    "Presets/Factory/Basses/PowerBass.toml", # 0
 ]
 
-[bank.2]
-name = "User"
+[bank.130]
+name = "Factory/Bells"
+programs = [
+    "Presets/Factory/Bells/Future.toml", # 0
+]
+
+[bank.131]
+name = "Factory/Brass"
+programs = []
+
+[bank.132]
+name = "Factory/FX"
+programs = []
+
+[bank.133]
+name = "Factory/Keys"
+programs = [
+    "Presets/Factory/Keys/Polysynth.toml", # 0
+]
+
+[bank.134]
+name = "Factory/Leads"
+programs = [
+    "Presets/Factory/Leads/BetterOffAlone.toml", # 0
+    "Presets/Factory/Leads/Commodore.toml",      # 1
+    "Presets/Factory/Leads/AndroidGoblins.toml", # 2
+]
+
+[bank.135]
+name = "Factory/Organs"
+programs = []
+
+[bank.136]
+name = "Factory/Pads"
+programs = [
+    "Presets/Factory/Pads/Supersaw.toml", # 0
+    "Presets/Factory/Pads/Galaxy.toml",   # 1
+    "Presets/Factory/Pads/Crystals.toml", # 2
+]
+
+[bank.137]
+name = "Factory/Percussion"
+programs = []
+
+[bank.138]
+name = "Factory/Plucks"
+programs = []
+
+[bank.139]
+name = "Factory/Strings"
+programs = []
+
+[bank.140]
+name = "Factory/Drums"
+programs = [
+    "Presets/Factory/Drums/Snare.toml", # 0
+]
+
+[bank.256]
+name = "User/Arps"
+programs = []
+
+[bank.257]
+name = "User/Basses"
+programs = []
+
+[bank.258]
+name = "User/Bells"
+programs = []
+
+[bank.259]
+name = "User/Brass"
+programs = []
+
+[bank.260]
+name = "User/FX"
+programs = []
+
+[bank.261]
+name = "User/Keys"
+programs = []
+
+[bank.262]
+name = "User/Leads"
+programs = []
+
+[bank.263]
+name = "User/Organs"
+programs = []
+
+[bank.264]
+name = "User/Pads"
+programs = []
+
+[bank.265]
+name = "User/Percussion"
+programs = []
+
+[bank.266]
+name = "User/Plucks"
+programs = []
+
+[bank.267]
+name = "User/Strings"
 programs = []
 
 [bank.16383]

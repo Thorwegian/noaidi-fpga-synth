@@ -543,16 +543,91 @@ programs = [
     "Presets/Factory/GM/FrenchHorn.toml",       # program 1
 ]
 
-[bank.1]
-name = "Factory"
+[bank.136]
+name = "Factory/Pads"
 programs = [
     "Presets/Factory/Pads/Supersaw.toml",       # program 0
 ]
 
-[bank.2]
-name = "User"
+[bank.264]
+name = "User/Pads"
 programs = []
 ```
+
+A category folder is a bank, and the bank's number says which folder:
+the higher half of Bank Select says whose the presets are, the lower half
+which category.
+
+| Bank Select MSB (CC 0) | Whose |
+|---|---|
+| 0 | General MIDI's: bank 0 alone |
+| 1 | Factory |
+| 2 | User |
+| 127 | the lab's tests: bank 16383 alone |
+
+| Bank Select LSB (CC 32) | Category |
+|---|---|
+| 0 … 11 | Arps, Basses, Bells, Brass, FX, Keys, Leads, Organs, Pads, Percussion, Plucks, Strings |
+| 12 … 127 | a folder that is not one of the twelve; `Factory/Drums` is 12 |
+
+`Factory/Pads` is MSB 1 and LSB 8, bank 136; `User/Pads` is MSB 2 and
+LSB 8, bank 264. A bank is named after its folder, `Factory/Pads` for
+`Presets/Factory/Pads`. It is listed whether or not it has programs yet,
+so its number is settled before the first preset is saved to it, and a
+surface that shows the banks may leave out those without programs.
+General MIDI 2 divides Bank Select the same way: the MSB is the kind of
+sound and the LSB the variation bank.
+
+| Key | Meaning |
+|---|---|
+| `startup_preset` | the preset loaded at power-on, as a path from the root; absent or missing file = the init preset |
+
+New instrument-wide settings are added here as keys.
+
+## Banks
+
+`banks.toml` maps MIDI Bank Select and Program Change onto preset files.
+A bank is a numbered list of presets: a program's position in the list
+is its program number, so a bank has no gaps.
+
+```toml
+format = 1
+
+[bank.0]
+name = "GM"
+programs = [
+    "Presets/Factory/GM/Init.toml",             # program 0: not yet made
+    "Presets/Factory/GM/FrenchHorn.toml",       # program 1
+]
+
+[bank.136]
+name = "Factory/Pads"
+programs = [
+    "Presets/Factory/Pads/Supersaw.toml",       # program 0
+]
+
+[bank.264]
+name = "User/Pads"
+programs = []
+```
+
+A category folder is a bank, and a bank's number says which: the two
+halves of Bank Select are whose the presets are and which category.
+
+| Bank Select MSB (CC 0) | whose | Bank Select LSB (CC 32) | which |
+|---|---|---|---|
+| 0 | General MIDI's, bank 0 alone | 0 … 11 | Arps, Basses, Bells, Brass, FX, Keys, Leads, Organs, Pads, Percussion, Plucks, Strings |
+| 1 | Factory | 12 … | a folder that is not one of the twelve, in the order they were given numbers |
+| 2 | User | | |
+| 127 | the lab's tests, bank 16383 alone | | |
+
+`Factory/Pads` is MSB 1 and LSB 8, bank 136; `User/Pads` is MSB 2 and
+LSB 8, bank 264. A bank is named after its folder, `Factory/Pads` for
+`Presets/Factory/Pads`, and is listed whether or not it has programs yet,
+so that its number is settled before the first preset is saved to it. A
+surface that shows the banks may leave out those without programs. General
+MIDI 2 divides Bank Select the same way, the MSB for the kind of sound and
+the LSB for the variation bank.
 
 | Key | Meaning |
 |---|---|
@@ -686,7 +761,8 @@ page (`Web`) live in the repo
 under `app/storage/`, mirroring the root above. The sound the synth
 starts with is `Presets/Factory/Pads/Supersaw.toml`: `system.toml`
 names it as the startup preset, and `banks.toml` makes it program 0 of
-bank 1, "Factory", followed by the other factory presets; bank 0 is
+bank 136, "Factory/Pads"; every factory preset is a program of its
+category's bank. Bank 0 is
 General MIDI's, its sounds under `Presets/Factory/GM`; the presets of
 `Presets/Factory/Tests` are the programs of bank 16383, "Tests", and of no
 other. `make fw-test` checks that
