@@ -12,6 +12,9 @@
 // The synth is the one that knows its state. The panel asks for all of it
 // when the port opens (the SysEx state request) and shows what comes back;
 // a control that is moved sends its message and shows the value it sent.
+// The banks and their programs it asks for by name (the library's ops), and
+// a channel's program is chosen and heard the standard way, by Bank Select
+// and Program Change.
 
 // ---- the CC map ------------------------------------------------------------
 
@@ -159,6 +162,30 @@ const STATE_REQUEST = [...SYSEX, 0x10, 0xF7];
 const EFFECT_SELECT = 0x20;
 const EFFECT_PARAMETER = 0x21;
 const TEST_TONE = 0x30;
+// The library: the banks and their programs, by name.
+const BANKS_REQUEST = 0x40;
+const BANK = 0x41;
+const PROGRAMS_REQUEST = 0x42;
+const PROGRAMS = 0x43;
+const BANKS_END = 0x44;
+
+// A 14-bit number as two septets, the higher first, and read back.
+const septets = (number) => [number >> 7, number & 0x7F];
+const number14 = (bytes, at) => bytes[at] << 7 | bytes[at + 1];
+
+// A name's bytes, which the synth packs seven into eight: a byte of their
+// top bits, the first byte's highest, then the seven without them.
+function unpack(packed) {
+    const bytes = [];
+    for (let at = 0; at < packed.length; at += 8) {
+        packed.subarray(at + 1, at + 8)
+                .forEach((byte, place) => bytes.push(
+                                 byte | (packed[at] >> (6 - place) & 1) << 7));
+    }
+    return Uint8Array.from(bytes);
+}
+
+const text = new TextDecoder();
 
 // An address names one value of the synth's:
 //   cc/<channel>/<controller>                 a controller of a part
@@ -236,12 +263,20 @@ function hear(message) {
         sound(channel, second);
         break;
     case 0xB0:
+        if (first === 0 || first === 32) {
+            bankSelect[channel][first / 32] = second;
+        }
         show(`cc/${channel}/${first}`, second);
+        break;
+    case 0xC0:
+        hold(channel, {bank: number14(bankSelect[channel], 0), program: first});
         break;
     case 0xF0:
         if (SYSEX.every((byte, at) => message[at] === byte)) {
             const [op, ...fields] = message.subarray(SYSEX.length);
-            if (op === EFFECT_SELECT) {
+            if (op >= BANK && op <= BANKS_END) {
+                library(op, message.subarray(SYSEX.length + 1, -1));
+            } else if (op === EFFECT_SELECT) {
                 const [unit, effect] = fields;
                 show(`effect/${unit}`, effect);
             } else if (op === EFFECT_PARAMETER) {
@@ -265,6 +300,15 @@ function connected(open) {
     surface.inert = !open;
 }
 
+// The synth's state and its library, asked for anew. A channel the answer
+// names no program for holds none.
+function sync() {
+    programs.fill(undefined);
+    banks.clear();
+    send([...STATE_REQUEST, ...SYSEX, BANKS_REQUEST, 0xF7]);
+    showProgram();
+}
+
 // The port closes when the synth restarts or the cable is pulled: ask again
 // every second, and ask for the state anew when it answers.
 function connect() {
@@ -272,7 +316,7 @@ function connect() {
     socket.binaryType = "arraybuffer";
     socket.onopen = () => {
         connected(true);
-        send(STATE_REQUEST);
+        sync();
     };
     socket.onmessage = (event) => {
         if (event.data instanceof ArrayBuffer) {
@@ -461,6 +505,8 @@ function turnTo(page) {
     for (const widget of part) {
         bind(widget, `cc/${channel}/${widget.definition.number}`);
     }
+    browsed = undefined;
+    showProgram();
     redraw();
 }
 
@@ -479,8 +525,7 @@ pages.addEventListener("change", () => {
     }
 });
 
-document.getElementById("sync").addEventListener("click",
-                                                 () => send(STATE_REQUEST));
+document.getElementById("sync").addEventListener("click", sync);
 document.getElementById("notes-off")
         .addEventListener("click", () => send([0xB0 | channel, 123, 0]));
 document.getElementById("sound-off")
@@ -495,22 +540,188 @@ testTone.addEventListener("click", () => {
     send([...SYSEX, TEST_TONE, Number(on), 0xF7]);
 });
 
-// Bank Select, then the Program Change that applies it (docs/storage_format.md,
-// "Banks").
-document.getElementById("program").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const {bank, program} = event.target.elements;
+// ---- the program -----------------------------------------------------------
+
+// The synth's banks by number, as it names them: a bank's name, how many
+// programs it has, and the names of those asked for so far, by number.
+const banks = new Map();
+
+// The program each channel holds, as {bank, program}: none when its preset
+// came another way than by a Program Change.
+const programs = new Array(CHANNELS);
+
+// The Bank Select each channel last heard, which its next Program Change
+// applies.
+const bankSelect = Array.from({length: CHANNELS}, () => [0, 0]);
+
+// An empty bank that was turned to: it has no program to load, so the
+// menus show it until the channel's program is next heard or chosen.
+let browsed;
+
+const ordered = () => [...banks.keys()].sort((one, other) => one - other);
+
+// The bank the menus show: that of the channel's own program, and none when
+// the channel holds no program.
+function shownBank() {
+    const own = programs[channel]?.bank;
+    return banks.has(browsed) ? browsed : banks.has(own) ? own : undefined;
+}
+
+const {
+    bank: bankMenu,
+    preset: presetMenu,
+    previousBank,
+    nextBank,
+    previousPreset,
+    nextPreset,
+} = document.getElementById("program").elements;
+
+function library(op, payload) {
+    if (op === BANK) {
+        const number = number14(payload, 0);
+        const bank = banks.get(number) ?? {presets: []};
+        bank.name = text.decode(unpack(payload.subarray(4)));
+        bank.count = number14(payload, 2);
+        bank.presets.length = Math.min(bank.presets.length, bank.count);
+        banks.set(number, bank);
+    } else if (op === PROGRAMS) {
+        const bank = banks.get(number14(payload, 0));
+        const entries = unpack(payload.subarray(3));
+        // An entry is a byte of flags, then the name up to its zero byte.
+        for (let number = payload[2], at = 0; bank && at < entries.length;
+             ++number) {
+            const end = entries.indexOf(0, at + 1);
+            bank.presets[number] = text.decode(entries.subarray(at + 1, end));
+            at = end + 1;
+        }
+    }
+    showProgram();
+}
+
+function hold(number, program) {
+    programs[number] = program;
+    if (number === channel) {
+        browsed = undefined;
+        showProgram();
+    }
+}
+
+// A menu's rows, each a label and its value, drawn anew only when they
+// change: an open menu is left alone. The row without a value is what the
+// menu says when none of the others is chosen, and cannot be chosen.
+function fill(menu, rows) {
+    const drawn = JSON.stringify(rows);
+    if (menu.dataset.rows !== drawn) {
+        menu.dataset.rows = drawn;
+        menu.replaceChildren(...rows.map(([label, value]) => {
+            const row = new Option(label, value);
+            row.hidden = row.disabled = value === "";
+            return row;
+        }));
+    }
+}
+
+function showProgram() {
+    const own = programs[channel];
+    const shown = shownBank();
+    const bank = banks.get(shown);
+    // A bank's names are asked for when it is first shown.
+    if (bank && !bank.asked) {
+        bank.asked = true;
+        send([...SYSEX, PROGRAMS_REQUEST, ...septets(shown), 0xF7]);
+    }
+    fill(bankMenu, [
+        ["no bank", ""],
+        ...ordered().map((number) => [`${number}  ${banks.get(number).name}`,
+                                      number]),
+    ]);
+    bankMenu.value = shown ?? "";
+    fill(presetMenu, [
+        [bank?.count === 0 ? "empty" : "no program", ""],
+        ...Array.from({length: bank?.count ?? 0},
+                      (_, number) => [
+                          `${String(number).padStart(3, "\u2007")}  ${
+                                  bank.presets[number] ?? ""}`,
+                          number
+                      ]),
+    ]);
+    presetMenu.value = own && own.bank === shown ? own.program : "";
+    bankMenu.disabled = previousBank.disabled = nextBank.disabled =
+            banks.size === 0;
+    presetMenu.disabled = !bank?.count;
+    previousPreset.disabled = nextPreset.disabled =
+            !ordered().some((number) => banks.get(number).count);
+}
+
+// Bank Select, then the Program Change that applies it
+// (docs/storage_format.md, "Banks"). The synth tells the other surfaces and
+// not the one that sent it, so the panel takes its own word for it.
+function choose(program) {
+    bankSelect[channel] = septets(program.bank);
     send([
         0xB0 | channel,
         0,
-        bank.valueAsNumber >> 7,
+        bankSelect[channel][0],
         0xB0 | channel,
         32,
-        bank.valueAsNumber & 0x7F,
+        bankSelect[channel][1],
         0xC0 | channel,
-        program.valueAsNumber,
+        program.program,
     ]);
-});
+    hold(channel, program);
+}
+
+// A bank is turned to, as with a synth's bank buttons: its first program
+// becomes the channel's. An empty bank has none, and is only shown.
+function turnToBank(number) {
+    if (banks.get(number).count) {
+        choose({bank: number, program: 0});
+    } else {
+        browsed = number;
+        showProgram();
+    }
+}
+
+// The bank a step on or back from the one shown, round from the last to
+// the first; from none, the first or the last.
+function steppedBank(direction) {
+    const numbers = ordered();
+    const at = numbers.indexOf(shownBank());
+    return at < 0 ? numbers.at(direction > 0 ? 0 : -1)
+                  : numbers.at((at + direction) % numbers.length);
+}
+
+// The program a step on or back from the channel's own: its neighbour in
+// the bank, and past the bank's first or last program the last program of
+// the bank before or the first of the bank after, round from the last bank
+// to the first. A bank without programs is passed over.
+function steppedPreset(direction) {
+    const own = programs[channel];
+    const shown = shownBank();
+    if (own && own.bank === shown) {
+        const program = own.program + direction;
+        if (program >= 0 && program < banks.get(shown).count) {
+            return {bank: shown, program};
+        }
+    }
+    const full = ordered().filter((number) => banks.get(number).count);
+    const beyond = full.filter(
+            (number) => shown === undefined ||
+                        (direction > 0 ? number > shown : number < shown));
+    const bank = direction > 0 ? beyond[0] ?? full[0]
+                               : beyond.at(-1) ?? full.at(-1);
+    return {bank, program: direction > 0 ? 0 : banks.get(bank).count - 1};
+}
+
+bankMenu.addEventListener("change",
+                          () => turnToBank(Number(bankMenu.value)));
+presetMenu.addEventListener(
+        "change",
+        () => choose({bank: shownBank(), program: Number(presetMenu.value)}));
+previousBank.addEventListener("click", () => turnToBank(steppedBank(-1)));
+nextBank.addEventListener("click", () => turnToBank(steppedBank(1)));
+previousPreset.addEventListener("click", () => choose(steppedPreset(-1)));
+nextPreset.addEventListener("click", () => choose(steppedPreset(1)));
 
 // ---- the part's curves -----------------------------------------------------
 

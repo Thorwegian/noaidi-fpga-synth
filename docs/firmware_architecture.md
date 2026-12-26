@@ -447,6 +447,26 @@ the synth through the MIDI port below and nothing else: it asks for the state
 when the port opens and shows what comes back, and it sends the latest value
 of each control that is moved, in at most fifty frames a second.
 
+A channel's program is a bank menu and a preset menu in the header, each
+with an arrow on either side, as a synth has its bank and program buttons.
+The menus are filled from the library's messages (`midi_schema.md`, "The
+library"): the banks when the port opens, a bank's program names when the
+bank is first shown. Whatever is chosen is sent as Bank Select and a Program
+Change:
+
+- A preset from the menu is that program.
+- A bank, from the menu or by its arrows, is that bank's first program. The
+  bank arrows go round from the last bank to the first. A bank without
+  programs loads nothing and is shown as empty.
+- The preset arrows step to the next and the previous program, and past a
+  bank's last or first program to the first program of the bank after or
+  the last of the bank before, round the ends, passing over a bank without
+  programs.
+
+The menus show the program the synth says the channel holds, which another
+surface may have chosen, and "no bank" and "no program" for a channel whose
+preset came another way.
+
 **The MIDI port over a WebSocket.** `websocket_midi` offers the synth's MIDI
 port at `ws://10.98.76.54/midi`, for a panel that a browser loads from the
 synth itself: such a page cannot use Web MIDI, which browsers keep for secure

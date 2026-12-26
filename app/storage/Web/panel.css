@@ -91,8 +91,7 @@ body {
 }
 
 button,
-select,
-input[type="number"] {
+select {
     height: 2rem;
     padding: 0 0.75rem;
     border: 1px solid var(--line);
@@ -104,8 +103,12 @@ input[type="number"] {
     text-transform: inherit;
 }
 
-button:hover {
+button:hover:enabled {
     border-color: var(--text);
+}
+
+:is(button, select):disabled {
+    color: color-mix(in srgb, var(--text) 35%, transparent);
 }
 
 button:active {
@@ -170,24 +173,48 @@ header {
     color: var(--on-lit);
 }
 
-#program,
-#program label {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    color: var(--dim);
-}
-
 #program {
+    display: flex;
+    gap: 0.75rem;
     margin-right: 1rem;
 }
 
-#program :is(input, button) {
-    color: var(--text);
+.stepper {
+    display: flex;
+    gap: 0.25rem;
 }
 
-input[type="number"] {
-    width: 4.5rem;
+/* A bank's and a preset's name are printed as they are written: they are
+   the player's words, not the panel's print. */
+#program select {
+    padding: 0 0.5rem;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+#program [name="bank"] {
+    width: 10rem;
+}
+
+#program [name="preset"] {
+    width: 17rem;
+}
+
+#program button {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    padding: 0;
+}
+
+#program svg {
+    width: 0.75rem;
+    height: 0.75rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 /* The header's channel controls belong to the part's page. */
