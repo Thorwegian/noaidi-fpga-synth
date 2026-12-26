@@ -73,7 +73,10 @@ working that hard.
   internal BPM after 1.5 s of silence) and running or stopped;
   `tempo <bpm>` (20 to 300) sets the internal tempo, `tempo internal` or
   `tempo external` picks the source.
-- **The effects:** `effects` shows each send's effect and parameters;
+- **The effects:** `effects` shows each send's effect and parameters, and
+  how long the effects take over a chunk of samples (the mean and the worst,
+  against the 333 us a chunk lasts): since boot, and since the command was
+  last given, which is how a load's cost is read (ask, apply the load, ask);
   `effects <1|2> <off|delay|reverb|chorus>` selects the send's effect (its
   defaults load with it; there is one Reverb, and a send that selects it
   takes it from the send that has it); `effects <1|2> <param 0..7> <value 0..127>` sets

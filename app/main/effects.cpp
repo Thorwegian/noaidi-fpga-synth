@@ -40,10 +40,19 @@ effects::Scene engine_scene; // what the engine was last configured with
 float engine_bpm = 0.0f;
 
 // Timing of the effects task's chunks (the console shows them: how much of
-// the 333 us a chunk the effects take).
+// the 333 us a chunk the effects take), since boot and since the console
+// last asked. The second is a window as long as the time between two
+// readings, which is how a load's cost is read: ask, apply the load, ask.
 std::atomic<uint32_t> chunks_done{0};
 std::atomic<uint64_t> chunks_us{0};
 std::atomic<uint32_t> chunk_worst_us{0};
+std::atomic<uint32_t> chunk_worst_since_read_us{0};
+
+void raise_to(std::atomic<uint32_t> &worst, uint32_t took) {
+    uint32_t held = worst.load(std::memory_order_relaxed);
+    while (took > held && !worst.compare_exchange_weak(held, took)) {
+    }
+}
 
 bool same(const effects::Scene &a, const effects::Scene &b) {
     for (int s = 0; s < effects::sends; s++) {
@@ -102,6 +111,24 @@ void print_scene() {
                 static_cast<unsigned long>(
                         chunk_worst_us.load(std::memory_order_relaxed)));
     }
+    // The console's task alone reads here, so what it last read is its own.
+    static uint32_t read_done = 0;
+    static uint64_t read_us   = 0;
+    const uint64_t us         = chunks_us.load(std::memory_order_relaxed);
+    const uint32_t worst_since_read =
+            chunk_worst_since_read_us.exchange(0, std::memory_order_relaxed);
+    if (done > read_done) {
+        const uint32_t tenths =
+                static_cast<uint32_t>(10 * (us - read_us) / (done - read_done));
+        std::printf("  since the last reading: chunks %lu, mean %lu.%lu us, "
+                    "worst %lu us\n",
+                    static_cast<unsigned long>(done - read_done),
+                    static_cast<unsigned long>(tenths / 10),
+                    static_cast<unsigned long>(tenths % 10),
+                    static_cast<unsigned long>(worst_since_read));
+    }
+    read_done          = done;
+    read_us            = us;
     const uint32_t fin = effects::Reverb::stat_finalises.load();
     if (fin > 0) {
         std::printf("  reverb finalises %lu, mean fft %lu us, mean mac %lu us, "
@@ -428,9 +455,8 @@ extern "C" void effects_process_chunk(const int32_t *const send_left[2],
     const uint32_t took = static_cast<uint32_t>(esp_timer_get_time() - started);
     chunks_done.fetch_add(1, std::memory_order_relaxed);
     chunks_us.fetch_add(took, std::memory_order_relaxed);
-    uint32_t worst = chunk_worst_us.load(std::memory_order_relaxed);
-    while (took > worst && !chunk_worst_us.compare_exchange_weak(worst, took)) {
-    }
+    raise_to(chunk_worst_us, took);
+    raise_to(chunk_worst_since_read_us, took);
     for (std::size_t i = 0; i < n; i++) {
         wet_left[i]  = float_to_word(out_l[i]);
         wet_right[i] = float_to_word(out_r[i]);
