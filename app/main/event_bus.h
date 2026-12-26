@@ -69,6 +69,12 @@ typedef struct {
                      // false: the part's preset is copied to *preset
     uint8_t channel; // the part, the MIDI channel's engine channel
     struct preset_s *preset;
+    // set, by a Program Change: the bank and the program the preset is of,
+    // and the source the change came through. A negative program: the
+    // preset is of none.
+    int16_t bank;
+    int16_t program;
+    uint8_t source;
     SemaphoreHandle_t done;
 } preset_request_t;
 

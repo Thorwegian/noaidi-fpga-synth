@@ -142,6 +142,8 @@ FILE_DUMP_TEST_CXX = app/test/file_dump_test.cpp
 # the esp_littlefs component.
 LITTLEFS_DIR = app/managed_components/joltwallet__littlefs/src/littlefs
 LITTLEFS_C   = $(LITTLEFS_DIR)/lfs.c $(LITTLEFS_DIR)/lfs_util.c
+LIBRARY_TEST = $(HOST_DIR)/library_test
+LIBRARY_TEST_CXX = app/test/library_test.cpp
 SAFE_FILE_TEST = $(HOST_DIR)/safe_file_test
 SAFE_FILE_TEST_CXX = app/test/safe_file_test.cpp
 CC_MAP_TEST = $(HOST_DIR)/cc_map_test
@@ -269,6 +271,8 @@ fw-test: format-check $(FW_TEST_C) $(FW_TEST_CXX) $(LITTLEFS_C)
 	$(USB_AUDIO_TEST)
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(FILE_DUMP_TEST) $(FILE_DUMP_TEST_CXX)
 	$(FILE_DUMP_TEST)
+	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(LIBRARY_TEST) $(LIBRARY_TEST_CXX)
+	$(LIBRARY_TEST)
 	cd $(HOST_DIR) && $(HOST_CC) -O2 -w -DLFS_NO_DEBUG -DLFS_NO_WARN -DLFS_NO_ERROR -c $(addprefix $(CURDIR)/,$(LITTLEFS_C))
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -I$(LITTLEFS_DIR) -o $(SAFE_FILE_TEST) $(SAFE_FILE_TEST_CXX) \
 	    $(HOST_DIR)/lfs.o $(HOST_DIR)/lfs_util.o

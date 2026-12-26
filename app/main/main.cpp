@@ -20,6 +20,7 @@
 #include "effects.h"
 #include "event_bus.h"
 #include "file_dump.hpp"
+#include "library.hpp"
 #include "voice_alloc.h"
 #include "console.h"
 #include "cli.h"
@@ -160,6 +161,7 @@ extern "C" void app_main(void) {
     // parameters and notes.
     std::printf("=== voice concept: 32 voices x 8 partials, 16 parts ===\n");
     voice_alloc_init();
+    library::init();
     ram_ledger::mark("sound engine");
 
     // The TDM bus to the FPGA: the audio side, this chip the slave of the

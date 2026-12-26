@@ -7,7 +7,7 @@
 // it turns MIDI into changes of a part's preset (cc_map.hpp), which it sets
 // on the engine's tree and commits, and into the engine's note events. A
 // part is the engine's channel of the same number as the MIDI channel that
-// plays it. The preset loader, the banks, the sustain pedal and the
+// plays it. Each channel's bank and program, the sustain pedal and the
 // surfaces' feedback are here; the voices, the conversions to the CSP's
 // words and the graph are the engine's.
 
@@ -30,15 +30,14 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
-#include "banks.hpp"
 #include "cc_map.hpp"
 #include "engine_link.h"
 #include "event_bus.h"
 #include "external_heap.hpp"
+#include "library.hpp"
 #include "midi_out.h"
 #include "midi_sysex.h"
 #include "preset.h"
-#include "preset_file.h"
 #include "sound_engine.hpp"
 #include "storage.h"
 #include "task_priority.h"
@@ -49,17 +48,6 @@ constexpr const char *tag = "voice_alloc";
 
 constexpr int queue_length = 64;
 constexpr int task_stack   = 6144;
-
-// The preset loader: a Program Change's two storage reads -- banks.toml
-// and the preset file, tens of milliseconds from SPI flash -- run on their own
-// task, below the voice task, which only posts the request and later applies
-// the finished preset between two MIDI events through preset_request, as the
-// console's `load` does. On the voice task those reads held every note-off
-// behind them while the event bus dropped what the queue could not take: a
-// stuck note on a preset change under held keys. A short queue, coalesced:
-// of a storm of changes only the last matters.
-constexpr int loader_stack = 6144; // a preset_t and the TOML parse live on it
-constexpr int program_queue_length = 4;
 
 // The sound engine. The voice task alone sets its parameters, commits and
 // sends its events: every other task hands its preset over through the
@@ -143,6 +131,40 @@ int s_sub_id = -1;
 // knobs) live here beside the preset, and a loaded preset implies them.
 std::array<cc_map::Knobs, part_count> s_knobs{};
 
+// The program each channel holds: the bank and program its preset was
+// loaded from by a Program Change. A preset that came another way (the
+// startup preset, the console's `load`) is of no program.
+struct Program {
+    int bank;
+    uint8_t program;
+};
+std::array<std::optional<Program>, part_count> s_program{};
+
+// A channel's program to the surfaces, the standard way: Bank Select, most
+// significant byte and least, then the Program Change.
+void emit_program(uint8_t channel, midi_recipients_t recipients) {
+    if (!s_program[channel]) {
+        return;
+    }
+    const Program &held             = *s_program[channel];
+    const auto control              = static_cast<uint8_t>(0xB0 | channel);
+    const midi_message_t messages[] = {
+            {.status = control,
+             .len    = 2,
+             .data   = {0, static_cast<uint8_t>(held.bank >> 7)}},
+            {.status = control,
+             .len    = 2,
+             .data   = {32, static_cast<uint8_t>(held.bank & 0x7F)}},
+            {.status = static_cast<uint8_t>(0xC0 | channel),
+             .len    = 1,
+             .data   = {held.program, 0}},
+    };
+    for (const midi_message_t &message : messages) {
+        midi_out_send(&message, recipients);
+    }
+}
+constexpr int program_messages = 3;
+
 // Parameter feedback: the preset as the CCs a surface shows, to their
 // recipients (midi_out.h).
 struct SyncTarget {
@@ -165,10 +187,13 @@ void sync_part(uint8_t channel, midi_recipients_t recipients) {
     cc_map::dump(part(channel).strip, emit_cc, &target);
 }
 
-// The whole state: every part's preset, then what belongs to no part, the
-// effects' frames and the test tone's (midi_sysex.h).
+// The whole state: every part's program and preset, then what belongs to
+// no part, the effects' frames and the test tone's (midi_sysex.h). The
+// program goes before the preset's CCs, so that the state played back into
+// the synth loads the program and then makes the edits.
 void sync_state(midi_recipients_t recipients) {
     for (uint8_t channel = 0; channel < part_count; ++channel) {
+        emit_program(channel, recipients);
         sync_part(channel, recipients);
     }
     midi_sysex_send_effects(recipients);
@@ -177,7 +202,10 @@ void sync_state(midi_recipients_t recipients) {
 
 // A state sync is queued in one go from above the sender's priority: the
 // queue holds it whole.
-static_assert(part_count * (cc_map::dump_messages + cc_map::strip_messages)
+static_assert(part_count
+                                      * (program_messages
+                                         + cc_map::dump_messages
+                                         + cc_map::strip_messages)
                               + effects::sends * (1 + effects::param_count) + 1
                       <= MIDI_OUT_QUEUE_LENGTH,
               "a state sync does not fit the MIDI output queue");
@@ -306,7 +334,7 @@ bool handle_cc(uint8_t channel, uint8_t num, uint8_t val) {
 
 uint8_t s_bank_msb[16],
         s_bank_lsb[16]; // each channel's bank (see program_change)
-void program_change(uint8_t channel, uint8_t program);
+void program_change(uint8_t channel, uint8_t program, uint8_t source);
 
 // source: where the message came from (midi_source_t). A CC that edited the
 // preset goes out to every other surface; notes never do.
@@ -331,7 +359,7 @@ void handle_midi(const midi_message_t *m, uint8_t source) {
         }
         break;
     case 0xC0:
-        program_change(ch, m->data[0]);
+        program_change(ch, m->data[0], source);
         break;
     case 0xE0: // pitch wheel, 14-bit
         pitch_bend_update(ch, static_cast<uint16_t>(
@@ -358,20 +386,29 @@ void flush_pending_edits(int64_t now) {
 // Make p the part's preset: assigned and committed at once, so the new
 // preset is in place before the next event. Held voices of the part follow it
 // too: their pitch is theirs, but the sound around it is the part's.
-void apply_preset(uint8_t channel, const preset_t *p, int64_t now) {
-    part(channel)    = *p;
-    s_knobs[channel] = cc_map::knobs_of(
+void apply_preset(const preset_request_t &request, int64_t now) {
+    const uint8_t channel = request.channel;
+    part(channel)         = *reinterpret_cast<const preset_t *>(request.preset);
+    s_knobs[channel]      = cc_map::knobs_of(
             part(channel)); // the preset's values stand; the knobs follow them
     commit();
     s_edited     = false;
     s_last_flush = now;
-    // the surfaces follow the change
+    // The surfaces follow the change. The program is news to every surface
+    // but the one that changed it, which would load it again if it were
+    // sent back; the preset's values are news to them all.
+    s_program[channel].reset();
+    if (request.program >= 0) {
+        s_program[channel] = {request.bank,
+                              static_cast<uint8_t>(request.program)};
+        emit_program(channel, midi_out_all_but(request.source));
+    }
     sync_part(channel, midi_out_all_but(MIDI_SOURCE_INTERNAL));
 }
 
 void handle_preset_request(const preset_request_t *r, int64_t now) {
     if (r->set) {
-        apply_preset(r->channel, r->preset, now);
+        apply_preset(*r, now);
     } else {
         *r->preset = part(r->channel);
     }
@@ -381,76 +418,11 @@ void handle_preset_request(const preset_request_t *r, int64_t now) {
 // ── Banks: Bank Select and Program Change (storage_format.md "Banks") ──
 // Each channel's current bank (s_bank_msb/_lsb, declared above handle_midi):
 // CC 0 sets its MSB and CC 32 its LSB, and the bank applies at the channel's
-// next Program Change, which loads the preset into that channel's part.
-void (*s_preset_listener)(const char *name);
-
-bool preset_request(bool set, uint8_t channel,
-                    preset_t *p); // below: the hand-off to the voice task
-
-// A Program Change as the loader task receives it: the channel's bank at the
-// moment of the change, and the program.
-struct ProgramRequest {
-    int bank;
-    uint8_t program;
-    uint8_t channel;
-};
-QueueHandle_t s_program_queue;
-
-// The loader: reads the bank's entry and the preset file, then hands the preset
-// to the voice task, which applies it between two MIDI events. Blocks on the
-// storage and on the hand-off; the voice task never does.
-void preset_loader_task(void *) {
-    ProgramRequest request{};
-    while (true) {
-        if (xQueueReceive(s_program_queue, &request, portMAX_DELAY) != pdTRUE) {
-            continue;
-        }
-        while (xQueueReceive(s_program_queue, &request, 0) == pdTRUE) {
-            // a storm of changes: only the last one is the sound wanted
-        }
-        banks::BankMap map;
-        std::string error;
-        const std::optional<std::string> relative =
-                banks::read(STORAGE_ROOT "/banks.toml", map, error)
-                        ? banks::program_path(map, request.bank,
-                                              request.program)
-                        : std::nullopt;
-        if (!relative) {
-            ESP_LOGW(tag, "bank %d program %d: no such program", request.bank,
-                     request.program);
-            continue;
-        }
-        preset_t p;
-        if (!preset_file::read(std::string(STORAGE_ROOT "/") + *relative, p,
-                               error)) {
-            ESP_LOGW(tag, "bank %d program %d: %s", request.bank,
-                     request.program, error.c_str());
-            continue;
-        }
-        if (!preset_request(true, request.channel, &p)) {
-            ESP_LOGW(
-                    tag,
-                    "bank %d program %d: the voice task did not take the preset",
-                    request.bank, request.program);
-            continue;
-        }
-        ESP_LOGI(tag, "channel %d, bank %d program %d: %s", request.channel + 1,
-                 request.bank, request.program, relative->c_str());
-        if (s_preset_listener) {
-            s_preset_listener(relative->c_str());
-        }
-    }
-}
-
-// On the voice task: post the change and go on to the next event.
-void program_change(uint8_t channel, uint8_t program) {
-    const ProgramRequest request{
-            s_bank_msb[channel] * 128 + s_bank_lsb[channel], program, channel};
-    if (s_program_queue == nullptr
-        || xQueueSend(s_program_queue, &request, 0) != pdTRUE) {
-        ESP_LOGW(tag, "program %d: the loader's queue is full, change dropped",
-                 program);
-    }
+// next Program Change. The library reads the bank's entry and the preset on
+// its own task and hands the preset back through voice_alloc_set_program.
+void program_change(uint8_t channel, uint8_t program, uint8_t source) {
+    library::program_change(s_bank_msb[channel] * 128 + s_bank_lsb[channel],
+                            program, channel, source);
 }
 
 } // namespace
@@ -467,7 +439,11 @@ void voice_alloc_sync(void) {
 
 namespace {
 
-bool preset_request(bool set, uint8_t channel, preset_t *p) {
+// program: the bank and program the preset is of, when a Program Change
+// that came through `source` loaded it.
+bool preset_request(bool set, uint8_t channel, preset_t *p,
+                    std::optional<Program> program = std::nullopt,
+                    uint8_t source                 = MIDI_SOURCE_INTERNAL) {
     if (s_queue == nullptr) {
         return false;
     }
@@ -477,7 +453,14 @@ bool preset_request(bool set, uint8_t channel, preset_t *p) {
     }
     evt_t evt{};
     evt.kind   = EVT_PRESET;
-    evt.preset = {set, channel, reinterpret_cast<struct preset_s *>(p), done};
+    evt.preset = {.set     = set,
+                  .channel = channel,
+                  .preset  = reinterpret_cast<struct preset_s *>(p),
+                  .bank    = static_cast<int16_t>(program ? program->bank : 0),
+                  .program =
+                          static_cast<int16_t>(program ? program->program : -1),
+                  .source = source,
+                  .done   = done};
     // Once queued, the request holds pointers into this frame and to done, so
     // wait for it however long it takes.
     const bool ok = xQueueSend(s_queue, &evt, pdMS_TO_TICKS(500)) == pdTRUE;
@@ -542,15 +525,21 @@ bool voice_alloc_set_preset(int channel, const preset_t *p) {
     return preset_request(true, static_cast<uint8_t>(channel), &copy);
 }
 
+bool voice_alloc_set_program(int channel, const preset_t *p, int bank,
+                             int program, uint8_t source) {
+    if (channel < 0 || channel >= part_count) {
+        return false;
+    }
+    preset_t copy = *p; // the caller's copy may go out of scope
+    return preset_request(true, static_cast<uint8_t>(channel), &copy,
+                          Program{bank, static_cast<uint8_t>(program)}, source);
+}
+
 bool voice_alloc_get_preset(int channel, preset_t *p) {
     if (channel < 0 || channel >= part_count) {
         return false;
     }
     return preset_request(false, static_cast<uint8_t>(channel), p);
-}
-
-void voice_alloc_set_preset_listener(void (*listener)(const char *name)) {
-    s_preset_listener = listener;
 }
 
 // A snapshot of the engine's voices for the console. Best-effort
@@ -614,16 +603,6 @@ void voice_alloc_init(void) {
     engine_link_init(*s_engine);
     commit();
     engine_link_start();
-
-    s_program_queue =
-            xQueueCreate(program_queue_length, sizeof(ProgramRequest));
-    if (s_program_queue == nullptr
-        || xTaskCreatePinnedToCore(preset_loader_task, "preset_loader",
-                                   loader_stack, nullptr,
-                                   TASK_PRIORITY_PRESET_LOADER, nullptr, 0)
-                   != pdPASS) {
-        ESP_LOGE(tag, "failed to create the preset loader");
-    }
 
     s_sub_id = event_bus_subscribe(s_queue);
     if (s_sub_id < 0) {

@@ -5,6 +5,7 @@
 
 #include "cli.h"
 #include "cli_shell.hpp"
+#include "library.hpp"
 #include "sound_engine.hpp"
 
 #include <cstdio>
@@ -369,7 +370,7 @@ void cli_init(void) {
     cli_system_init();
     cli_csp_init();
     // A Program Change names its preset on the status bar.
-    voice_alloc_set_preset_listener([](const char *name) {
+    library::set_preset_listener([](const char *name) {
         cli::set_current(std::string("/") + name);
     });
     const char *startup = storage_startup_preset();

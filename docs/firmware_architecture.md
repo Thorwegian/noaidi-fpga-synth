@@ -65,15 +65,15 @@ the other surfaces hear nothing of it.
 
 `voice_alloc.cpp`. Subscribes to MIDI events and plays the sound engine with
 them. It owns what is MIDI's and the presets': the CCs' laws and the pairing
-of a coarse and a fine CC (`cc_map`), the RPN mechanism, Bank Select and
-Program Change, the preset loader, the sustain pedal, panic, and the
-feedback to the surfaces. A CC that edits the preset sets its value on the
+of a coarse and a fine CC (`cc_map`), the RPN mechanism, each channel's
+bank and program, the sustain pedal, panic, and the feedback to the
+surfaces. A CC that edits the preset sets its value on the
 engine's tree; a note on or off is the engine's event.
 
 - **Omni.** Every MIDI channel plays the engine's first channel, and that
   channel's part of the engine's tree is the active preset.
 - **One task.** The model's task alone sets the engine's parameters, commits
-  and sends its events; the preset loader and the console hand their presets
+  and sends its events; the library and the console hand their presets
   to it through its queue, so a commit never sends another task's half-set
   values.
 - **Commits.** CC edits and the wheel are committed at most 66 times a
@@ -223,18 +223,23 @@ different facts:
 `system.toml`'s startup preset at boot; `preset_file` and `preset_units`
 read, write and save preset files ([storage_format.md](storage_format.md)).
 `banks` maps Bank Select and Program Change onto preset files through
-`banks.toml`; `voice_alloc` keeps each channel's bank and loads the
-program at Program Change. The two storage reads a Program Change needs run on
-the **preset loader** task, not the voice task: the voice task posts
-`{bank, program}` to a short queue and goes on to the next event; the loader
-reads banks.toml and the preset file (tens of milliseconds from SPI flash),
-coalesces a storm of changes to the last one, and hands the finished preset
-back through `preset_request`, applied between two MIDI events — so a change
-under held keys never delays their note-offs or overflows the event queue.
+`banks.toml`; `voice_alloc` keeps each channel's bank and the program it
+holds. Whatever reads `banks.toml` runs on the **library** task
+(`library.cpp`), not the voice task. At a Program Change the voice task
+posts `{bank, program}` to a short queue and goes on to the next event; the
+library reads banks.toml and the preset file (tens of milliseconds from
+the flash), coalesces a storm of changes to the last one, and hands the
+finished preset back through `voice_alloc_set_program()`, applied between
+two MIDI events — so a change under held keys never delays their note-offs
+or overflows the event queue. The same task answers a surface that asks
+what the banks and their programs are called
+([midi_schema.md](midi_schema.md), "The library"), with frames that
+`library_core.hpp` builds.
 A preset reaches the synth model through `voice_alloc_set_preset()`,
 which queues it with the MIDI events, so a load lands between two
 events, never in the middle of one; `voice_alloc_get_preset()` copies the
-active preset out the same way.
+active preset out the same way. A channel holds a program when a Program
+Change loaded its preset, and none when the preset came another way.
 
 `file_dump` is MIDI's File Dump between the storage and a MIDI port
 ([midi_schema.md](midi_schema.md), "File Dump"): a task of its own, since
@@ -302,7 +307,7 @@ themselves.
 | 6 | `engine_link` | the 1 kHz tick to the FPGA, which may lag a millisecond or two unheard |
 | 5 | `midi_din1`, `midi_din2`, `ble_rx`, `voice_alloc` | notes: a few milliseconds |
 | 4 | `tcpip` (lwIP) | packets |
-| 3 | `midi_out`, `websocket_midi`, `httpd`, `preset_loader`, `file_dump` | what the surfaces are told, what the network serves, a preset's reads from the flash, a file's way to and from it over MIDI |
+| 3 | `midi_out`, `websocket_midi`, `httpd`, `library`, `file_dump` | what the surfaces are told, what the network serves, a preset's reads from the flash, a file's way to and from it over MIDI |
 | 2 | `console`, `midi_log` | what is read at a terminal |
 | 1 | `case_light`, `engine_meter` | what is looked at |
 

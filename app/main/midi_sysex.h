@@ -18,6 +18,8 @@
 //         (0..127); sent on to every other output
 //   0x30  test tone — 1 on, 0 off: the gateware's sine in place of both
 //         outputs. It belongs to no part, so no CC carries it
+//   0x40, 0x42  the banks request and the programs request, which go on to
+//         library.hpp; it answers with 0x41, 0x43 and 0x44
 // The raw ops of the schema's table are not implemented.
 #pragma once
 

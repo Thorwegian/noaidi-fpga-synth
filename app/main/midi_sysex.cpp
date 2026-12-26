@@ -19,6 +19,7 @@
 #include "engine_link.h"
 #include "event_bus.h"
 #include "file_dump.hpp"
+#include "library.hpp"
 #include "midi_out.h"
 
 namespace {
@@ -65,6 +66,9 @@ void midi_sysex_received(const uint8_t *payload, uint8_t length,
     }
     if (!ours(payload, length)) {
         return; // another device's frame, or a runt
+    }
+    if (library::received(std::span(payload, length), source)) {
+        return; // a question about the banks: the library's task has it
     }
     const uint8_t op = payload[signature_length];
     switch (op) {

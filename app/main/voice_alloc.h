@@ -31,13 +31,17 @@ void voice_alloc_init(void);
 // the task does not answer.
 bool voice_alloc_set_preset(int channel, const preset_t *p);
 
+// The same for the preset a Program Change loaded: the channel then holds
+// `program` of `bank`, which the surfaces are told the standard way, by
+// Bank Select and Program Change, every one but that of `source` (a
+// midi_source_t), which the change came through. Bank Select (CC 0/32)
+// sets a channel's bank and a Program Change asks the library
+// (library.hpp) for the preset, which calls this.
+bool voice_alloc_set_program(int channel, const preset_t *p, int bank,
+                             int program, uint8_t source);
+
 // Copy the preset of `channel` to *p, in order with MIDI.
 bool voice_alloc_get_preset(int channel, preset_t *p);
-
-// Bank Select (CC 0/32) and Program Change load presets through
-// banks.toml (banks.hpp). listener, if set, is called from the loader
-// task with the preset's path after each Program Change that loads one.
-void voice_alloc_set_preset_listener(void (*listener)(const char *name));
 
 // Send every part's preset to the surfaces as CCs (parameter feedback),
 // each on its own channel, as a Program Change does; the console's `sync`.
