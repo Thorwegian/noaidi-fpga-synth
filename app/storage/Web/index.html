@@ -39,26 +39,31 @@
         </form>
 
         <!-- The channel's program: a bank and a preset of it, by name,
-             each with its arrows, as a synth has its bank and program
+             each with a pair of arrows beside it, the two joined as one
+             two-sided button, as a synth has its bank and program
              buttons. -->
         <form id="program" class="of-channel">
             <span class="stepper">
-                <button type="button" name="previousBank" aria-label="Previous bank">
-                    <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M8 2 4 6 8 10"/></svg>
-                </button>
                 <select name="bank" aria-label="Bank"></select>
-                <button type="button" name="nextBank" aria-label="Next bank">
-                    <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2 8 6 4 10"/></svg>
-                </button>
+                <span class="pair">
+                    <button type="button" name="previousBank" aria-label="Previous bank">
+                        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M8 2 4 6 8 10"/></svg>
+                    </button>
+                    <button type="button" name="nextBank" aria-label="Next bank">
+                        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2 8 6 4 10"/></svg>
+                    </button>
+                </span>
             </span>
             <span class="stepper">
-                <button type="button" name="previousPreset" aria-label="Previous preset">
-                    <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M8 2 4 6 8 10"/></svg>
-                </button>
                 <select name="preset" aria-label="Preset"></select>
-                <button type="button" name="nextPreset" aria-label="Next preset">
-                    <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2 8 6 4 10"/></svg>
-                </button>
+                <span class="pair">
+                    <button type="button" name="previousPreset" aria-label="Previous preset">
+                        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M8 2 4 6 8 10"/></svg>
+                    </button>
+                    <button type="button" name="nextPreset" aria-label="Next preset">
+                        <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2 8 6 4 10"/></svg>
+                    </button>
+                </span>
             </span>
         </form>
         <button type="button" id="notes-off" class="of-channel">notes off</button>

@@ -200,11 +200,33 @@ header {
     width: 17rem;
 }
 
-#program button {
+/* A pair of arrows is one button with two sides: joined along the middle,
+   round at the outer corners alone. */
+.pair {
+    display: flex;
+}
+
+.pair button {
+    position: relative;
     display: grid;
     place-items: center;
     width: 2rem;
     padding: 0;
+}
+
+.pair button:first-child {
+    border-radius: 0.25rem 0 0 0.25rem;
+}
+
+.pair button:last-child {
+    margin-left: -1px;
+    border-radius: 0 0.25rem 0.25rem 0;
+}
+
+/* The side under the pointer or the keyboard shows its whole outline, the
+   shared edge too. */
+.pair button:is(:hover:enabled, :focus-visible) {
+    z-index: 1;
 }
 
 #program svg {

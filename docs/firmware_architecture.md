@@ -448,7 +448,8 @@ when the port opens and shows what comes back, and it sends the latest value
 of each control that is moved, in at most fifty frames a second.
 
 A channel's program is a bank menu and a preset menu in the header, each
-with an arrow on either side, as a synth has its bank and program buttons.
+with a pair of arrows beside it, the two joined as one two-sided button, as
+a synth has its bank and program buttons.
 The menus are filled from the library's messages (`midi_schema.md`, "The
 library"): the banks when the port opens, a bank's program names when the
 bank is first shown. Whatever is chosen is sent as Bank Select and a Program
