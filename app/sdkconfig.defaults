@@ -84,6 +84,12 @@ CONFIG_BT_NIMBLE_NVS_PERSIST=y
 # up - ble_svc_gap_init() then walks a NULL+4 pointer and the chip
 # load-access-faults in a boot loop (seen on silicon). Static it is.
 CONFIG_BT_NIMBLE_STATIC_TO_DYNAMIC=n
+# The host's own memory (its connection, its attribute tables, its packet
+# buffers) comes from the PSRAM: it is touched once a connection interval.
+# From the chip's own RAM, ESP-IDF's default, it takes what stacks and
+# drivers can get nowhere else (docs/firmware_architecture.md "The two
+# kinds of RAM"). The controller's memory stays in the chip.
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
 
 # 1 kHz FreeRTOS tick.
 CONFIG_FREERTOS_HZ=1000
