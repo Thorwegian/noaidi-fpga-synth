@@ -22,24 +22,31 @@ On the ESP32-S3 module's 16 MB flash the partition table is:
 | Name | Type | Subtype | Offset | Size |
 |---|---|---|---|---|
 | `nvs` | data | nvs | `0x9000` | `0x6000` |
-| `phy_init` | data | phy | `0xF000` | `0x1000` |
-| `factory` | app | factory | `0x10000` | `0x300000` (3 MB) |
-| `storage` | data | littlefs | `0x310000` | `0x2F0000` (2.9 MB) |
+| `otadata` | data | ota | `0xF000` | `0x2000` |
+| `phy_init` | data | phy | `0x11000` | `0x1000` |
+| `ota_0` | app | ota_0 | `0x20000` | `0x300000` (3 MB) |
+| `ota_1` | app | ota_1 | `0x320000` | `0x300000` (3 MB) |
+| `storage` | data | littlefs | `0x620000` | `0x9E0000` (10.4 MB) |
 
-The flash from `0x600000` up is unallocated. The format does not depend
-on the partition size: a larger `storage` partition changes nothing
-else.
+The table fills the flash. The two app slots and `otadata` are what
+ESP-IDF's over-the-air update needs: a new firmware is written to the
+slot that is not running, and `otadata` says which slot boots. The
+firmware has no such update yet; the slots are there because the table
+itself cannot be changed safely once a synth is out of reach of a serial
+cable. A serial flash writes `ota_0` and leaves `otadata` blank, and the
+bootloader then boots `ota_0`. The storage format does not depend on the
+partition size.
 
 **Capacity.** LittleFS keeps a file of up to 512 bytes inside its
 folder's own blocks. A larger file takes whole 4096-byte blocks, and a
 folder takes at least two. A preset file is 750 to 1,050 bytes: one
-block. Of the partition's 752 blocks, the factory storage and the folders
-the firmware makes at mount take 90. Into the rest the image tool fits
-638 presets of 1,047 bytes spread over the twelve User categories, or 618
-in one folder (measured with `tools/storage/storage_image.py pack`). The
-file system writes a change to a free block before it lets the old one
-go, so it needs room to work in: count on about 600 presets, four banks
-of 128 and most of a fifth.
+block. Of the partition's 2,528 blocks, the factory storage and the
+folders the firmware makes at mount take 90. Into the rest the image tool
+fits 2,294 presets of 1,047 bytes spread over the twelve User categories,
+or 2,266 in one folder (measured with
+`tools/storage/storage_image.py pack`). The file system writes a change
+to a free block before it lets the old one go, so it needs room to work
+in: count on about 2,200 presets, seventeen banks of 128.
 
 **Why LittleFS.** It is made for flash without a controller of its own.
 - **A save is one erase.** Storing a 1,047-byte preset erases one flash
