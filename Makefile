@@ -133,6 +133,8 @@ WEB_FILES_TEST = $(HOST_DIR)/web_files_test
 WEB_FILES_TEST_CXX = app/test/web_files_test.cpp
 RAM_LEDGER_TEST = $(HOST_DIR)/ram_ledger_test
 RAM_LEDGER_TEST_CXX = app/test/ram_ledger_test.cpp
+CONSOLE_TEST = $(HOST_DIR)/console_test
+CONSOLE_TEST_CXX = app/test/console_test.cpp
 USB_AUDIO_TEST = $(HOST_DIR)/usb_audio_test
 USB_AUDIO_TEST_CXX = app/test/usb_audio_test.cpp
 CC_MAP_TEST = $(HOST_DIR)/cc_map_test
@@ -251,6 +253,8 @@ fw-test: format-check $(FW_TEST_C) $(FW_TEST_CXX)
 	$(WEB_FILES_TEST)
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(RAM_LEDGER_TEST) $(RAM_LEDGER_TEST_CXX)
 	$(RAM_LEDGER_TEST)
+	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(CONSOLE_TEST) $(CONSOLE_TEST_CXX)
+	$(CONSOLE_TEST)
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(USB_AUDIO_TEST) $(USB_AUDIO_TEST_CXX)
 	$(USB_AUDIO_TEST)
 

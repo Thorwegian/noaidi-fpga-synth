@@ -6,7 +6,7 @@
 set(main_srcs
     "main.cpp" "event_bus.cpp" "midi_in.c" "midi_log.cpp"
     "midi_parser.c" "spi_link.cpp" "engine_link.cpp" "engine_image.cpp" "engine_selftest.cpp" "sound_engine.cpp"
-    "voice_alloc.cpp" "cc_map.cpp" "midi_out.cpp" "midi_sysex.cpp" "midi_clock.cpp" "effects.cpp" "ble_midi.c" "console.c" "cli.cpp" "cli_banks.cpp" "cli_system.cpp" "cli_csp.cpp"
+    "voice_alloc.cpp" "cc_map.cpp" "midi_out.cpp" "midi_sysex.cpp" "midi_clock.cpp" "effects.cpp" "ble_midi.c" "console.cpp" "cli.cpp" "cli_banks.cpp" "cli_system.cpp" "cli_csp.cpp"
     "usb_device.cpp" "usb_midi.cpp" "usb_audio.cpp" "usb_network.cpp" "http_server.cpp" "websocket_midi.cpp" "ram_ledger.cpp" "case_light.cpp" "light_modes.cpp" "tdm_link.cpp" "storage.c" "preset_units.cpp" "preset.cpp" "preset_file.cpp" "safe_file.cpp" "banks.cpp"
     "csp/csp.cpp" "csp/program_builder.cpp" "csp/envelope.cpp" "csp/dsp_graph.cpp" "csp/selftest.cpp"
     "../lib/tomlc17/src/tomlc17.c")

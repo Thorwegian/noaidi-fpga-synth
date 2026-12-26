@@ -14,9 +14,9 @@
 // A line printed by any task goes in at the bottom of the scroll region,
 // which scrolls only that region: the status bar and a half-typed
 // command never move, and nothing else is redrawn. Every line is also
-// kept in a scrollback of 1000 lines (at most 80 KB of text); PgUp and
-// PgDn page through it, and PgDn past the newest line returns to live
-// output.
+// kept in a scrollback, 80 KB of the PSRAM (about a thousand lines of 76
+// characters); PgUp and PgDn page through it, and PgDn past the newest
+// line returns to live output.
 //
 // Return on an empty line wakes the console: it asks the terminal for
 // its size (a cursor-position report) and redraws the whole screen from

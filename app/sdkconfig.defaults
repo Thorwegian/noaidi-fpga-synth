@@ -34,7 +34,7 @@ CONFIG_ESP32S3_DATA_CACHE_64KB=y
 
 # The console is on the module's CH343 USB-to-UART bridge, the socket marked
 # COM: UART0 on GPIO43 and GPIO44 at 115200, the rate the ROM prints its boot
-# lines at, so one setting reads the whole boot log (console.c).
+# lines at, so one setting reads the whole boot log (console.cpp).
 CONFIG_ESP_CONSOLE_UART_DEFAULT=y
 # The socket marked USB is USB-OTG's alone. The chip's USB-Serial/JTAG
 # controller shares its PHY with OTG and is on after every power-on, so it is

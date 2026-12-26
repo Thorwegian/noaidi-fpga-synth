@@ -89,7 +89,8 @@ working that hard.
 - **Keys:** ↑/↓ recall earlier commands; ←/→, Home/End, Ctrl-A/E/U/W
   edit; Ctrl-C clears the line. **Return on an empty line** redraws the
   screen: after attaching, or after resizing the window.
-- **Scrollback:** the console keeps the last 1000 lines (at most 80 KB).
+- **Scrollback:** the console keeps the last 80 KB of printed lines (about
+  a thousand lines of 76 characters).
   **PgUp/PgDn** page through them; the status bar shows how far back
   you are, and PgDn past the newest line returns to live output.
 - **Exiting:** `Ctrl-A K` leaves `screen`.

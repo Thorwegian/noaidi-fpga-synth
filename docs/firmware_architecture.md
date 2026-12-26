@@ -270,9 +270,11 @@ editor, history and Tab completion. Until a terminal has answered its
 size query it draws no layout, and a script reading the port gets plain
 lines. `stdout`, `stderr` and so ESP_LOG
 print through it, from any task, without breaking the line being
-typed. It keeps the last 1000 printed lines (at most 80 KB of heap),
-paged with PgUp/PgDn; Return on an empty line redraws the screen from
-them. `cli`, `cli_banks` and `cli_system` register the commands:
+typed. It keeps the last 80 KB of printed lines, paged with PgUp/PgDn;
+Return on an empty line redraws the screen from them. The scrollback, the
+history and Tab's candidates are in the PSRAM: they are written once and
+read when someone asks (`console_core.hpp`, tested on the host). `cli`,
+`cli_banks` and `cli_system` register the commands:
 files, presets, banks, and system state. Commands run in the console
 task. The status bar's right end is a meter the engine link feeds
 (`engine_meter`, priority 1, one `DIAG_LIMITER` read every 50 ms, the log of the gain taken here): one
