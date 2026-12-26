@@ -505,7 +505,6 @@ function turnTo(page) {
     for (const widget of part) {
         bind(widget, `cc/${channel}/${widget.definition.number}`);
     }
-    browsed = undefined;
     showProgram();
     redraw();
 }
@@ -554,17 +553,18 @@ const programs = new Array(CHANNELS);
 // applies.
 const bankSelect = Array.from({length: CHANNELS}, () => [0, 0]);
 
-// An empty bank that was turned to: it has no program to load, so the
-// menus show it until the channel's program is next heard or chosen.
-let browsed;
-
-const ordered = () => [...banks.keys()].sort((one, other) => one - other);
+// The banks that have programs, in the order of their numbers. A bank
+// without programs is a category nothing is saved in yet: there is nothing
+// in it to choose, so it is not offered.
+const offered = () => [...banks.keys()]
+                              .filter((number) => banks.get(number).count)
+                              .sort((one, other) => one - other);
 
 // The bank the menus show: that of the channel's own program, and none when
 // the channel holds no program.
 function shownBank() {
     const own = programs[channel]?.bank;
-    return banks.has(browsed) ? browsed : banks.has(own) ? own : undefined;
+    return banks.get(own)?.count ? own : undefined;
 }
 
 const {
@@ -601,7 +601,6 @@ function library(op, payload) {
 function hold(number, program) {
     programs[number] = program;
     if (number === channel) {
-        browsed = undefined;
         showProgram();
     }
 }
@@ -630,14 +629,17 @@ function showProgram() {
         bank.asked = true;
         send([...SYSEX, PROGRAMS_REQUEST, ...septets(shown), 0xF7]);
     }
+    // A bank's number is printed as its Bank Select's two halves.
     fill(bankMenu, [
         ["no bank", ""],
-        ...ordered().map((number) => [`${number}  ${banks.get(number).name}`,
-                                      number]),
+        ...offered().map((number) => [
+            `${septets(number).join("/")}  ${banks.get(number).name}`,
+            number
+        ]),
     ]);
     bankMenu.value = shown ?? "";
     fill(presetMenu, [
-        [bank?.count === 0 ? "empty" : "no program", ""],
+        ["no program", ""],
         ...Array.from({length: bank?.count ?? 0},
                       (_, number) => [
                           `${String(number).padStart(3, "\u2007")}  ${
@@ -645,12 +647,11 @@ function showProgram() {
                           number
                       ]),
     ]);
-    presetMenu.value = own && own.bank === shown ? own.program : "";
-    bankMenu.disabled = previousBank.disabled = nextBank.disabled =
-            banks.size === 0;
-    presetMenu.disabled = !bank?.count;
-    previousPreset.disabled = nextPreset.disabled =
-            !ordered().some((number) => banks.get(number).count);
+    presetMenu.value = bank ? own.program : "";
+    const none = offered().length === 0;
+    bankMenu.disabled = previousBank.disabled = nextBank.disabled = none;
+    presetMenu.disabled = !bank;
+    previousPreset.disabled = nextPreset.disabled = none;
 }
 
 // Bank Select, then the Program Change that applies it
@@ -671,21 +672,10 @@ function choose(program) {
     hold(channel, program);
 }
 
-// A bank is turned to, as with a synth's bank buttons: its first program
-// becomes the channel's. An empty bank has none, and is only shown.
-function turnToBank(number) {
-    if (banks.get(number).count) {
-        choose({bank: number, program: 0});
-    } else {
-        browsed = number;
-        showProgram();
-    }
-}
-
 // The bank a step on or back from the one shown, round from the last to
 // the first; from none, the first or the last.
 function steppedBank(direction) {
-    const numbers = ordered();
+    const numbers = offered();
     const at = numbers.indexOf(shownBank());
     return at < 0 ? numbers.at(direction > 0 ? 0 : -1)
                   : numbers.at((at + direction) % numbers.length);
@@ -693,25 +683,22 @@ function steppedBank(direction) {
 
 // The program a step on or back from the channel's own: its neighbour in
 // the bank, and past the bank's first or last program the last program of
-// the bank before or the first of the bank after, round from the last bank
-// to the first. A bank without programs is passed over.
+// the bank before or the first of the bank after.
 function steppedPreset(direction) {
-    const own = programs[channel];
     const shown = shownBank();
-    if (own && own.bank === shown) {
-        const program = own.program + direction;
+    if (shown !== undefined) {
+        const program = programs[channel].program + direction;
         if (program >= 0 && program < banks.get(shown).count) {
             return {bank: shown, program};
         }
     }
-    const full = ordered().filter((number) => banks.get(number).count);
-    const beyond = full.filter(
-            (number) => shown === undefined ||
-                        (direction > 0 ? number > shown : number < shown));
-    const bank = direction > 0 ? beyond[0] ?? full[0]
-                               : beyond.at(-1) ?? full.at(-1);
+    const bank = steppedBank(direction);
     return {bank, program: direction > 0 ? 0 : banks.get(bank).count - 1};
 }
+
+// A bank is turned to, as with a synth's bank buttons: its first program
+// becomes the channel's.
+const turnToBank = (number) => choose({bank: number, program: 0});
 
 bankMenu.addEventListener("change",
                           () => turnToBank(Number(bankMenu.value)));

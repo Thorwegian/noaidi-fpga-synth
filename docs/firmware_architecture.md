@@ -456,16 +456,17 @@ Change:
 
 - A preset from the menu is that program.
 - A bank, from the menu or by its arrows, is that bank's first program. The
-  bank arrows go round from the last bank to the first. A bank without
-  programs loads nothing and is shown as empty.
+  bank arrows go round from the last bank to the first.
 - The preset arrows step to the next and the previous program, and past a
   bank's last or first program to the first program of the bank after or
-  the last of the bank before, round the ends, passing over a bank without
-  programs.
+  the last of the bank before, round the ends.
 
-The menus show the program the synth says the channel holds, which another
-surface may have chosen, and "no bank" and "no program" for a channel whose
-preset came another way.
+A bank is a category folder (`storage_format.md`, "Banks"), printed as its
+Bank Select's two halves and its name, `1/8 Factory/Pads`. A bank without
+programs is not offered: there is nothing in it to choose. The menus show
+the program the synth says the channel holds, which another surface may
+have chosen, and "no bank" and "no program" for a channel whose preset came
+another way.
 
 **The MIDI port over a WebSocket.** `websocket_midi` offers the synth's MIDI
 port at `ws://10.98.76.54/midi`, for a panel that a browser loads from the
