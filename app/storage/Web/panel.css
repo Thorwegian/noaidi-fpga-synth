@@ -1,0 +1,587 @@
+/*
+    panel.css — the look of the synth's control panel
+
+    Copyright © 2026 Thor H. Linløkken <thj@thj.no>
+    License: CERN-OHL-S v2
+
+    Flat and plain: a grid of modules, a circle for a knob, a lamp beside
+    each position of a switch, one colour for what is lit. The colours are
+    the polar night's, and the day's when the computer asks for a light
+    page. Every shape is drawn here or in the page: there is no picture.
+*/
+
+:root {
+    color-scheme: dark light;
+    --ground: #101c36;
+    --surface: #002a48;
+    --text: #e0ecff;
+    --lit: #8fe3f2;    /* the ground of what is chosen */
+    --on-lit: #101c36;
+    --arc: #8fe3f2;    /* the lines that show a value */
+    --signal: #ff96dc; /* what asks for attention */
+    --line: color-mix(in srgb, var(--text) 16%, transparent);
+    --dim: color-mix(in srgb, var(--text) 64%, transparent);
+    --disc: color-mix(in srgb, var(--text) 14%, var(--surface));
+    /* The height every control draws in, so that a row's names stand on
+       one line. */
+    --control: clamp(4rem, 10vh, 6.5rem);
+}
+
+@media (prefers-color-scheme: light) {
+    :root {
+        --ground: #eef4ff;
+        --surface: #ffffff;
+        --text: #101c36;
+        --lit: #96d7f5;
+        --arc: color-mix(in srgb, #96d7f5 45%, #101c36);
+        --signal: #ff96dc;
+    }
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+}
+
+body {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    min-width: 75rem;
+    min-height: 42rem;
+    background: var(--ground);
+    color: var(--text);
+    font:
+        0.75rem/1.2 "Helvetica Neue",
+        Helvetica,
+        "Nimbus Sans",
+        Arial,
+        sans-serif;
+    user-select: none;
+}
+
+/* The inputs a drawn control stands on: out of sight, in the tab order. */
+.page input,
+.options input,
+.dial input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
+:is(.page, .options label, .knob):has(:focus-visible),
+:is(button, input, select):focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+}
+
+button,
+select,
+input[type="number"] {
+    height: 2rem;
+    padding: 0 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: 0.25rem;
+    background: none;
+    color: inherit;
+    font: inherit;
+}
+
+button:hover {
+    border-color: var(--text);
+}
+
+button:active {
+    background: var(--lit);
+    color: var(--on-lit);
+}
+
+/* ---- the header --------------------------------------------------------- */
+
+header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+}
+
+.wordmark {
+    display: block;
+    height: 1.75rem;
+    fill: currentColor;
+}
+
+#pages {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0 auto 0 1.5rem;
+}
+
+.channels {
+    display: flex;
+}
+
+.page {
+    position: relative;
+    cursor: pointer;
+}
+
+.page span {
+    display: grid;
+    place-items: center;
+    min-width: 2rem;
+    height: 2rem;
+    padding: 0 0.625rem;
+    border-radius: 1rem;
+    color: var(--dim);
+    font-variant-numeric: tabular-nums;
+}
+
+.page :checked + span {
+    background: var(--lit);
+    color: var(--on-lit);
+}
+
+#program,
+#program label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--dim);
+}
+
+#program {
+    margin-right: 1rem;
+}
+
+#program :is(input, button) {
+    color: var(--text);
+}
+
+input[type="number"] {
+    width: 4.5rem;
+}
+
+/* The header's channel controls belong to the part's page. */
+body:has(#pages [value="mixer"]:checked) :is(#part, .of-channel),
+body:not(:has(#pages [value="mixer"]:checked)) #mixer {
+    display: none;
+}
+
+#link {
+    position: fixed;
+    inset: 4.5rem 0 auto;
+    z-index: 1;
+    width: max-content;
+    margin: auto;
+    padding: 0.5rem 1rem;
+    border-radius: 0.25rem;
+    background: var(--signal);
+    color: var(--on-lit);
+}
+
+#link:empty {
+    display: none;
+}
+
+main {
+    flex: 1;
+    min-height: 0;
+    padding: 0 1rem 1rem;
+}
+
+main[inert] {
+    opacity: 0.4;
+}
+
+/* ---- the modules -------------------------------------------------------- */
+
+#part {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    height: 100%;
+}
+
+.row {
+    display: flex;
+    flex: 2;
+    gap: 0.75rem;
+    min-height: 0;
+}
+
+/* A row whose modules carry a curve is the taller by it. */
+.row:has(.display) {
+    flex: 3;
+}
+
+.module {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0.75rem 1rem 1rem;
+    border-radius: 0.375rem;
+    background: var(--surface);
+}
+
+h2 {
+    padding-bottom: 0.5rem;
+    color: var(--dim);
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+}
+
+.controls {
+    display: flex;
+    flex: 1;
+    gap: 0.5rem;
+    align-items: center;
+    min-height: 0;
+}
+
+.controls > * {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+.display {
+    width: 100%;
+    height: 30%;
+    margin-bottom: 0.75rem;
+    border-bottom: 1px solid var(--line);
+}
+
+.display path {
+    fill: none;
+    stroke: var(--arc);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+
+/* Two lines, the name and the value, whether or not the control shows a
+   value: the names of a row stand on one line. */
+.caption {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.125rem;
+    min-height: 2.5rem;
+    padding-top: 0.375rem;
+}
+
+.name {
+    overflow: hidden;
+    max-width: 100%;
+    color: var(--dim);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+output {
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---- the knob ----------------------------------------------------------- */
+
+/* A plain disc with a pointer, and round it the arc of its value: three
+   quarters of a turn, from the bottom left to the bottom right. */
+.knob {
+    --angle: calc(var(--value, 0) / 127 * 270deg);
+    display: flex;
+    flex-direction: column;
+    cursor: ns-resize;
+    touch-action: none;
+}
+
+.well {
+    display: grid;
+    place-items: center;
+    height: var(--control);
+    container-type: size;
+}
+
+.dial {
+    position: relative;
+    width: min(100cqw, 100cqh);
+    aspect-ratio: 1;
+}
+
+.dial::before,
+.dial::after {
+    position: absolute;
+    border-radius: 50%;
+    content: "";
+}
+
+.dial::before {
+    inset: 0;
+    background: conic-gradient(
+        from 225deg,
+        var(--arc) var(--angle),
+        var(--line) 0 270deg,
+        transparent 0
+    );
+    mask: radial-gradient(
+        closest-side,
+        transparent calc(100% - 3px),
+        #000 calc(100% - 2.5px)
+    );
+}
+
+/* A knob with its home in the middle shows how far it is from there. */
+.centred .dial::before {
+    background: conic-gradient(
+        from 225deg,
+        var(--line) min(var(--angle), 135deg),
+        var(--arc) 0 max(var(--angle), 135deg),
+        var(--line) 0 270deg,
+        transparent 0
+    );
+}
+
+.dial::after {
+    inset: 14%;
+    background:
+        linear-gradient(var(--text), var(--text)) 50% 0 / 2px 44% no-repeat,
+        var(--disc);
+    rotate: calc(var(--angle) - 135deg);
+}
+
+/* ---- the switch --------------------------------------------------------- */
+
+/* A column of lamps beside the names of the positions, one lit. */
+.choice {
+    display: flex;
+    flex-direction: column;
+}
+
+.options {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    justify-content: center;
+    min-height: var(--control);
+    margin: 0 auto;
+}
+
+.options label {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--dim);
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.options label::before {
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border: 1px solid var(--dim);
+    border-radius: 50%;
+    content: "";
+}
+
+.options label:has(:checked) {
+    color: var(--text);
+}
+
+.options label:has(:checked)::before {
+    border-color: var(--arc);
+    background: var(--arc);
+}
+
+.options svg {
+    flex: none;
+    width: 1.5rem;
+    height: 0.75rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.25;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.select {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.select select {
+    width: 100%;
+    margin: calc((var(--control) - 2rem) / 2) 0;
+    padding: 0 0.25rem;
+}
+
+/* ---- the mixer ---------------------------------------------------------- */
+
+#mixer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 24rem;
+    gap: 0.75rem;
+    height: 100%;
+}
+
+#strips {
+    display: grid;
+    grid-template-columns: repeat(16, minmax(0, 1fr));
+    min-height: 0;
+    border-radius: 0.375rem;
+    background: var(--surface);
+}
+
+.strip {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 1rem 0.25rem 0;
+}
+
+.strip + .strip {
+    border-left: 1px solid var(--line);
+}
+
+.strip .knob {
+    margin-bottom: 0.75rem;
+}
+
+/* The first strip names the rows, as the print at a desk's edge does. */
+.strip + .strip .name {
+    visibility: hidden;
+}
+
+/* The channel's number stands under its fader, as on a desk. */
+.strip h2 {
+    order: 1;
+    padding: 0.75rem 0 1rem;
+    color: var(--text);
+    font-size: 1rem;
+    letter-spacing: 0;
+    text-align: center;
+}
+
+.fader {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    min-height: 0;
+}
+
+.travel {
+    display: flex;
+    flex: 1;
+    gap: 0.375rem;
+    justify-content: center;
+    min-height: 0;
+    padding: 0.5rem 0;
+}
+
+/* The slot is a line down the middle of the input and the cap rides it. */
+.travel input {
+    width: 2rem;
+    height: 100%;
+    margin: 0;
+    background: linear-gradient(var(--line), var(--line)) center / 2px 100%
+        no-repeat;
+    appearance: none;
+    cursor: ns-resize;
+    direction: rtl;
+    writing-mode: vertical-lr;
+}
+
+.travel input::-webkit-slider-thumb {
+    width: 2rem;
+    height: 1rem;
+    border-radius: 0.125rem;
+    background: var(--text);
+    appearance: none;
+}
+
+.travel input::-moz-range-thumb {
+    width: 2rem;
+    height: 1rem;
+    border: 0;
+    border-radius: 0.125rem;
+    background: var(--text);
+}
+
+/* The meter stands at its level while a note is held and falls after it. */
+.meter {
+    display: flex;
+    align-items: flex-end;
+    overflow: hidden;
+    width: 0.375rem;
+    border-radius: 0.125rem;
+    background: var(--line);
+}
+
+.meter::after {
+    width: 100%;
+    height: 0;
+    background: var(--arc);
+    content: "";
+    transition: height 0.8s ease-out;
+}
+
+.sounding .meter::after {
+    height: calc(var(--level, 0) * 100%);
+    transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .meter::after {
+        transition: none;
+    }
+}
+
+/* ---- the effects -------------------------------------------------------- */
+
+#rack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-height: 0;
+}
+
+.unit {
+    flex: none;
+}
+
+.unit > .choice {
+    flex: none;
+    padding-bottom: 1rem;
+}
+
+.unit .options {
+    flex-direction: row;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 0;
+}
+
+.unit > .choice .caption {
+    display: none;
+}
+
+/* A unit shows the parameters of the effect it runs. */
+.unit > .controls {
+    display: none;
+}
+
+.unit:has(> .choice [value="1"]:checked) > [data-effect="1"],
+.unit:has(> .choice [value="2"]:checked) > [data-effect="2"],
+.unit:has(> .choice [value="3"]:checked) > [data-effect="3"] {
+    display: flex;
+}

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<!--
+    index.html — the synth's control panel, served by the synth itself
+
+    Copyright © 2026 Thor H. Linløkken <thj@thj.no>
+    License: CERN-OHL-S v2
+
+    The page is the layout: the header with the channels, the part's
+    modules in the order the sound takes through them, and the mixer, with
+    one template for each kind of control. panel.js fills the modules from
+    the CC map and speaks MIDI with the synth; panel.css is the look.
+
+    Every graphic is drawn by the browser, and nothing is loaded from
+    outside the synth: the computer it is cabled to may have no other
+    network.
+-->
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Noaidi</title>
+    <link rel="stylesheet" href="panel.css">
+    <script type="module" src="panel.js"></script>
+</head>
+<body>
+    <header>
+        <h1>
+            <svg class="wordmark" viewBox="69.95 -740.00 2772.95 935.90" role="img" aria-label="Noaidi">
+                <path d="M339.72 -536.75Q410.7 -536.75 449.47 -507.4Q488.25 -478.05 503.85 -428.89Q519.45 -379.72 519.45 -319.48V-49.72Q519.45 -28.67 505.47 -14.34Q491.5 0 470.45 0Q449.13 0 435.29 -14.34Q421.45 -28.67 421.45 -49.72V-318.38Q421.45 -354.13 411.3 -382.96Q401.15 -411.8 376.54 -429.18Q351.93 -446.55 308.17 -446.55Q267.07 -446.55 235.59 -429.18Q204.1 -411.8 186.02 -382.96Q167.95 -354.13 167.95 -318.38V-49.72Q167.95 -28.67 153.97 -14.34Q140 0 118.95 0Q97.62 0 83.79 -14.34Q69.95 -28.67 69.95 -49.72V-475.38Q69.95 -496.42 83.93 -510.76Q97.9 -525.1 118.95 -525.1Q140.27 -525.1 154.11 -510.76Q167.95 -496.42 167.95 -475.38V-417.25L150.2 -406.22Q156.72 -428.45 174.27 -451.66Q191.82 -474.87 217.02 -494.21Q242.22 -513.55 273.56 -525.15Q304.9 -536.75 339.72 -536.75ZM1162.27 -262.87Q1162.27 -183.07 1127.01 -121.4Q1091.75 -59.72 1031.9 -24.86Q972.05 10 897.42 10Q823.07 10 763.09 -24.86Q703.1 -59.72 667.7 -121.4Q632.3 -183.07 632.3 -262.87Q632.3 -342.95 667.7 -404.62Q703.1 -466.3 763.09 -501.52Q823.07 -536.75 897.42 -536.75Q972.05 -536.75 1031.9 -501.52Q1091.75 -466.3 1127.01 -404.62Q1162.27 -342.95 1162.27 -262.87ZM1064.28 -262.87Q1064.28 -317.72 1042.13 -358.8Q1019.98 -399.88 982.18 -423.21Q944.38 -446.55 897.42 -446.55Q850.75 -446.55 812.81 -423.21Q774.87 -399.88 752.59 -358.8Q730.3 -317.72 730.3 -262.87Q730.3 -209.02 752.59 -167.95Q774.87 -126.87 812.81 -103.54Q850.75 -80.2 897.42 -80.2Q944.38 -80.2 982.18 -103.54Q1019.98 -126.87 1042.13 -167.95Q1064.28 -209.02 1064.28 -262.87ZM1707.07 -532.35Q1728.4 -532.35 1742.24 -518.37Q1756.07 -504.4 1756.07 -482.62V-49.72Q1756.07 -28.67 1742.1 -14.34Q1728.12 0 1707.07 0Q1685.75 0 1671.91 -14.34Q1658.08 -28.67 1658.08 -49.72V-124.3L1678.43 -121.35Q1678.43 -103.13 1663.88 -80.64Q1649.33 -58.15 1624.23 -37.68Q1599.13 -17.2 1565.11 -3.6Q1531.1 10 1491.45 10Q1423 10 1367.96 -25.36Q1312.93 -60.72 1281.11 -122.54Q1249.3 -184.35 1249.3 -263.7Q1249.3 -344.05 1281.25 -405.45Q1313.2 -466.85 1367.51 -501.8Q1421.83 -536.75 1488.55 -536.75Q1531.55 -536.75 1568.1 -523.06Q1604.65 -509.37 1631.7 -487.17Q1658.75 -464.97 1673.66 -439.8Q1688.58 -414.62 1688.58 -392.37L1658.08 -389.82V-482.62Q1658.08 -503.67 1671.91 -518.01Q1685.75 -532.35 1707.07 -532.35ZM1502.87 -80.2Q1550.17 -80.2 1586.2 -104.26Q1622.23 -128.32 1642.51 -170.04Q1662.8 -211.75 1662.8 -263.7Q1662.8 -315.55 1642.51 -356.99Q1622.23 -398.43 1586.2 -422.49Q1550.17 -446.55 1502.87 -446.55Q1456.57 -446.55 1420.55 -422.76Q1384.52 -398.98 1364.1 -357.68Q1343.67 -316.38 1343.67 -263.7Q1343.67 -211.75 1363.96 -170.04Q1384.25 -128.32 1420.27 -104.26Q1456.3 -80.2 1502.87 -80.2ZM1988.87 -49.72Q1988.87 -28.67 1974.9 -14.34Q1960.92 0 1939.87 0Q1918.55 0 1904.71 -14.34Q1890.88 -28.67 1890.88 -49.72V-479.78Q1890.88 -500.83 1904.85 -515.16Q1918.83 -529.5 1939.87 -529.5Q1961.2 -529.5 1975.04 -515.16Q1988.87 -500.83 1988.87 -479.78ZM1939.15 -595.32Q1910.1 -595.32 1897.34 -605.77Q1884.58 -616.22 1884.58 -640.37V-656.35Q1884.58 -681.22 1898.56 -691.31Q1912.55 -701.4 1940.15 -701.4Q1969.37 -701.4 1982.14 -690.95Q1994.9 -680.5 1994.9 -656.35V-640.37Q1994.9 -615.5 1981.41 -605.41Q1967.92 -595.32 1939.15 -595.32ZM2555.07 -740Q2576.4 -740 2590.24 -726.03Q2604.07 -712.05 2604.07 -690.28V-49.72Q2604.07 -28.67 2590.1 -14.34Q2576.12 0 2555.07 0Q2533.75 0 2519.91 -14.34Q2506.08 -28.67 2506.08 -49.72V-124.3L2526.43 -123.83Q2526.43 -105.05 2512.01 -82.15Q2497.6 -59.25 2472.36 -38.36Q2447.13 -17.48 2413.11 -3.74Q2379.1 10 2339.45 10Q2271.28 10 2216.24 -25.22Q2161.2 -60.45 2129.25 -122.12Q2097.3 -183.8 2097.3 -263.15Q2097.3 -343.22 2129.25 -404.9Q2161.2 -466.57 2215.51 -501.66Q2269.83 -536.75 2336.55 -536.75Q2379 -536.75 2415.41 -523.06Q2451.83 -509.37 2479.01 -487.17Q2506.2 -464.97 2521.39 -439.8Q2536.58 -414.62 2536.58 -392.37L2506.08 -389.82V-690.28Q2506.08 -711.33 2519.91 -725.66Q2533.75 -740 2555.07 -740ZM2350.87 -80.2Q2398.45 -80.2 2434.34 -104.12Q2470.23 -128.05 2490.51 -169.62Q2510.8 -211.2 2510.8 -263.15Q2510.8 -315.83 2490.51 -357.26Q2470.23 -398.7 2434.2 -422.63Q2398.17 -446.55 2350.87 -446.55Q2304.57 -446.55 2268.55 -422.63Q2232.52 -398.7 2212.1 -357.26Q2191.67 -315.83 2191.67 -263.15Q2191.67 -211.47 2212.1 -169.9Q2232.52 -128.32 2268.55 -104.26Q2304.57 -80.2 2350.87 -80.2ZM2836.87 -49.72Q2836.87 -28.67 2822.9 -14.34Q2808.92 0 2787.87 0Q2766.55 0 2752.71 -14.34Q2738.88 -28.67 2738.88 -49.72V-479.78Q2738.88 -500.83 2752.85 -515.16Q2766.83 -529.5 2787.87 -529.5Q2809.2 -529.5 2823.04 -515.16Q2836.87 -500.83 2836.87 -479.78ZM2787.15 -595.32Q2758.1 -595.32 2745.34 -605.77Q2732.58 -616.22 2732.58 -640.37V-656.35Q2732.58 -681.22 2746.56 -691.31Q2760.55 -701.4 2788.15 -701.4Q2817.37 -701.4 2830.14 -690.95Q2842.9 -680.5 2842.9 -656.35V-640.37Q2842.9 -615.5 2829.41 -605.41Q2815.92 -595.32 2787.15 -595.32Z"/>
+                <path d="M70.00 -251.50L70.00 0A195.90 195.90 0 0 0 265.90 195.90L2793.92 195.90A48.98 48.98 0 0 0 2793.92 97.95L265.90 97.95A97.95 97.95 0 0 1 167.95 0L167.95 -251.50Z"/>
+            </svg>
+        </h1>
+
+        <!-- One part page serves all sixteen channels: choosing a channel
+             moves the same controls to that channel's values. -->
+        <form id="pages" aria-label="Page">
+            <span class="channels" role="radiogroup" aria-label="Channel"></span>
+            <label class="page"><input type="radio" name="page" value="mixer"><span>mixer</span></label>
+        </form>
+
+        <form id="program" class="of-channel">
+            <label>bank <input type="number" name="bank" min="0" max="16383" value="0" required></label>
+            <label>program <input type="number" name="program" min="0" max="127" value="0" required></label>
+            <button>select</button>
+        </form>
+        <button type="button" id="notes-off" class="of-channel">notes off</button>
+        <button type="button" id="sound-off" class="of-channel">sound off</button>
+        <button type="button" id="sync">sync</button>
+    </header>
+
+    <p id="link" role="status">No connection to the synth</p>
+
+    <main inert>
+        <div id="part">
+            <div class="row">
+                <section class="module"><h2>oscillator 1</h2><div class="controls" id="oscillator-1"></div></section>
+                <section class="module"><h2>oscillator 2</h2><div class="controls" id="oscillator-2"></div></section>
+                <section class="module"><h2>mix and unison</h2><div class="controls" id="mix"></div></section>
+            </div>
+            <div class="row">
+                <section class="module">
+                    <h2>filter</h2>
+                    <svg class="display" id="filter-response" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path/></svg>
+                    <div class="controls" id="filter"></div>
+                </section>
+                <section class="module">
+                    <h2>amp envelope</h2>
+                    <svg class="display" id="amp-envelope-shape" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path/></svg>
+                    <div class="controls" id="amp-envelope"></div>
+                </section>
+                <section class="module">
+                    <h2>mod envelope</h2>
+                    <svg class="display" id="mod-envelope-shape" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path/></svg>
+                    <div class="controls" id="mod-envelope"></div>
+                </section>
+            </div>
+            <div class="row">
+                <section class="module"><h2>lfo 1</h2><div class="controls" id="lfo-1"></div></section>
+                <section class="module"><h2>lfo 2</h2><div class="controls" id="lfo-2"></div></section>
+                <section class="module"><h2>mod wheel</h2><div class="controls" id="wheel"></div></section>
+                <section class="module"><h2>velocity</h2><div class="controls" id="velocity"></div></section>
+                <section class="module"><h2>test</h2><div class="controls" id="test"></div></section>
+            </div>
+        </div>
+
+        <div id="mixer">
+            <div id="strips"></div>
+            <div id="rack"></div>
+        </div>
+    </main>
+
+    <template id="channel">
+        <label class="page"><input type="radio" name="page"><span></span></label>
+    </template>
+
+    <template id="knob">
+        <label class="knob">
+            <span class="well"><span class="dial"><input type="range" min="0" max="127"></span></span>
+            <span class="caption"><span class="name"></span><output></output></span>
+        </label>
+    </template>
+
+    <template id="fader">
+        <label class="fader">
+            <span class="travel">
+                <input type="range" min="0" max="127">
+                <span class="meter" aria-hidden="true"></span>
+            </span>
+            <span class="caption"><span class="name"></span><output></output></span>
+        </label>
+    </template>
+
+    <template id="choice">
+        <div class="choice" role="radiogroup">
+            <div class="options"></div>
+            <span class="caption"><span class="name"></span></span>
+        </div>
+    </template>
+
+    <template id="option">
+        <label>
+            <input type="radio">
+            <svg viewBox="0 0 24 12" aria-hidden="true"><path/></svg>
+            <span></span>
+        </label>
+    </template>
+
+    <template id="select">
+        <label class="select">
+            <select></select>
+            <span class="caption"><span class="name"></span></span>
+        </label>
+    </template>
+
+    <template id="strip">
+        <section class="strip"><h2></h2></section>
+    </template>
+
+    <template id="unit">
+        <section class="unit module"><h2></h2></section>
+    </template>
+</body>
+</html>
