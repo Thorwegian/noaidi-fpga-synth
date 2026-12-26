@@ -266,6 +266,36 @@ What tells the two apart on a running synth:
   start and under use: the free RAM once a second, and after a page load,
   open panels, a state request, a chord and a preset load.
 
+## Tasks and their priorities
+
+One rule sets the order, and `app/main/task_priority.h` holds every number:
+a task with a deadline it cannot miss runs above every task that can wait a
+few milliseconds. Among those that can wait, what carries a note runs above
+what carries a packet, and what carries a packet above what is only read or
+looked at. Every task is on core 0 but the effects, which have core 1 to
+themselves.
+
+| Priority | Task | What it must keep |
+|---|---|---|
+| 23 | `btController` (ESP-IDF) | the radio's timing |
+| 22 | `tdm_link`, with `esp_timer` (ESP-IDF) | a chunk of 16 frames on the TDM bus every 333 us, both ways: a late chunk is a gap in the sound |
+| 21, 20 | `nimble_host`, `sys_evt` (ESP-IDF) | nothing to the millisecond: Bluetooth's host and the event loop |
+| 10 | `effects` (core 1) | a chunk's wet return within the chunk |
+| 7 | `TinyUSB` | the sound card's packets, one a millisecond each way; the MIDI port and the network adapter ride the same task |
+| 6 | `engine_link` | the 1 kHz tick to the FPGA, which may lag a millisecond or two unheard |
+| 5 | `midi_din1`, `midi_din2`, `ble_rx`, `voice_alloc` | notes: a few milliseconds |
+| 4 | `tcpip` (lwIP) | packets |
+| 3 | `midi_out`, `websocket_midi`, `httpd`, `preset_loader` | what the surfaces are told, what the network serves, a preset's reads from the flash |
+| 2 | `console`, `midi_log` | what is read at a terminal |
+| 1 | `case_light`, `engine_meter` | what is looked at |
+
+ESP-IDF sets its own tasks' priorities (`esp_task.h`), and two of them that
+can wait, Bluetooth's host and the event loop, sit near the top. The bus
+task is therefore given the timer task's priority, above both and under the
+Bluetooth controller, which ESP-IDF wants among the highest on its core
+(its guide's "Built-in Task Priorities"). The bus task runs for about a
+fifth of each chunk, so it keeps nothing below it from the core.
+
 ## Console
 
 `console` owns the firmware's console channel: UART0 at 115200, the module's

@@ -33,14 +33,14 @@
 #include "ble_midi.h"
 #include "usb_midi.h"
 #include "event_bus.h"
+#include "task_priority.h"
 #include "websocket_midi.hpp"
 
 namespace {
 
 constexpr const char *tag = "midi_out";
 
-constexpr int task_stack    = 3072;
-constexpr int task_priority = 3;
+constexpr int task_stack = 3072;
 
 // A notification that fails for want of buffers is retried this often, for
 // this long, before the packet is dropped.
@@ -221,7 +221,7 @@ void midi_out_init(void) {
         return;
     }
     if (xTaskCreatePinnedToCore(midi_out_task, "midi_out", task_stack, nullptr,
-                                task_priority, nullptr, 0)
+                                TASK_PRIORITY_MIDI_OUT, nullptr, 0)
         != pdPASS) {
         ESP_LOGE(tag, "failed to create the task");
     }

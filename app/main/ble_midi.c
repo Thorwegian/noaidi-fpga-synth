@@ -57,6 +57,7 @@ void ble_store_config_init(void);
 #include "midi_parser.h"
 #include "midi_sysex.h"
 #include "midi_clock.h"
+#include "task_priority.h"
 
 #define TAG "ble_midi"
 
@@ -96,7 +97,6 @@ static midi_parser_t s_ble_parser;
 // typical 5-byte ones.
 #define BLE_RX_RB_SIZE    4096
 #define BLE_RX_TASK_STACK 3072
-#define BLE_RX_TASK_PRIO  4
 static RingbufHandle_t s_rx_rb;
 static uint32_t s_rx_drops;
 
@@ -468,7 +468,7 @@ void ble_midi_init(void) {
         return;
     }
     if (xTaskCreatePinnedToCore(ble_rx_task, "ble_rx", BLE_RX_TASK_STACK, NULL,
-                                BLE_RX_TASK_PRIO, NULL, 0)
+                                TASK_PRIORITY_MIDI_IN, NULL, 0)
         != pdPASS) {
         ESP_LOGE(TAG, "failed to create ble_rx task");
         return;

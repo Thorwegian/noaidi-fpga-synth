@@ -21,14 +21,14 @@
 #include "freertos/task.h"
 
 #include "event_bus.h"
+#include "task_priority.h"
 
 namespace {
 
 constexpr char tag[] = "midi_log";
 
-constexpr int queue_length  = 64;
-constexpr int task_stack    = 2048;
-constexpr int task_priority = 4;
+constexpr int queue_length = 64;
+constexpr int task_stack   = 2048;
 
 QueueHandle_t queue = nullptr;
 
@@ -146,7 +146,7 @@ void midi_log_init(void) {
     }
 
     if (xTaskCreatePinnedToCore(midi_log_task, "midi_log", task_stack, nullptr,
-                                task_priority, nullptr, 0)
+                                TASK_PRIORITY_MIDI_LOG, nullptr, 0)
         != pdPASS) {
         ESP_LOGE(tag, "Failed to create task");
         return;

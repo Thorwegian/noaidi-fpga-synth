@@ -57,7 +57,9 @@ CONFIG_TINYUSB_MSC_ENABLED=n
 # The network on that socket (usb_network.cpp). lwIP's task runs on core 0,
 # with the rest of the control side, and below every task that carries a
 # note or a sample (the MIDI inputs and the voice allocator, at 5, are the
-# lowest of them): a packet is never handled at the cost of the sound. The
+# lowest of them; app/main/task_priority.h has every task's, and
+# usb_network.cpp checks this one against it): a packet is never handled
+# at the cost of the sound. The
 # firmware has its own DHCP server (dhcp_server_core.hpp), so ESP-IDF's is
 # left out.
 CONFIG_LWIP_TCPIP_TASK_PRIO=4

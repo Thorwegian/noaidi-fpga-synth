@@ -44,6 +44,7 @@
 #include "console.h"
 #include "effects.h"
 #include "external_heap.hpp"
+#include "task_priority.h"
 #include "tdm_slots.hpp"
 #include "usb_audio.hpp"
 
@@ -459,17 +460,17 @@ void tdm_link_init(void) {
     console_register(&tdm_command);
     // The bus task on core 0; the effects (and the reverb's FFT blocks) on
     // core 1, so the I2S feed is never held up by them.
-    // The bus task and the effects task are the audio path: above the
-    // housekeeping tasks (engine link 6, MIDI 5, voice allocation 5) so
-    // that a shared core never takes their time. The effects task has core
-    // 1 to itself.
-    if (xTaskCreatePinnedToCore(tdm_task, "tdm_link", 6144, nullptr, 12,
-                                nullptr, 0)
+    // The bus task and the effects task are the audio path, the hardest
+    // deadlines the firmware has (task_priority.h): nothing that can wait
+    // runs ahead of the bus on core 0, and the effects task has core 1 to
+    // itself.
+    if (xTaskCreatePinnedToCore(tdm_task, "tdm_link", 6144, nullptr,
+                                TASK_PRIORITY_AUDIO_BUS, nullptr, 0)
         != pdPASS) {
         ESP_ERROR_CHECK(ESP_ERR_NO_MEM);
     }
-    if (xTaskCreatePinnedToCore(effects_task, "effects", 6144, nullptr, 10,
-                                nullptr, 1)
+    if (xTaskCreatePinnedToCore(effects_task, "effects", 6144, nullptr,
+                                TASK_PRIORITY_EFFECTS, nullptr, 1)
         != pdPASS) {
         ESP_ERROR_CHECK(ESP_ERR_NO_MEM);
     }

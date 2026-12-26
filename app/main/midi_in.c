@@ -29,11 +29,11 @@
 #include "midi_parser.h"
 #include "midi_sysex.h"
 #include "midi_clock.h"
+#include "task_priority.h"
 
 #define MIDI_BAUD        31250
 #define MIDI_RX_BUF_SIZE 256
 #define MIDI_TASK_STACK  2048
-#define MIDI_TASK_PRIO   5
 
 // Silence thresholds. One MIDI byte is 320 µs at 31250 baud, so 50 ms is
 // far beyond any legal inter-byte gap: a message half-received before such
@@ -188,7 +188,7 @@ static void port_start(midi_port_t *p) {
     }
     p->ready = false;
     if (xTaskCreatePinnedToCore(midi_in_task, p->name, MIDI_TASK_STACK, p,
-                                MIDI_TASK_PRIO, NULL, 0)
+                                TASK_PRIORITY_MIDI_IN, NULL, 0)
         != pdPASS) {
         ESP_LOGE(p->name, "Failed to create RX task");
     }

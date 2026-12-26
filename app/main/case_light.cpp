@@ -39,6 +39,7 @@
 #include "console.h"
 #include "event_bus.h"
 #include "light_modes.hpp"
+#include "task_priority.h"
 
 namespace {
 
@@ -324,8 +325,8 @@ void case_light_init(void) {
     }
 
     console_register(&light_command);
-    if (xTaskCreatePinnedToCore(light_task, "case_light", 3072, nullptr, 1,
-                                nullptr, 0)
+    if (xTaskCreatePinnedToCore(light_task, "case_light", 3072, nullptr,
+                                TASK_PRIORITY_DISPLAY, nullptr, 0)
         != pdPASS) {
         ESP_LOGE(tag, "failed to create task");
     }

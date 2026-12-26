@@ -30,14 +30,13 @@
 #include "external_heap.hpp"
 #include "fpga_map.hpp"
 #include "spi_link.hpp"
+#include "task_priority.h"
 
 namespace {
 
 constexpr const char *tag = "engine_link";
 
 constexpr int task_stack = 4096;
-// highest app task: above midi_in/voice_alloc (5), midi_log/ble_rx (4)
-constexpr int task_priority = 6;
 // 1 kHz control rate. Paced by an esp_timer notifying the task, so the rate
 // does not depend on the FreeRTOS tick (CONFIG_FREERTOS_HZ, pinned to 1000
 // in sdkconfig.defaults).
@@ -637,13 +636,13 @@ void engine_link_start() {
     }
 
     if (xTaskCreatePinnedToCore(engine_task, "engine_link", task_stack, nullptr,
-                                task_priority, &task, 0)
+                                TASK_PRIORITY_ENGINE_LINK, &task, 0)
         != pdPASS) {
         ESP_LOGE(tag, "failed to create task");
         return;
     }
-    xTaskCreatePinnedToCore(meter_task, "engine_meter", 3072, nullptr, 1,
-                            nullptr, 0);
+    xTaskCreatePinnedToCore(meter_task, "engine_meter", 3072, nullptr,
+                            TASK_PRIORITY_DISPLAY, nullptr, 0);
     esp_timer_create_args_t timer_args = {};
     timer_args.callback                = tick_timer_cb;
     timer_args.name                    = "engine_tick";

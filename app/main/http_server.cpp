@@ -16,6 +16,7 @@
 #include "esp_log.h"
 
 #include "storage.h"
+#include "task_priority.h"
 #include "web_files_core.hpp"
 #include "websocket_midi.hpp"
 
@@ -25,7 +26,7 @@ constexpr char tag[] = "http_server";
 
 // Below every task that carries a note or a sample: a page is never served
 // at the cost of the sound.
-constexpr unsigned task_priority = 3;
+constexpr unsigned task_priority = TASK_PRIORITY_HTTP;
 // With the rest of the control side; core 1 is the effects'.
 constexpr BaseType_t task_core = 0;
 

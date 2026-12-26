@@ -41,14 +41,14 @@
 #include "preset_file.h"
 #include "sound_engine.hpp"
 #include "storage.h"
+#include "task_priority.h"
 
 namespace {
 
 constexpr const char *tag = "voice_alloc";
 
-constexpr int queue_length  = 64;
-constexpr int task_stack    = 6144;
-constexpr int task_priority = 5;
+constexpr int queue_length = 64;
+constexpr int task_stack   = 6144;
 
 // The preset loader: a Program Change's two storage reads -- banks.toml
 // and the preset file, tens of milliseconds from SPI flash -- run on their own
@@ -59,7 +59,6 @@ constexpr int task_priority = 5;
 // stuck note on a preset change under held keys. A short queue, coalesced:
 // of a storm of changes only the last matters.
 constexpr int loader_stack = 6144; // a preset_t and the TOML parse live on it
-constexpr int loader_priority      = 3;
 constexpr int program_queue_length = 4;
 
 // The sound engine. The voice task alone sets its parameters, commits and
@@ -616,8 +615,8 @@ void voice_alloc_init(void) {
             xQueueCreate(program_queue_length, sizeof(ProgramRequest));
     if (s_program_queue == nullptr
         || xTaskCreatePinnedToCore(preset_loader_task, "preset_loader",
-                                   loader_stack, nullptr, loader_priority,
-                                   nullptr, 0)
+                                   loader_stack, nullptr,
+                                   TASK_PRIORITY_PRESET_LOADER, nullptr, 0)
                    != pdPASS) {
         ESP_LOGE(tag, "failed to create the preset loader");
     }
@@ -628,7 +627,7 @@ void voice_alloc_init(void) {
         return;
     }
     if (xTaskCreatePinnedToCore(voice_alloc_task, "voice_alloc", task_stack,
-                                nullptr, task_priority, nullptr, 0)
+                                nullptr, TASK_PRIORITY_VOICES, nullptr, 0)
         != pdPASS) {
         ESP_LOGE(tag, "failed to create task");
         return;

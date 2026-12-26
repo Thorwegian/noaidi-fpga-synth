@@ -31,6 +31,7 @@
 #include "sdkconfig.h"
 
 #include "console_core.hpp"
+#include "task_priority.h"
 
 namespace {
 
@@ -691,6 +692,7 @@ void console_init(void) {
     stdout = &stream;
     stderr = &stream;
 #endif
-    xTaskCreatePinnedToCore(console_task, "console", 6144, nullptr, 2, nullptr,
+    xTaskCreatePinnedToCore(console_task, "console", 6144, nullptr,
+                            TASK_PRIORITY_CONSOLE, nullptr,
                             0); // commands run here
 }

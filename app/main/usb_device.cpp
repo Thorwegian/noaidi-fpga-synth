@@ -51,6 +51,7 @@
 #include "freertos/FreeRTOS.h"
 #include "tinyusb.h"
 #include "tinyusb_net.h"
+#include "task_priority.h"
 #include "tusb.h"
 
 #include "usb_audio_core.hpp"
@@ -253,7 +254,7 @@ void init() {
     tinyusb_config_t config = {};
     config.port             = TINYUSB_PORT_FULL_SPEED_0;
     config.task.size        = 4096;
-    config.task.priority    = 5;
+    config.task.priority    = TASK_PRIORITY_USB;
     // Core 0, with the rest of the control side; core 1 is the effects'.
     config.task.xCoreID                 = 0;
     config.descriptor.device            = &device_descriptor;

@@ -31,13 +31,20 @@
 #include "lwip/netif.h"
 #include "lwip/pbuf.h"
 #include "lwip/udp.h"
+#include "sdkconfig.h"
 
 #include "dhcp_server_core.hpp"
+#include "task_priority.h"
 #include "usb_device.hpp"
 
 namespace {
 
 constexpr char tag[] = "usb_network";
+
+// lwIP's task gets its priority from sdkconfig, the one task's that
+// task_priority.h cannot set.
+static_assert(CONFIG_LWIP_TCPIP_TASK_PRIO == TASK_PRIORITY_NETWORK,
+              "lwIP's task is not where task_priority.h puts the network");
 
 // ── The addresses ──────────────────────────────────────────────────
 // 10.98.76.48/29: the synth takes the last address, the computer gets the

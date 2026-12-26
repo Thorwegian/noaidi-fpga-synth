@@ -31,6 +31,7 @@
 #include "midi_out.h"
 #include "midi_parser.h"
 #include "midi_sysex.h"
+#include "task_priority.h"
 #include "websocket_midi_core.hpp"
 
 namespace {
@@ -51,8 +52,7 @@ constexpr TickType_t frame_period = pdMS_TO_TICKS(20);
 // messages; a longer one is not a panel's, and its connection is closed.
 constexpr std::size_t received_frame_limit = 1024;
 
-constexpr int sender_stack    = 3072;
-constexpr int sender_priority = 3; // with the MIDI outputs' task
+constexpr int sender_stack = 3072;
 
 std::mutex port_mutex;
 websocket_midi::Port<connection_count, frame_capacity> port;
@@ -215,7 +215,7 @@ namespace websocket_midi {
 void init(httpd_handle_t server) {
     http_server = server;
     if (xTaskCreatePinnedToCore(sender_task, "websocket_midi", sender_stack,
-                                nullptr, sender_priority, &sender, 0)
+                                nullptr, TASK_PRIORITY_MIDI_OUT, &sender, 0)
         != pdPASS) {
         ESP_LOGE(tag, "no task for the frames that leave");
         return;
