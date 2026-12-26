@@ -37,6 +37,7 @@
 #include "esp_attr.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/queue.h"
@@ -211,6 +212,40 @@ bool IRAM_ATTR count_overflow(i2s_chan_handle_t, i2s_event_data_t *,
                               void *counter) {
     static_cast<std::atomic<uint32_t> *>(counter)->fetch_add(
             1, std::memory_order_relaxed);
+    return false;
+}
+
+// A line's interrupts watched, one a chunk (tdm_slots.hpp, MissedChunks):
+// the chunks no interrupt came for, and the longest time between two since
+// the console last asked. Only the line's own interrupt touches `grid`.
+struct InterruptWatch {
+    tdm::MissedChunks grid{sample_rate_hz, dma_frame_num};
+    std::atomic<uint32_t> missed{0};
+    std::atomic<uint32_t> longest_gap_us{0};
+
+    void interrupt() {
+        const auto gap_us =
+                static_cast<uint32_t>(grid.interrupt(esp_timer_get_time()));
+        missed.store(grid.missed(), std::memory_order_relaxed);
+        if (gap_us > longest_gap_us.load(std::memory_order_relaxed)) {
+            longest_gap_us.store(gap_us, std::memory_order_relaxed);
+        }
+    }
+};
+
+// Line 0, a chunk received, and the return, a chunk sent. A chunk of the
+// return that no interrupt came for went out while nothing could refill
+// the ring, which then sends what it sent four chunks before.
+InterruptWatch line0_watch;
+InterruptWatch return_watch;
+
+bool note_line0(i2s_chan_handle_t, i2s_event_data_t *, void *) {
+    line0_watch.interrupt();
+    return false;
+}
+
+bool note_return(i2s_chan_handle_t, i2s_event_data_t *, void *) {
+    return_watch.interrupt();
     return false;
 }
 
@@ -402,6 +437,15 @@ int cmd_tdm(int argc, char **argv) {
                 "ran dry %lu times\n",
                 count(status.line0_lost), count(status.line1_lost),
                 count(status.return_dry));
+    const auto longest = [](InterruptWatch &watch) {
+        return static_cast<unsigned long>(
+                watch.longest_gap_us.exchange(0, std::memory_order_relaxed));
+    };
+    std::printf("  chunks lost to a late interrupt: line 0 %lu, the return "
+                "%lu; the longest time between two interrupts since this "
+                "was last asked: %lu us and %lu us\n",
+                count(line0_watch.missed), count(return_watch.missed),
+                longest(line0_watch), longest(return_watch));
     const auto word = [](int index) {
         return static_cast<unsigned long>(
                 status.words[index].load(std::memory_order_relaxed));
@@ -471,11 +515,13 @@ void tdm_link_init(void) {
     i2s_event_callbacks_t receive_overflow = {};
     receive_overflow.on_recv_q_ovf         = count_overflow;
     ESP_ERROR_CHECK(i2s_channel_register_event_callback(
-            rx0_handle, &receive_overflow, &status.line0_lost));
-    ESP_ERROR_CHECK(i2s_channel_register_event_callback(
             rx1_handle, &receive_overflow, &status.line1_lost));
+    receive_overflow.on_recv = note_line0;
+    ESP_ERROR_CHECK(i2s_channel_register_event_callback(
+            rx0_handle, &receive_overflow, &status.line0_lost));
     i2s_event_callbacks_t send_overflow = {};
     send_overflow.on_send_q_ovf         = count_overflow;
+    send_overflow.on_sent               = note_return;
     ESP_ERROR_CHECK(i2s_channel_register_event_callback(
             tx_handle, &send_overflow, &status.return_dry));
 

@@ -551,6 +551,18 @@ sound card; the DAC and the S/PDIF output carry the FPGA's own mix and lose
 only the effects' return. The driver reports each overflow in its interrupt,
 and `tdm` prints the three counts.
 
+The driver's interrupt hands over one chunk, the last that finished. While
+the core's interrupts are off the DMA goes on round the ring, and the one
+interrupt that follows stands for every chunk that finished meanwhile: all
+but the last are never read, and no overflow is reported. The return's ring
+goes round the same way, and sends again what it sent four chunks before.
+So whatever keeps the interrupts off for longer than a chunk, 333 µs, is
+heard: as a skip in a recording over the USB sound card, in the effects,
+and in what a computer plays through the synth. `tdm` counts those chunks
+for line 0 and for the return from the times of their interrupts
+(`MissedChunks` in `tdm_slots.hpp`), and prints the longest time between two
+interrupts of each since it was last asked.
+
 ## Sequencers / arpeggiators
 
 A sequencer or arpeggiator is just another source of notes for the sound

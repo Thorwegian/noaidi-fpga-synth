@@ -164,6 +164,82 @@ int main() {
                   && one[tdm::return_right] == one0[tdm::send1_right],
           "a one-frame chunk builds the same way");
 
+    // The chunks a late interrupt never handed over: 16 frames at 48 kHz,
+    // a chunk every 333.3 us. `interrupts_until` runs the bus's interrupts
+    // on time up to a moment; `held` keeps them off for a while, after
+    // which one interrupt comes for all the chunks that finished.
+    {
+        struct Bus {
+            tdm::MissedChunks missed{48000, 16};
+            int64_t chunk     = 0; // the next chunk to finish
+            int64_t drift_ppm = 0; // the bus's clock against the timer's
+            int64_t finish_us(int64_t n) const {
+                return n * 1'000'000 * 16 / 48000 * (1'000'000 + drift_ppm)
+                       / 1'000'000;
+            }
+            void interrupts_until(int64_t until_us, int64_t latency_us = 3) {
+                while (finish_us(chunk) <= until_us) {
+                    missed.interrupt(finish_us(chunk) + latency_us);
+                    ++chunk;
+                }
+            }
+            // Interrupts off from `from_us` for `for_us`.
+            void held(int64_t from_us, int64_t for_us) {
+                interrupts_until(from_us);
+                const int64_t back_us = from_us + for_us;
+                int64_t last          = -1;
+                while (finish_us(chunk) <= back_us) {
+                    last = chunk++;
+                }
+                if (last >= 0) {
+                    missed.interrupt(back_us);
+                }
+            }
+        };
+
+        Bus quiet;
+        quiet.interrupts_until(30'000'000);
+        check(quiet.missed.missed() == 0,
+              "missed chunks: none in 30 s on time");
+
+        for (const int64_t ppm : {-200, 200}) {
+            Bus drifting;
+            drifting.drift_ppm = ppm;
+            drifting.interrupts_until(30'000'000);
+            check(drifting.missed.missed() == 0,
+                  "missed chunks: none in 30 s on a clock that drifts");
+        }
+
+        Bus once;
+        once.held(1'000'010, 1'500);
+        once.interrupts_until(2'000'000);
+        check(once.missed.missed() == 3,
+              "missed chunks: 1.5 ms off loses three, the fourth is handed "
+              "over");
+
+        Bus brief;
+        brief.held(1'000'010, 300);
+        brief.interrupts_until(2'000'000);
+        check(brief.missed.missed() == 0,
+              "missed chunks: an interrupt that is only late loses none");
+
+        Bus poked;
+        for (int64_t second = 1; second <= 24; ++second) {
+            poked.held(second * 1'000'000 + 137 * second, 1'700);
+        }
+        poked.interrupts_until(26'000'000);
+        check(poked.missed.missed() >= 4 * 24 - 1
+                      && poked.missed.missed() <= 4 * 24 + 24,
+              "missed chunks: 24 holds of 1.7 ms lose four or five each");
+
+        Bus twice;
+        twice.held(1'000'010, 700);
+        twice.held(1'000'730, 700);
+        twice.interrupts_until(2'000'000);
+        check(twice.missed.missed() == 2,
+              "missed chunks: two holds back to back, one chunk each");
+    }
+
     if (g_failures == 0) {
         std::printf("tdm slots: ALL PASS\n");
         return 0;

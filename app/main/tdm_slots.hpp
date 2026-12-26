@@ -8,7 +8,8 @@
 // output and send 1, line 1 send 2 in slots 0 and 2; the line in is the
 // effects return, one stereo pair in slots 0 and 2. tdm_link.cpp hands the
 // I2S driver's buffers to these functions and app/test/tdm_slots_test.cpp
-// runs them on the host.
+// runs them on the host. The count of the chunks a late interrupt never
+// handed over is here too, as it is arithmetic on times alone.
 
 #pragma once
 
@@ -128,5 +129,84 @@ void delay_return(std::array<uint32_t, N> &back, DelayLine &line) {
         back[frame + return_right] = right;
     }
 }
+
+// The chunks that an interrupt due once a chunk never came for.
+//
+// The I2S driver's interrupt hands over one descriptor, the last that
+// finished (ESP-IDF, i2s_common.c, i2s_dma_rx_callback). While a core's
+// interrupts are off the DMA goes on round its ring of descriptors, and
+// when they come back on there is one interrupt for all that finished
+// meanwhile: every chunk but the last is never queued and never read, and
+// the driver reports no overflow. This counts those chunks from the times
+// of the interrupts alone.
+//
+// The chunks finished by a given time are counted on a grid laid from an
+// interrupt that came on time, the interrupts are counted beside it, and
+// the difference is what was missed. The grid is laid anew at every
+// interrupt that follows the one before by a chunk's time, so the drift
+// between the bus's clock and the timer's never adds up.
+class MissedChunks {
+public:
+    constexpr MissedChunks(uint32_t sample_rate_hz, uint32_t chunk_frames)
+        : chunks_per_second_(sample_rate_hz),
+          chunk_microseconds_(static_cast<int64_t>(chunk_frames) * 1'000'000) {}
+
+    // An interrupt at `now_us`. Returns the time since the one before it,
+    // nought for the first.
+    constexpr int64_t interrupt(int64_t now_us) {
+        if (!running_) {
+            running_ = true;
+            lay_grid(now_us);
+            previous_us_ = now_us;
+            return 0;
+        }
+        const int64_t gap_us = now_us - previous_us_;
+        previous_us_         = now_us;
+        ++interrupts_;
+        const int64_t finished = (now_us - grid_us_ + slack_us)
+                                 * chunks_per_second_ / chunk_microseconds_;
+        int64_t behind = finished - interrupts_;
+        if (on_time(gap_us)) {
+            settled_ += behind;
+            behind = 0;
+            lay_grid(now_us);
+        }
+        const int64_t total = settled_ + behind;
+        missed_             = total > 0 ? static_cast<uint32_t>(total) : 0;
+        return gap_us;
+    }
+
+    constexpr uint32_t missed() const {
+        return missed_;
+    }
+
+private:
+    // An interrupt runs a little after its chunk finished, never before:
+    // the slack keeps one that is on time from being counted a chunk short.
+    static constexpr int64_t slack_us = 50;
+    // How far from a chunk's time two interrupts may be apart and still be
+    // taken as both on time.
+    static constexpr int64_t tolerance_us = 20;
+
+    constexpr bool on_time(int64_t gap_us) const {
+        const int64_t error = gap_us * chunks_per_second_ - chunk_microseconds_;
+        return error <= tolerance_us * chunks_per_second_
+               && error >= -tolerance_us * chunks_per_second_;
+    }
+
+    constexpr void lay_grid(int64_t now_us) {
+        grid_us_    = now_us;
+        interrupts_ = 0;
+    }
+
+    int64_t chunks_per_second_;  // of frames: a chunk is chunk_frames of them
+    int64_t chunk_microseconds_; // a chunk's frames, times a million
+    bool running_        = false;
+    int64_t grid_us_     = 0;
+    int64_t previous_us_ = 0;
+    int64_t interrupts_  = 0; // since the grid was laid
+    int64_t settled_     = 0; // missed before the grid was laid
+    uint32_t missed_     = 0;
+};
 
 } // namespace tdm
