@@ -9,7 +9,9 @@ network the synth is on its socket marked USB. A binary frame carries whole
 MIDI messages. Each connection is a MIDI source of its own: a change made on
 one panel reaches the others and never comes back to its own, the answer to
 a state request goes to the panel that asked and to nobody else, and what
-leaves for a panel is gathered into at most fifty frames a second.
+leaves for a panel is gathered into at most fifty frames a second. The
+panel's page is served by the same server, and its files must arrive whole
+while panels are busy.
 
 As in usb_midi_pass.py, the link is proven by the firmware's own voice table
 and by the bytes that return, and the cases that could wedge the port are
@@ -214,6 +216,24 @@ def usb_midi_heard(port, seconds, during=None):
     return reader.communicate()[0].split()
 
 
+def fetch(host, name):
+    """A file of the panel's page as a browser takes it, the connection
+    closed as soon as the last chunk has come: whether it came whole."""
+    try:
+        with socket.create_connection((host, 80), timeout=5) as link:
+            link.sendall(("GET /%s HTTP/1.1\r\nHost: %s\r\n\r\n"
+                          % (name, host)).encode())
+            got = b""
+            while not got.endswith(b"0\r\n\r\n"):
+                data = link.recv(65536)
+                if not data:
+                    return False
+                got += data
+            return got.startswith(b"HTTP/1.1 200")
+    except OSError:
+        return False
+
+
 def held_voices():
     """The firmware's own count of notes sounding."""
     result = subprocess.run([sys.executable, BOARD, "csp voices"],
@@ -410,6 +430,40 @@ def main():
         check("and its place is free again", True)
     except Refused:
         check("and its place is free again", False)
+
+    # The page beside the port: its files while one panel sweeps and
+    # another asks for the state, over and over.
+    busy = threading.Event()
+    busy.set()
+
+    def sweep_on():
+        value = 0
+        while busy.is_set():
+            one.send(bytes([0xB0, RESONANCE, 20 + value % 100]))
+            value += 1
+            time.sleep(0.02)
+
+    def ask_on():
+        while busy.is_set():
+            two.send(STATE_REQUEST)
+            two.bytes(0.4)
+
+    traffic = [threading.Thread(target=sweep_on),
+               threading.Thread(target=ask_on)]
+    for thread in traffic:
+        thread.start()
+    time.sleep(0.5)
+    files = ("", "panel.css", "panel.js")
+    whole = 0
+    for _ in range(6):
+        whole += sum(fetch(args.host, name) for name in files)
+        time.sleep(0.5)
+    busy.clear()
+    for thread in traffic:
+        thread.join()
+    two.bytes(0.5)
+    check("the page's files arrive whole beside two busy panels",
+          whole == 6 * len(files), "%d of %d" % (whole, 6 * len(files)))
 
     one.send(bytes([0x90, 0x3C, 0x40]))
     time.sleep(0.4)

@@ -399,7 +399,11 @@ tested on the host: no address leaves the folder. A file is sent in pieces of
 2 KiB as it is read, with `Cache-Control: no-cache`, so the page is the one on
 the synth now. The connection closes behind each file: a browser otherwise
 holds on to the six or so it fetched a page over, and the server has seven
-sockets in all, which the MIDI port's connections need.
+sockets in all, which the MIDI port's connections need. The synth closes its
+half (`shutdown()`), and the client closes the connection on that.
+`httpd_sess_trigger_close()` is not used for it: ESP-IDF queues that close by
+the session's place in the server's table, and a client that has closed first
+leaves the place to its next connection, which the late close then resets.
 
 **The control panel** is three files, `app/storage/Web/index.html` (the
 layout, one template a kind of control), `panel.css` (the look) and `panel.js`

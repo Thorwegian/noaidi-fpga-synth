@@ -14,6 +14,7 @@
 
 #include "esp_http_server.h"
 #include "esp_log.h"
+#include "lwip/sockets.h"
 
 #include "storage.h"
 #include "task_priority.h"
@@ -54,8 +55,8 @@ esp_err_t send_file(httpd_req_t *request) {
     // The page is the one on the synth now, not one a browser kept.
     httpd_resp_set_hdr(request, "Cache-Control", "no-cache");
     // A browser holds on to the connections it fetched a page's files over,
-    // and the server has few: each closes behind its file, which leaves
-    // them to the MIDI port's connections.
+    // and the server has few: each is closed behind its file, which
+    // leaves them to the MIDI port's connections.
     httpd_resp_set_hdr(request, "Connection", "close");
 
     esp_err_t err = ESP_OK;
@@ -69,7 +70,12 @@ esp_err_t send_file(httpd_req_t *request) {
         return err; // which closes the connection
     }
     err = httpd_resp_send_chunk(request, nullptr, 0);
-    httpd_sess_trigger_close(request->handle, httpd_req_to_sockfd(request));
+    // The synth's half of the connection closes behind the file; the
+    // client closes its own on that, and the server lets the socket go.
+    // Not httpd_sess_trigger_close(): that closes later, by the session's
+    // place in the server's table, and when the client has closed first
+    // the place may by then be the next connection's.
+    shutdown(httpd_req_to_sockfd(request), SHUT_WR);
     return err;
 }
 
