@@ -19,6 +19,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -47,10 +48,13 @@ struct Recipients {
 };
 
 // Connections: how many panels the port serves at once. FrameCapacity: the
-// most bytes one frame carries.
-template <std::size_t Connections, std::size_t FrameCapacity>
+// most bytes one frame carries. Allocator: where a frame's bytes live.
+template <std::size_t Connections, std::size_t FrameCapacity,
+          typename Allocator = std::allocator<uint8_t>>
 class Port {
 public:
+    using Frame = std::vector<uint8_t, Allocator>;
+
     // A connection opens: its number, or nothing when all are taken.
     std::optional<std::size_t> open() {
         const auto free_place =
@@ -87,7 +91,7 @@ public:
         Queued queued;
         for (std::size_t connection = 0; connection < Connections;
              ++connection) {
-            std::optional<std::vector<uint8_t>> &frame = waiting_[connection];
+            std::optional<Frame> &frame = waiting_[connection];
             if (!frame || !recipients.include(connection)) {
                 continue;
             }
@@ -104,7 +108,7 @@ public:
     // What waits for a connection moves into `frame`, whose storage the
     // port takes in exchange: nothing is allocated on the way. `frame` is
     // empty afterwards when nothing waited, or the connection is closed.
-    void take(std::size_t connection, std::vector<uint8_t> &frame) {
+    void take(std::size_t connection, Frame &frame) {
         frame.clear();
         if (waiting_[connection]) {
             frame.reserve(FrameCapacity);
@@ -114,7 +118,7 @@ public:
 
 private:
     // For each connection, the frame that gathers; none while it is closed.
-    std::array<std::optional<std::vector<uint8_t>>, Connections> waiting_;
+    std::array<std::optional<Frame>, Connections> waiting_;
 };
 
 } // namespace websocket_midi

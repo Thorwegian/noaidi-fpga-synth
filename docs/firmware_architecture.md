@@ -432,9 +432,11 @@ alone.
 
 What leaves for a connection gathers for up to 20 ms and goes as one frame:
 at most fifty frames a second on each, and a lone change leaves at once. A
-state sync, 848 controllers, is some twenty frames, not a frame a controller.
+state sync, 848 controllers, is a few frames, not a frame a controller.
 The connections and their gathering frames are `websocket_midi_core.hpp`,
-tested on the host.
+tested on the host. A frame's bytes live in the PSRAM
+(`ExternalAllocator` in `external_heap.hpp`): they are filled and sent end
+to end, and an open panel then costs the internal RAM its socket alone.
 
 A panel has no use for more than about fifty changes a second: the synth
 applies edits at most 66 times a second, whatever the rate they arrive at

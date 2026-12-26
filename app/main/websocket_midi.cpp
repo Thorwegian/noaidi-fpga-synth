@@ -28,6 +28,7 @@
 #include "lwip/sockets.h"
 
 #include "event_bus.h"
+#include "external_heap.hpp"
 #include "midi_out.h"
 #include "midi_parser.h"
 #include "midi_sysex.h"
@@ -54,8 +55,13 @@ constexpr std::size_t received_frame_limit = 1024;
 
 constexpr int sender_stack = 3072;
 
+// The frames are filled and sent end to end, and nothing computes on
+// them: their bytes live in the PSRAM.
+using Port = websocket_midi::Port<connection_count, frame_capacity,
+                                  ExternalAllocator<uint8_t>>;
+
 std::mutex port_mutex;
-websocket_midi::Port<connection_count, frame_capacity> port;
+Port port;
 uint32_t lost_messages = 0; // behind port_mutex, like the port
 
 httpd_handle_t http_server = nullptr;
@@ -170,7 +176,7 @@ esp_err_t receive_frame(httpd_req_t *request) {
 
 // ── What leaves ────────────────────────────────────────────────────
 // The frame being written; its storage goes round with the port's.
-std::vector<uint8_t> bytes;
+Port::Frame bytes;
 
 // On the server's task: what has gathered for each connection, as a frame.
 void send_frames(void *) {

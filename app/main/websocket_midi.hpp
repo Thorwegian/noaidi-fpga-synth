@@ -22,7 +22,7 @@
 //
 // What leaves for a connection gathers for up to 20 ms and goes as one
 // frame, so at most fifty frames a second leave on each: a whole state
-// sync is some twenty frames, not a frame a controller.
+// sync is a few frames, not a frame a controller.
 #pragma once
 
 #include <cstdint>
