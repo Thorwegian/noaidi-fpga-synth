@@ -13,6 +13,7 @@
 
 #include "driver/uart.h"
 #include "driver/uart_vfs.h"
+#include "esp_heap_caps.h"
 #include "sdkconfig.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -121,7 +122,10 @@ static void sb_add(const char *text, size_t len) {
         s_sb_first = (s_sb_first + 1) % SCROLLBACK_LINES;
         s_sb_count--;
     }
-    char *copy = malloc(len + 1);
+    // A printed line is kept to be scrolled back to and is otherwise never
+    // read: it goes to the PSRAM. From malloc() it would take the chip's
+    // own RAM first, a line at a time, up to the whole of the cap above.
+    char *copy = heap_caps_malloc(len + 1, MALLOC_CAP_SPIRAM);
     if (!copy) {
         return;
     }

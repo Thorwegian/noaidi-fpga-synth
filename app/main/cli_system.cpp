@@ -23,7 +23,6 @@
 #include <cstdio>
 #include <memory>
 #include <new>
-#include <span>
 #include <string_view>
 
 #include "esp_app_desc.h"
@@ -102,35 +101,35 @@ int cmd_info(int, char **) {
 
 // One kind of RAM on a line: what is free now, the least that has been
 // free since boot, and the largest block that could still be had in one
-// piece.
+// piece. No total: ESP-IDF counts the part of the chip's own RAM that it
+// sets aside for drivers twice in it (CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL).
 void print_ram(const char *name, std::uint32_t caps) {
-    std::printf(
-            "  %-9s %u free of %u bytes, lowest ever %u, largest block %u\n",
-            name, static_cast<unsigned>(heap_caps_get_free_size(caps)),
-            static_cast<unsigned>(heap_caps_get_total_size(caps)),
-            static_cast<unsigned>(heap_caps_get_minimum_free_size(caps)),
-            static_cast<unsigned>(heap_caps_get_largest_free_block(caps)));
+    std::printf("  %-9s %u bytes free, lowest ever %u, largest block %u\n",
+                name, static_cast<unsigned>(heap_caps_get_free_size(caps)),
+                static_cast<unsigned>(heap_caps_get_minimum_free_size(caps)),
+                static_cast<unsigned>(heap_caps_get_largest_free_block(caps)));
 }
 
-// What each step of the start took. The first line is what was gone
-// before app_main() ran: the system's own tasks.
+// What each step of the start took. The first line is where app_main()
+// began, with the system's own tasks running: nothing is measured before
+// it, so it has no "took".
 int print_start() {
-    const std::span<const ram_ledger::Entry> entries = ram_ledger::entries();
     std::printf("  %-22s %9s %8s %9s %8s\n", "after", "internal", "took",
                 "PSRAM", "took");
-    ram_ledger::Entry before = {
-            "boot",
-            static_cast<std::uint32_t>(
-                    heap_caps_get_total_size(MALLOC_CAP_INTERNAL)),
-            static_cast<std::uint32_t>(
-                    heap_caps_get_total_size(MALLOC_CAP_SPIRAM))};
-    for (const ram_ledger::Entry &entry : entries) {
-        const ram_ledger::Taken took = ram_ledger::taken(before, entry);
-        std::printf("  %-22s %9" PRIu32 " %8" PRId32 " %9" PRIu32 " %8" PRId32
-                    "\n",
-                    entry.step, entry.internal_free, took.internal,
-                    entry.external_free, took.external);
-        before = entry;
+    const ram_ledger::Entry *before = nullptr;
+    for (const ram_ledger::Entry &entry : ram_ledger::entries()) {
+        if (before == nullptr) {
+            std::printf("  %-22s %9" PRIu32 " %8s %9" PRIu32 " %8s\n",
+                        entry.step, entry.internal_free, "",
+                        entry.external_free, "");
+        } else {
+            const ram_ledger::Taken took = ram_ledger::taken(*before, entry);
+            std::printf("  %-22s %9" PRIu32 " %8" PRId32 " %9" PRIu32
+                        " %8" PRId32 "\n",
+                        entry.step, entry.internal_free, took.internal,
+                        entry.external_free, took.external);
+        }
+        before = &entry;
     }
     if (ram_ledger::dropped() > 0) {
         std::printf("  and %u more steps than the ledger has room for\n",
@@ -149,7 +148,13 @@ int cmd_mem(int argc, char **argv) {
         std::printf("usage: mem [start]\n");
         return 1;
     }
-    print_ram("heap", MALLOC_CAP_8BIT);
+    const std::uint32_t whole = MALLOC_CAP_8BIT;
+    std::printf(
+            "  heap      %u free of %u bytes, lowest ever %u, largest block %u\n",
+            static_cast<unsigned>(heap_caps_get_free_size(whole)),
+            static_cast<unsigned>(heap_caps_get_total_size(whole)),
+            static_cast<unsigned>(heap_caps_get_minimum_free_size(whole)),
+            static_cast<unsigned>(heap_caps_get_largest_free_block(whole)));
     print_ram("internal", MALLOC_CAP_INTERNAL);
     print_ram("PSRAM", MALLOC_CAP_SPIRAM);
     return 0;

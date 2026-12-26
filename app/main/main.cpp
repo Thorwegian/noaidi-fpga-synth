@@ -38,7 +38,7 @@
 extern "C" void app_main(void) {
     // What each step below takes of the two kinds of RAM is kept, a mark a
     // step, for the console's `mem start` (ram_ledger.hpp). The first is
-    // what the system's own tasks had taken before this function ran.
+    // where the steps begin: the system's own tasks are running.
     ram_ledger::mark("the system");
 
     // The serial console next: from here on stdout and ESP_LOG print

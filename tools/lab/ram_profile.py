@@ -44,8 +44,9 @@ import websocket_midi_pass  # noqa: E402
 SYNTH = "10.98.76.54"
 PRESET = "/Presets/Factory/Keys/Polysynth.toml"
 STATE_REQUEST = bytes([0xF0, 0x7D, 0x4E, 0x4F, 0x10, 0xF7])
-RAM_LINE = re.compile(r"(heap|internal|PSRAM)\s+(\d+) free of (\d+) bytes, "
-                      r"lowest ever (\d+), largest block (\d+)")
+RAM_LINE = re.compile(r"(heap|internal|PSRAM)\s+(\d+) (?:bytes )?free"
+                      r"(?: of \d+ bytes)?, lowest ever (\d+), "
+                      r"largest block (\d+)")
 TASK_LINE = re.compile(r"^\s*(\S+)\s+(run|ready|block|susp|del|\?)\s+(\d+)"
                        r"\s+(\d+)\s+(\d+)\s+[\d.]+%")
 ESCAPES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b[78]")
@@ -80,14 +81,14 @@ class Console:
 
 
 def ram(console):
-    """`mem` as {kind: {free, total, lowest, largest}} and the other lines."""
+    """`mem` as {kind: {free, lowest, largest}} and the other lines."""
     found, others = {}, []
     for line in console.ask("mem"):
         match = RAM_LINE.search(line)
         if match:
-            kind, free, total, lowest, largest = match.groups()
-            found[kind] = {"free": int(free), "total": int(total),
-                           "lowest": int(lowest), "largest": int(largest)}
+            kind, free, lowest, largest = match.groups()
+            found[kind] = {"free": int(free), "lowest": int(lowest),
+                           "largest": int(largest)}
         else:
             others.append(line.strip())
     return found, others

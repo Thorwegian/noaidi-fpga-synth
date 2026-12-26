@@ -233,13 +233,16 @@ heap to `malloc()` and two to the firmware, because they run out apart:
   controller's buffers, lwIP's sockets. When it is gone the heap still shows
   megabytes free and those are what fails: a connection is refused, a
   Bluetooth packet finds no buffer.
-- **The PSRAM** is large and slower: every access goes through the cache.
+- **The PSRAM** is large and slower: every access goes through the data
+  cache. Reading or writing it from one end to the other costs little,
+  because a cache line serves many bytes in a row; jumping about in it costs
+  a miss a jump.
 
 So the rule for what goes where is by how often a thing is touched, not by
 whose it is. Small data that a computation works on (state variables, the
 array a transform runs in) stays in the chip's own RAM. Large data that is
 read or written now and then, or from one end to the other (buffers, queues,
-histories, tables, a program's image), goes to the PSRAM. What is touched
+histories, a program's image), goes to the PSRAM. What is touched
 very rarely could go to the file system, and does not while the PSRAM has
 room.
 
