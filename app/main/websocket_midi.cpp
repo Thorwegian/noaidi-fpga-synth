@@ -14,10 +14,18 @@
 // to limit, as a MIDI control surface does, and the panel's page does so
 // (panel.js). The port (websocket_midi_core.hpp) is what the server's task
 // and the outputs' task share, behind a mutex.
+//
+// The server takes requests through a queue of six that it alone empties,
+// and ESP-IDF queues one there from the server's own task for every
+// connection that ends (receive_frame()). So that the server never waits
+// there for itself, the port keeps the queue from filling: the sender has
+// one request with the server at a time, a connection ends with one request
+// and no more, and what runs on the server's task queues nothing.
 
 #include "websocket_midi.hpp"
 
 #include <array>
+#include <atomic>
 #include <cinttypes>
 #include <cstddef>
 #include <memory>
@@ -66,6 +74,9 @@ uint32_t lost_messages = 0; // behind port_mutex, like the port
 
 httpd_handle_t http_server = nullptr;
 TaskHandle_t sender        = nullptr;
+
+// Whether the server has yet to start on the sender's request.
+std::atomic<bool> frames_asked_for{false};
 
 // ── A connection ───────────────────────────────────────────────────
 // The server keeps one for each open session and frees it when the session
@@ -146,7 +157,16 @@ esp_err_t open_connection(httpd_req_t *request) {
     return ESP_OK;
 }
 
-// A frame arrived. An error closes the connection.
+// A frame arrived. An error closes the connection, and so does the panel's
+// goodbye, a close frame: the server closes a connection at once when its
+// handler fails. The port takes the control frames itself for that. Left
+// with them, ESP-IDF answers a close frame and queues the close with the
+// server, and queues it anew every turn of the server's loop in which the
+// socket can be read, until the close comes round (httpd_req_cleanup).
+// The queue holds six (CONFIG_LWIP_UDP_RECVMBOX_SIZE), a request waits for
+// room in it (CONFIG_HTTPD_QUEUE_WORK_BLOCKING) and the server's task alone
+// empties it: four panels that close together fill it from the server's
+// own task, which then waits for itself and answers nothing more.
 esp_err_t receive_frame(httpd_req_t *request) {
     auto *connection = static_cast<Connection *>(request->sess_ctx);
     if (connection == nullptr) {
@@ -163,7 +183,19 @@ esp_err_t receive_frame(httpd_req_t *request) {
         && httpd_ws_recv_frame(request, &frame, bytes.size()) != ESP_OK) {
         return ESP_FAIL;
     }
-    if (frame.type != HTTPD_WS_TYPE_BINARY) {
+    switch (frame.type) {
+    case HTTPD_WS_TYPE_BINARY:
+        break;
+    case HTTPD_WS_TYPE_CLOSE:
+        // The goodbye is answered with one (RFC 6455, section 5.5.1).
+        frame.len     = 0;
+        frame.payload = nullptr;
+        httpd_ws_send_frame(request, &frame);
+        return ESP_FAIL;
+    case HTTPD_WS_TYPE_PING:
+        frame.type = HTTPD_WS_TYPE_PONG;
+        return httpd_ws_send_frame(request, &frame);
+    default:
         return ESP_OK;
     }
     // A frame stands alone.
@@ -180,6 +212,9 @@ Port::Frame bytes;
 
 // On the server's task: what has gathered for each connection, as a frame.
 void send_frames(void *) {
+    // From here a message that is queued is asked for anew: this round may
+    // already be past its connection.
+    frames_asked_for = false;
     for (std::size_t number = 0; number < connection_count; ++number) {
         uint32_t lost = 0;
         {
@@ -200,8 +235,11 @@ void send_frames(void *) {
         frame.len              = bytes.size();
         if (httpd_ws_send_frame_async(http_server, sockets[number], &frame)
             != ESP_OK) {
-            // The panel is gone or has stopped reading.
-            httpd_sess_trigger_close(http_server, sockets[number]);
+            // The panel is gone or has stopped reading. With both halves
+            // shut the socket reads as ended, and the server closes the
+            // connection on that. Not httpd_sess_trigger_close(), which
+            // queues one more request from the server's own task.
+            shutdown(sockets[number], SHUT_RDWR);
         }
     }
 }
@@ -209,7 +247,10 @@ void send_frames(void *) {
 void sender_task(void *) {
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        httpd_queue_work(http_server, send_frames, nullptr);
+        if (!frames_asked_for.exchange(true)
+            && httpd_queue_work(http_server, send_frames, nullptr) != ESP_OK) {
+            frames_asked_for = false;
+        }
         // The network sends a frame a tick (usb_network.cpp), so what is
         // queued until the next one gathers into one frame.
         vTaskDelay(1);
@@ -228,12 +269,13 @@ void init(httpd_handle_t server) {
         ESP_LOGE(tag, "no task for the frames that leave");
         return;
     }
-    httpd_uri_t address         = {};
-    address.uri                 = "/midi";
-    address.method              = HTTP_GET;
-    address.handler             = receive_frame;
-    address.is_websocket        = true;
-    address.ws_pre_handshake_cb = open_connection;
+    httpd_uri_t address              = {};
+    address.uri                      = "/midi";
+    address.method                   = HTTP_GET;
+    address.handler                  = receive_frame;
+    address.is_websocket             = true;
+    address.handle_ws_control_frames = true;
+    address.ws_pre_handshake_cb      = open_connection;
 
     if (const esp_err_t err = httpd_register_uri_handler(server, &address);
         err != ESP_OK) {

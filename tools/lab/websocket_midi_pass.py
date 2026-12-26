@@ -509,6 +509,9 @@ def main():
               "%d of %d" % (len(again), places))
     for panel in again:
         panel.close()
+    time.sleep(0.5)
+    check("the web server answers after they have all said goodbye at once",
+          fetch(args.host, "panel.css"), "%d panels" % places)
 
     print("\n=== %d failed ===" % fails)
     return 1 if fails else 0

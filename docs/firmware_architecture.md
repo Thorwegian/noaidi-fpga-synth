@@ -473,6 +473,31 @@ packet leaves a tick after it is asked for. The port sets no slower pace
 of its own. How often a swept knob or fader sends is its surface's to
 limit, as a MIDI control surface does, and the panel's page sends the
 latest value of each control at most fifty times a second (`panel.js`).
+
+The frames are written on the server's task, which the port's sender task
+asks through `httpd_queue_work()`. That queue holds six
+(`CONFIG_LWIP_UDP_RECVMBOX_SIZE`), a request waits for room in it
+(`CONFIG_HTTPD_QUEUE_WORK_BLOCKING`), and the server's task alone empties
+it, one request a turn of its loop. ESP-IDF queues there itself, from the
+server's own task, the close of every WebSocket connection that ends
+(`httpd_req_cleanup`). Were the queue full at that moment the server would
+wait for itself and answer nothing more, so the port keeps it from
+filling:
+
+- The port takes the WebSocket control frames itself
+  (`handle_ws_control_frames`), answers a panel's close frame and fails the
+  request, on which the server closes the connection at once: one queued
+  request for a connection that ends. Left to ESP-IDF, a connection that
+  has said goodbye queues its close anew every turn of the loop in which
+  its socket can be read, and four panels that close together fill the
+  queue.
+- The sender has one request with the server at a time.
+- A connection whose frame cannot be sent is ended with `shutdown()`, on
+  which the server closes it, and not with `httpd_sess_trigger_close()`,
+  which queues from the server's task.
+
+At the most that is four ending connections and the sender's request,
+five of the six.
 The connections and their gathering frames are `websocket_midi_core.hpp`,
 tested on the host. A frame's bytes live in the PSRAM
 (`ExternalAllocator` in `external_heap.hpp`): they are filled and sent end
