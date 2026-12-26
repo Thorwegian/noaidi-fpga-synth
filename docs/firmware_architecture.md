@@ -262,6 +262,7 @@ What tells the two apart on a running synth:
   allocates nothing.
 - `tasks` prints each task's stack: its size and how much of it has never
   been used.
+- `mem` and `tasks` cost audio while they run (see "The TDM bus").
 - `tools/lab/ram_profile.py` reads all three and adds what happens after the
   start and under use: the free RAM once a second, and after a page load,
   open panels, a state request, a chord and a preset load.
@@ -562,6 +563,13 @@ and in what a computer plays through the synth. `tdm` counts those chunks
 for line 0 and for the return from the times of their interrupts
 (`MissedChunks` in `tdm_slots.hpp`), and prints the longest time between two
 interrupts of each since it was last asked.
+
+Two console commands do that, measured on the board: `tasks` keeps the
+interrupts off for about 1.9 ms while FreeRTOS reads every task's stack, and
+loses four chunks each time; `mem` for about 0.9 ms while ESP-IDF walks the
+heaps for their largest blocks, and loses one chunk on some of its runs.
+Both are tools for the bench and are left as they are; a test that records
+asks them before and after the take, not during it.
 
 ## Sequencers / arpeggiators
 

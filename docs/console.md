@@ -46,7 +46,11 @@ working that hard.
   used and the stack's size, CPU),
   `uptime`, `df` (storage space), `log <tag|*> <level>`, `reboot`,
   `ble`, `sync` (send the preset as CCs to the surfaces, as a Program
-  Change does, and the effects scene as SysEx), `help`.
+  Change does, and the effects scene as SysEx), `help`. `mem` and `tasks`
+  are for the bench, not for playing: each keeps a core's interrupts off
+  for longer than a chunk of the TDM bus, and the effects and the USB sound
+  card skip there
+  ([firmware_architecture.md](firmware_architecture.md) "The TDM bus").
 - **The case light:** `light` prints its mode, its colour and the power
   socket's voltage; `light <red> <green> <blue> <white>` sets the colour,
   0 to 255 each; `light hands` and `light steady` choose what it shows.

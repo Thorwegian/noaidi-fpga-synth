@@ -81,7 +81,10 @@ class Console:
 
 
 def ram(console):
-    """`mem` as {kind: {free, lowest, largest}} and the other lines."""
+    """`mem` as {kind: {free, lowest, largest}} and the other lines.
+
+    `mem` and `tasks` keep the synth's interrupts off long enough for its
+    audio to skip: not to be asked while a recording runs."""
     found, others = {}, []
     for line in console.ask("mem"):
         match = RAM_LINE.search(line)
