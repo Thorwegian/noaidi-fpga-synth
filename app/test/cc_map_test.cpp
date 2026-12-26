@@ -124,6 +124,7 @@ std::string differences(const preset_t &a, const preset_t &b) {
     }
     field("wheel.destination", a.wheel.destination, b.wheel.destination);
     field("wheel.amount", a.wheel.amount, b.wheel.amount);
+    field("part.gain", a.part.gain, b.part.gain);
     field("part.volume", a.part.volume, b.part.volume);
     field("part.pan", a.part.pan, b.part.pan);
     field("part.bend_range", a.part.bend_range, b.part.bend_range);

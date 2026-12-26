@@ -51,6 +51,7 @@ units are [storage_format.md](storage_format.md)'s).
 | CC | Target | Notes |
 |---|---|---|
 | 7 | part volume | standard Channel Volume → the part's `volume`: square-law amplitude taper, dB = 40·log10(cc/100): unity (0 dB) at 100, +4.15 dB at 127, −15.9 dB at 40; 0 is off |
+| 119 | preset gain | the sound's own level, saved with the preset and apart from the volume → the part's `gain`, with the volume's taper. The two add: with both at 100 one oscillator alone, its filter open, is at 0 dBFS, 6 dB into the master limiter. A sound of many partials is turned down here by whoever makes the preset, and the volume is left for the mix. The number is the one the instruments of midi.guide's list that name a "Patch Gain" beside Channel Volume use (Modal's) |
 | 10 | pan | per-side log-gain attenuation baked into the partial L/R GAIN words; full deflection mutes the far side |
 | 91 | effects send 1 | standard "Effects 1 Depth", by default the reverb send level (MMA RP-023) → the part's `send_1`, in dB under the part's level after its volume and pan, with the volume's taper: dB = 40·log10(cc/100), unity at 100, 0 is off (`send_of`) |
 | 93 | effects send 2 | standard "Effects 3 Depth", by default the chorus send level (MMA RP-023) → the part's `send_2`, the same law |

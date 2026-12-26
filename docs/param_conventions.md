@@ -57,7 +57,7 @@ only.**
 
 | Aspect | Convention | Ours | Verdict |
 |---|---|---|---|
-| Gain encoding | centibels (SF2), log pots (analog) | dB in the preset (the volume: 0.75 dB per CC step, `-inf` an exact mute), made linear words by the firmware | ✓ |
+| Gain encoding | centibels (SF2), log pots (analog) | dB in the preset (the gain and the volume: a square-law taper on the CC, `-inf` an exact mute), summed and made linear words by the firmware | ✓ |
 | Velocity→amp curve | concave/exponential-ish default, span −30…−40 dB, often selectable | linear dB; span 0…−60 dB set by CC 86 (default 64 ≈ −30 dB; 0 = velocity off); curve fixed | ~ acceptable |
 | Pan law | equal-power-ish, full deflection mutes far side | log attenuation per side, exact mute at rails (measured ±48 dB) | ✓ |
 

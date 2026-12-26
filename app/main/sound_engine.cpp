@@ -507,23 +507,19 @@ struct Voicing {
 
 using VoicePlan = std::array<Voicing, partials_per_voice>;
 
-// The plan for a voice structure and unison spread (semitones a step), and
-// how many of the partials sound.
-int voicing(voice_struct_t structure, float spread, VoicePlan &plan) {
-    plan         = VoicePlan{};
-    int sounding = 0;
+// The plan for a voice structure and unison spread (semitones a step).
+void voicing(voice_struct_t structure, float spread, VoicePlan &plan) {
+    plan = VoicePlan{};
     switch (structure) {
     case VOICE_2_PLAIN:
-        plan[0]  = {0, 0.0f, true, true, true};
-        plan[1]  = {1, 0.0f, true, true, true};
-        sounding = 2;
+        plan[0] = {0, 0.0f, true, true, true};
+        plan[1] = {1, 0.0f, true, true, true};
         break;
     case VOICE_7_PLUS_1:
         for (size_t i = 0; i < unison_7.size(); ++i) {
             plan[i] = {0, unison_7[i] * spread, !(i & 1), (i & 1) != 0, true};
         }
-        plan[7]  = {1, 0.0f, true, true, true};
-        sounding = 8;
+        plan[7] = {1, 0.0f, true, true, true};
         break;
     case VOICE_4_PLUS_4:
         for (size_t i = 0; i < unison_4.size(); ++i) {
@@ -531,10 +527,8 @@ int voicing(voice_struct_t structure, float spread, VoicePlan &plan) {
             plan[i + 4] = {1, unison_4[i] * spread, !(i & 1), (i & 1) != 0,
                            true};
         }
-        sounding = 8;
         break;
     }
-    return sounding;
 }
 
 // The sink pointers of a voice's partial (its slot, 0–7, in the voice) on a
@@ -578,12 +572,11 @@ SoundEngine::Pointers pointers_of(const Wiring::Paths &paths, int voice,
 
 // ---- the gains ----------------------------------------------------------------------------------
 //
-// A partial's gain on each side is the part's volume and what the voicing
-// takes off it, summed in dB and made an amplitude once.
-
-// The part's volume at 0 dB: an eighth of a partial's full scale, the
-// headroom the voices sum into.
-constexpr float unity = -3.0f * decibels_an_octave; // dB
+// A partial's gain on each side is the preset's gain and the part's volume,
+// less what the voicing takes off, summed in dB and made an amplitude once.
+// With the gain and the volume at 0 dB a partial is at its full scale: one
+// oscillator alone reaches 0 dBFS, and a sound of many partials is turned
+// down by its preset's gain.
 
 // What 100 % of the oscillator balance, the pan or the stereo spread takes
 // off the side or the oscillator it turns down, in proportion below that;
@@ -594,27 +587,19 @@ float turned_down(float percent) {
     return percent / 100.0f * turned_down_span;
 }
 
-// The lift of a structure with few partials, so that the structures are
-// about as loud: half an octave of gain for two, a quarter for four.
-float makeup(int sounding) {
-    return sounding <= 2   ? decibels_an_octave / 2.0f
-           : sounding <= 4 ? decibels_an_octave / 4.0f
-                           : 0.0f;
-}
-
 struct Gains {
     float left;
     float right;
 };
 
-Gains gains(const preset_t &preset, const Voicing &partial, int sounding) {
+Gains gains(const preset_t &preset, const Voicing &partial) {
     // the balance: + favours osc 2, − osc 1
     const float mix     = preset.voice.osc_mix;
     const float against = partial.oscillator == 0 ? mix : -mix;
     if (against >= 100.0f) {
         return {0.0f, 0.0f};
     }
-    const float level = unity + preset.part.volume + makeup(sounding)
+    const float level = preset.part.gain + preset.part.volume
                         - turned_down(std::max(against, 0.0f));
     // One side: `sits` is whether the partial sits on it (a centred partial
     // sits on both, a leaning unison partial on one), `away` how far the
@@ -826,6 +811,7 @@ void SoundEngine::commit_channel(int c, bool whole, Writes &writes) {
                                || now.filter.type != was.filter.type
                                || now.filter.slope != was.filter.slope
                                || now.filter.resonance != was.filter.resonance
+                               || now.part.gain != was.part.gain
                                || now.part.volume != was.part.volume
                                || now.part.pan != was.part.pan
                                || !same(now.part.send, was.part.send)
@@ -999,7 +985,7 @@ void SoundEngine::lfo(int c, int which, Writes &writes) const {
 }
 
 // The preset's sound in the channel's sinks and registers: each partial's
-// detune and gain on each side (the preset's volume is in these), which
+// detune and gain on each side (the preset's gain and volume are in these), which
 // depend on the voice structure, the oscillators' modes and pulse widths,
 // the resonance, the effects sends' amounts. What the wheel adds to
 // oscillator 2's pitch is in the detune of that oscillator's partials.
@@ -1008,8 +994,7 @@ void SoundEngine::sound(int c, Writes &writes) const {
     const Channel &preset        = committed_[static_cast<size_t>(c)];
     const Wiring::Channel &wires = wiring().channels[static_cast<size_t>(c)];
     VoicePlan plan;
-    const int sounding =
-            voicing(preset.voice.structure, preset.voice.unison_detune, plan);
+    voicing(preset.voice.structure, preset.voice.unison_detune, plan);
     const int sinks = ChannelSink::base + ChannelSink::block * c;
     for (int slot = 0; slot < partials_per_voice; ++slot) {
         const Voicing &partial = plan[static_cast<size_t>(slot)];
@@ -1020,8 +1005,8 @@ void SoundEngine::sound(int c, Writes &writes) const {
                                                      + wheel + partial.detune
                                            : 0.0f;
         put(writes, sinks + ChannelSink::detune + slot, octaves(pitch));
-        const Gains gain = partial.active ? gains(preset, partial, sounding)
-                                          : Gains{0.0f, 0.0f};
+        const Gains gain =
+                partial.active ? gains(preset, partial) : Gains{0.0f, 0.0f};
         put(writes, sinks + ChannelSink::gain_left + slot, word(gain.left));
         put(writes, sinks + ChannelSink::gain_right + slot, word(gain.right));
     }

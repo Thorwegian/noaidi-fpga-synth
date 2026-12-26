@@ -194,6 +194,7 @@ void visit(Preset &preset, Visitor &&visitor) {
     visitor.number("amount", preset.wheel.amount, wheel_amount(preset));
 
     visitor.table("part");
+    visitor.number("gain", preset.part.gain, volume);
     visitor.number("volume", preset.part.volume, volume);
     visitor.number("pan", preset.part.pan, bipolar_percent);
     visitor.number("bend_range", preset.part.bend_range, bend_range);

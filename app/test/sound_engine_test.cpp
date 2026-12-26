@@ -550,14 +550,19 @@ void test_controllers() {
           "key tracking of 100 % is 1.0");
     check(std::fabs(played.octaves(played.wires().bend) - (-2.0 / 12.0)) < 1e-4,
           "the bend, in octaves");
-    // the preset's volume is in the channel's gains (the voice's gain word is
-    // the envelope's): an octave of gain is 6.02 dB
+    // the preset's gain and volume are in the channel's gains (the voice's
+    // gain word is the envelope's), and they add: an octave is 6.02 dB
     const int gain_left           = ChannelSink::base + ChannelSink::gain_left;
     const int32_t reference_left  = played.link.state.at(gain_left);
-    engine.channel[0].part.volume = 6.0205999f;
+    engine.channel[0].part.volume = -6.0205999f;
     engine.commit();
-    check(std::abs(played.link.state.at(gain_left) - 2 * reference_left) <= 2,
-          "6 dB of volume double the gain");
+    check(std::abs(2 * played.link.state.at(gain_left) - reference_left) <= 2,
+          "6 dB off the volume halve the gain");
+    engine.channel[0].part.gain = -6.0205999f;
+    engine.commit();
+    check(std::abs(4 * played.link.state.at(gain_left) - reference_left) <= 4,
+          "6 dB off the preset's gain halve it again");
+    engine.channel[0].part.gain   = 0.0f;
     engine.channel[0].part.volume = -std::numeric_limits<float>::infinity();
     engine.commit();
     check(played.link.state.at(gain_left) == 0
@@ -1062,15 +1067,14 @@ void test_sound() {
                   && state.count(sinks + ChannelSink::duty_1) == 0,
           "the pulse widths are a voice's sinks, the program's to write");
 
-    // two plain partials; the make-up lifts them by half an octave of gain
-    // over the volume's eighth of full scale
+    // two plain partials: with the gain and the volume at 0 dB each is at
+    // its full scale, 1.0
     preset.voice.structure = VOICE_2_PLAIN;
     engine.commit();
-    const int expected      = std::lround(std::exp2(-2.5) * 16384.0);
+    const int expected      = 16384;
     const int32_t plain_one = state.at(sinks + ChannelSink::gain_left + 1);
-    check(std::abs(state.at(sinks + ChannelSink::gain_left + 0) - expected)
-                  <= 1,
-          "the volume anchor and the make-up");
+    check(state.at(sinks + ChannelSink::gain_left + 0) == expected,
+          "a gain and a volume of 0 dB are a partial's full scale");
     check(state.at(sinks + ChannelSink::gain_left + 2) == 0,
           "unused slots are silent");
 

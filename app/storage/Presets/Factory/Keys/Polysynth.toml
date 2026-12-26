@@ -64,6 +64,7 @@ destination = "lfo1_depth"
 amount = 1.0800264
 
 [part]
+gain = -18.0618
 volume = 3.3865874
 pan = 0
 bend_range = 2

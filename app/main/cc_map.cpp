@@ -81,7 +81,7 @@ float balance_of(int value) {
                       -100.0f, 100.0f);
 }
 
-// The volume and the effects sends: a square-law amplitude taper, 0 dB at
+// The gain, the volume and the effects sends: a square-law amplitude taper, 0 dB at
 // 100 with the top of the knob driving a little above it (40 dB per decade,
 // 128 about +6 dB), and off at 0. The same law for the amp envelope's
 // sustain level, referenced to 128 so its top is 0 dB.
@@ -386,6 +386,9 @@ bool apply(preset_t &preset, Knobs &knobs, uint8_t cc, uint8_t value) {
     case 7:
         preset.part.volume = volume_of(value);
         return true;
+    case 119:
+        preset.part.gain = volume_of(value);
+        return true;
     case 10:
         preset.part.pan = balance_of(value);
         return true;
@@ -568,6 +571,7 @@ void dump_lfo(const preset_t &preset, const Knobs &knobs, int i, Emit emit,
 
 void dump(const preset_t &preset, const Knobs &knobs, Emit emit, void *user) {
     // global
+    emit(119, nearest(volume_of, preset.part.gain), user);
     emit(7, nearest(volume_of, preset.part.volume), user);
     emit(10, nearest(balance_of, preset.part.pan), user);
     emit(91, nearest(send_of, preset.part.send[0]), user);

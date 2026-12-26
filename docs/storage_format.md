@@ -188,7 +188,8 @@ takes the value of the
 **init preset** (`preset_init`): one saw, an open 24 dB/oct lowpass with
 no key tracking, an
 organ envelope (fastest attack, full sustain, 9 ms release), velocity
-off, no modulation until the wheel is moved: the wheel brings in LFO 1
+off, its gain and its volume at 0 dB, so that the saw is at full scale,
+no modulation until the wheel is moved: the wheel brings in LFO 1
 as a vibrato of ±50 cents at 3 Hz. The init preset is also the sound
 when no stored preset loads.
 
@@ -400,11 +401,18 @@ Preset-specific settings for the part that plays the preset.
 
 | Key | Unit | Range |
 |---|---|---|
-| `volume` | dB, 0 = unity; `-inf` = off | −77.5 … +18, or `-inf` |
+| `gain` | dB, the sound's own level: at 0, with the volume at 0, a partial is at its full scale and one oscillator alone reaches 0 dBFS; `-inf` = off | −77.5 … +18, or `-inf` |
+| `volume` | dB, the part's level in the mix, 0 = unity; `-inf` = off | −77.5 … +18, or `-inf` |
 | `pan` | percent, −100 = left, +100 = right | −100 … +100 |
 | `bend_range` | semitones, whole | 0 … 48 |
 | `send_1` | the first effects send's level in dB under the part's own, after its volume and pan: 0 = all of it; `-inf` = off | −60.2 … 0, or `-inf` |
 | `send_2` | likewise, the second's | −60.2 … 0, or `-inf` |
+
+`gain` and `volume` add. The gain is the preset maker's: a sound of many
+partials, or one that plays chords, is turned down by it until it sits where
+it should against the master limiter (threshold −6 dBFS), so that the volume
+is free for the mix. Eight partials at −18 dB of gain can peak as high as
+a single partial does at 0.
 
 `pan` turns the far side down as `osc_mix` does an oscillator: by up to
 23.7 dB, and muted at −100 and +100.
@@ -472,6 +480,7 @@ destination = "lfo1_depth"
 amount = 0.5
 
 [part]
+gain = -18.0618
 volume = 0
 pan = 0
 bend_range = 2

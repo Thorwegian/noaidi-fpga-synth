@@ -128,7 +128,13 @@ typedef struct {
 // ── [part] ──────────────────────────────────────────────────────────
 // What belongs to the part that plays the preset.
 typedef struct {
-    float volume;     // dB, 0 is unity; −infinity is off
+    // The sound's own level, set by whoever makes the preset, and the part's
+    // level in the mix. Both in dB, −infinity is off, and they add: with
+    // both at 0 a partial is at its full scale, so that one oscillator
+    // alone reaches 0 dBFS. A sound of many partials is turned down by its
+    // gain.
+    float gain;
+    float volume;
     float pan;        // percent: −100 is left, +100 right
     float bend_range; // semitones the pitch wheel reaches, whole
     // each effects send's level in dB under the part's own, after its volume

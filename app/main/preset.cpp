@@ -68,6 +68,7 @@ void preset_init(preset_t *p) {
     p->wheel.destination = WHEEL_DEST_LFO1_DEPTH;
     p->wheel.amount      = 0.5f;
 
+    p->part.gain       = 0.0f; // a partial at full scale
     p->part.volume     = 0.0f; // unity
     p->part.pan        = 0.0f;
     p->part.bend_range = 2.0f;
