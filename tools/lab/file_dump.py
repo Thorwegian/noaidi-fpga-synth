@@ -141,6 +141,15 @@ class Port:
                 return None
             self._stream += self._read(left)
 
+    def everything(self, seconds):
+        """All the bytes that arrive in `seconds`, channel messages too."""
+        deadline = time.perf_counter() + seconds
+        while (left := deadline - time.perf_counter()) > 0:
+            self._stream += self._read(left)
+        arrived = bytes(self._stream)
+        self._stream.clear()
+        return arrived
+
 
 class UsbMidi(Port):
     """The synth's USB MIDI port, as the raw device ALSA gives it."""
