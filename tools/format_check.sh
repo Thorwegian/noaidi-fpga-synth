@@ -20,9 +20,18 @@ version=18
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
-# Our own C and C++ sources; the libraries in app/lib keep their style.
+# Our own C and C++ sources; the libraries in app/lib keep their style. A
+# source git does not track yet is one of them, so that a new file is
+# formatted and checked from its first build, and not from its first commit:
+# every file in the tree that .gitignore does not name. One that is deleted
+# and not yet staged is still in the index, and is left out.
 sources() {
-    git ls-files '*.c' '*.h' '*.cpp' '*.hpp' | grep -v '^app/lib/'
+    git ls-files --cached --others --exclude-standard \
+        '*.c' '*.h' '*.cpp' '*.hpp' |
+        grep -v '^app/lib/' | sort -u |
+        while IFS= read -r source; do
+            if [ -f "$source" ]; then echo "$source"; fi
+        done
 }
 
 if [ "${1:-}" = "--write" ]; then
