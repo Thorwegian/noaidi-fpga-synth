@@ -416,7 +416,10 @@ the server close that one at once and not by a queued close.
 layout, one template a kind of control), `panel.css` (the look) and `panel.js`
 (the CC map as tables, and the MIDI). It is `midi_schema.md` drawn as controls:
 one page of a part's controls, which serves all sixteen channels, and a mixer
-with a strip a channel and the two sends' effects. Every graphic is drawn by
+with a strip a channel and the two sends' effects. The part's page holds what
+a preset's sound is made of, its gain among it; a strip holds only what
+belongs to the performance, the scene: the sends, the pan and the volume. No
+setting of the preset's sound goes on a strip. Every graphic is drawn by
 the browser and nothing is loaded from outside the synth. The page speaks to
 the synth through the MIDI port below and nothing else: it asks for the state
 when the port opens and shows what comes back, and it sends the latest value

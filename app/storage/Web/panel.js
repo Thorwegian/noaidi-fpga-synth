@@ -62,6 +62,9 @@ const PART = {
         choice(26, "voice mode", {"2 plain": 0, "7 + 1": 64, "4 + 4": 127}),
         knob(27, "unison spread"),
         knob(28, "stereo spread"),
+        // The preset's own level, 0 dB at 100: the sound's, where the
+        // mixer's volume is the channel's.
+        knob(119, "gain", 100),
     ],
     "filter": [
         knob(74, "cutoff"),

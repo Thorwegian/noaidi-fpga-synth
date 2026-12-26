@@ -336,6 +336,7 @@ part_widgets = [
         # knobs, because vertical sliders are nearly unusable here.
         # No mod-wheel control: the physical keyboard has it. What it
         # moves and how far are the preset's, and those are here.
+        knob(119, "Gain", 100),              # the preset's own level
         knob(7, "Volume", 103),              # boot volume 0xCF ≈ cc 103 (206)
         knob(10, "Pan", 64, bipolar=True),
         switch(3, "Wheel Dest", WHEEL_DESTINATIONS, 0),
