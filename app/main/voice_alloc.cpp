@@ -337,7 +337,9 @@ uint8_t s_bank_msb[16],
 void program_change(uint8_t channel, uint8_t program, uint8_t source);
 
 // source: where the message came from (midi_source_t). A CC that edited the
-// preset goes out to every other surface; notes never do.
+// preset goes out to every other surface; a note, and what ends every note
+// of a channel, to the panels, whose channel strips show what is played,
+// and to no other surface.
 void handle_midi(const midi_message_t *m, uint8_t source) {
     const uint8_t type = m->status & 0xF0;
     const uint8_t ch   = m->status & 0x0F;
@@ -345,9 +347,11 @@ void handle_midi(const midi_message_t *m, uint8_t source) {
     switch (type) {
     case 0x90: // parser normalises vel 0 → note off
         note_on(ch, m->data[0], m->data[1]);
+        midi_out_send(m, midi_out_panels_but(source));
         break;
     case 0x80:
         note_off(ch, m->data[0]);
+        midi_out_send(m, midi_out_panels_but(source));
         break;
     case 0xB0:
         if (m->data[0] == 0) { // Bank Select MSB
@@ -356,6 +360,9 @@ void handle_midi(const midi_message_t *m, uint8_t source) {
             s_bank_lsb[ch] = m->data[1];
         } else if (handle_cc(ch, m->data[0], m->data[1])) {
             midi_out_send(m, midi_out_all_but(source));
+        } else if (m->data[0] == 123 || m->data[0] == 120) {
+            // All notes off and all sound off end the notes a panel shows.
+            midi_out_send(m, midi_out_panels_but(source));
         }
         break;
     case 0xC0:

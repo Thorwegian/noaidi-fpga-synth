@@ -20,7 +20,9 @@ DIN inputs; `ble`; or the firmware itself). The synth model sends a CC that edit
 the preset back out through `midi_out` to every surface but the one it
 came from, so a knob moved on one surface moves on the others and none
 hears itself (the transport; the whole preset on a Program
-Change). Notes are never sent on: no THRU.
+Change). A note is sent on to the panels, whose channel strips show what is
+played, and to no other output: how MIDI is passed from an input to an
+output is not built.
 
 ## midi_in
 
@@ -59,7 +61,9 @@ Every message is queued with who it is for (`midi_recipients_t`,
 `midi_out.h`). A change of state is for every output but the one it came
 through, so a surface never hears itself. A reply is for the output of the
 surface that asked, alone: a state request is answered to its sender, and
-the other surfaces hear nothing of it.
+the other surfaces hear nothing of it. A note is for the panels but the one
+that played it: the WebSocket port is the synth's own to fill, and what a
+panel is shown is chosen for it.
 
 ## synth model
 
@@ -441,7 +445,9 @@ with a strip a channel and the two sends' effects. The part's page holds what
 a preset's sound is made of, its gain among it; a strip holds only what
 belongs to the performance, the scene: the sends, the pan and the volume
 (`channel_strip.hpp`, kept with the channel and in no preset). No setting of
-the preset's sound goes on a strip. Every graphic is drawn by
+the preset's sound goes on a strip. A strip's meter shows that its channel
+is played, not how loud it is: it stands at the velocity of the newest note
+while a key is down, from the notes the synth passes on to its panels. Every graphic is drawn by
 the browser and nothing is loaded from outside the synth. The page speaks to
 the synth through the MIDI port below and nothing else: it asks for the state
 when the port opens and shows what comes back, and it sends the latest value

@@ -154,6 +154,10 @@ const EFFECTS = {
 const CHANNELS = 16;
 const SENDS = 2;
 
+// The channel mode messages that end every note of a channel.
+const ALL_SOUND_OFF = 120;
+const ALL_NOTES_OFF = 123;
+
 // ---- the wire --------------------------------------------------------------
 
 // A SysEx frame's start and the synth's signature (docs/midi_schema.md).
@@ -265,6 +269,8 @@ function hear(message) {
     case 0xB0:
         if (first === 0 || first === 32) {
             bankSelect[channel][first / 32] = second;
+        } else if (first === ALL_NOTES_OFF || first === ALL_SOUND_OFF) {
+            silence(channel);
         }
         show(`cc/${channel}/${first}`, second);
         break;
@@ -305,6 +311,7 @@ function connected(open) {
 function sync() {
     programs.fill(undefined);
     banks.clear();
+    strips.forEach((_, number) => silence(number));
     send([...STATE_REQUEST, ...SYSEX, BANKS_REQUEST, 0xF7]);
     showProgram();
 }
@@ -525,10 +532,15 @@ pages.addEventListener("change", () => {
 });
 
 document.getElementById("sync").addEventListener("click", sync);
+// The synth tells the other panels and not the one that sent it.
+function end(mode) {
+    send([0xB0 | channel, mode, 0]);
+    silence(channel);
+}
 document.getElementById("notes-off")
-        .addEventListener("click", () => send([0xB0 | channel, 123, 0]));
+        .addEventListener("click", () => end(ALL_NOTES_OFF));
 document.getElementById("sound-off")
-        .addEventListener("click", () => send([0xB0 | channel, 120, 0]));
+        .addEventListener("click", () => end(ALL_SOUND_OFF));
 
 // The test tone is the whole synth's: the gateware's sine in place of both
 // outputs. The button shows what the synth reports, in its state and when
@@ -782,8 +794,9 @@ const strips = Array.from({length: CHANNELS}, (_, number) => {
 });
 document.getElementById("strips").append(...strips);
 
-// A strip's meter stands at the velocity of its newest note while a key is
-// down and falls when the last is up: the notes, not the sound.
+// A strip's meter shows that its channel is played: it stands at the
+// velocity of the newest note while a key is down and falls when the last
+// is up. The notes, which the synth passes on to its panels, not the sound.
 const held = new Array(CHANNELS).fill(0);
 
 function sound(number, velocity) {
@@ -792,6 +805,12 @@ function sound(number, velocity) {
         strips[number].style.setProperty("--level", velocity / 127);
     }
     strips[number].classList.toggle("sounding", held[number] > 0);
+}
+
+// Every note of a channel has ended, or what is held is not known.
+function silence(number) {
+    held[number] = 0;
+    strips[number].classList.remove("sounding");
 }
 
 for (let number = 1; number <= SENDS; ++number) {

@@ -326,6 +326,21 @@ def main():
     # Two panels follow each other.
     two = WebSocket(args.host)
     two.bytes(0.3)
+
+    # A note is passed on to the other panels, whose strips show it, and
+    # what ends a channel's notes with it.
+    one.send(bytes([0x90, 0x3C, 0x64]))
+    shown = messages(two.bytes(0.5)) or []
+    check("a panel's note is told to the other panel",
+          shown == [bytes([0x90, 0x3C, 0x64])], repr(shown))
+    check("and not back to the panel that played it",
+          one.bytes(0.3) == b"")
+    one.send(bytes([0x80, 0x3C, 0x00, 0xB0, 0x7B, 0x00]))
+    shown = messages(two.bytes(0.5)) or []
+    check("its end and an all-notes-off are told too",
+          [message[:2] for message in shown]
+          == [bytes([0x80, 0x3C]), bytes([0xB0, 0x7B])], repr(shown))
+    one.bytes(0.3)
     first, second = (resonance + 20) % 128, (resonance + 40) % 128
     one.send(bytes([0xB0, RESONANCE, first]))
     check("a change on one panel reaches the other",
@@ -414,6 +429,11 @@ def main():
         check("a change on a panel reaches the USB MIDI port",
               "".join(heard).upper().endswith("B0%02X%02X" % (RESONANCE, first)),
               " ".join(heard[-3:]))
+        heard = usb_midi_heard(
+            port, 1.0, lambda: one.send(bytes([0x90, 0x3C, 0x64, 0x80, 0x3C, 0x00])))
+        two.bytes(0.3)
+        check("a panel's note does not: notes go to the panels alone",
+              not heard, " ".join(heard[:12]))
         two.bytes(0.2)
         subprocess.run(["amidi", "-p", port, "-S",
                         "B0 %02X %02X" % (RESONANCE, second)], check=True)

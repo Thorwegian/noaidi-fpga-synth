@@ -163,8 +163,10 @@ the way a hardware synth's panel does.
   Nothing is sent on connect. A preset's CC or a strip's that
   arrived from one surface goes out to every other surface after it was
   applied; the wheel's position (CC 1), the pedal, notes and panic are
-  performance, not state, and are never sent on (no THRU, and a surface
-  never hears itself). What the wheel moves and by how much (CC 3, CC 9)
+  performance, not state, and are not sent on to the other surfaces (a
+  surface never hears itself). The notes alone go to the panels on the
+  WebSocket port, each but the one that played them, where a channel's
+  strip shows them. What the wheel moves and by how much (CC 3, CC 9)
   is the preset's, and is sent.
 - **Where.** A change of state goes to every MIDI output the synth has but
   the one it came through: MIDI over BLE, the USB MIDI port and each
