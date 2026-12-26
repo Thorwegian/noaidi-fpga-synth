@@ -59,8 +59,10 @@ working that hard.
   nothing else. The pixels run from the power socket alone, so the light
   is on only while a charger is in it.
 - **The TDM bus:** `tdm` prints the frames read from the FPGA, the failed
-  reads, the last frame's words on both lines, what the return carries and
-  its delay; `tdm echo effects|send1|send2|off|probe` names what the return
+  reads, the chunks either line lost because the task did not read them in
+  time and the times the return had nothing new to send, the last frame's
+  words on both lines, what the return carries and its delay;
+  `tdm echo effects|send1|send2|off|probe` names what the return
   line carries back (`effects` is the normal path, the sends through the
   scene's effects; `probe`: two fixed words to read the path's alignment)
   and `tdm delay <ms>` (0 to 1000) how much later the echo modes go.

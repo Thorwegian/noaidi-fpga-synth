@@ -543,6 +543,14 @@ passes the frame straight through); `tdm echo probe` returns two fixed words
 for reading the path's alignment. The console's `tdm` prints the frames read, the
 failed reads and the last frame's words from both lines.
 
+Each direction has a ring of four chunks, 1.3 ms of bus. A task kept from
+its core for longer than that loses chunks: the driver drops what was
+received and not read, and the return has nothing new to send. A chunk lost
+on a line is lost to the effects (the sends never arrive) and to the USB
+sound card; the DAC and the S/PDIF output carry the FPGA's own mix and lose
+only the effects' return. The driver reports each overflow in its interrupt,
+and `tdm` prints the three counts.
+
 ## Sequencers / arpeggiators
 
 A sequencer or arpeggiator is just another source of notes for the sound

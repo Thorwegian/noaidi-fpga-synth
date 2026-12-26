@@ -34,6 +34,7 @@
 #include <memory>
 
 #include "driver/i2s_tdm.h"
+#include "esp_attr.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
@@ -127,6 +128,12 @@ uint32_t chunk_seq            = 0; // the TDM task's own count
 struct Status {
     std::atomic<uint32_t> frames{0};
     std::atomic<uint32_t> gaps{0};
+    // Counted by the I2S driver's interrupt, a chunk each: what the receive
+    // ring of either line dropped because the task had not read it, and the
+    // times the return's ring had nothing new to send.
+    std::atomic<uint32_t> line0_lost{0};
+    std::atomic<uint32_t> line1_lost{0};
+    std::atomic<uint32_t> return_dry{0};
     std::atomic<uint32_t> wet_misses{0};
     std::atomic<uint32_t> sends_dropped{0};
     std::atomic<tdm::ReturnSource> source{tdm::ReturnSource::effects};
@@ -193,6 +200,18 @@ void effects_task(void *) {
         wc.seq = sc.seq;
         xQueueSend(wet_queue, &wc, portMAX_DELAY);
     }
+}
+
+// The I2S driver's word that a ring overflowed, in its interrupt: a chunk
+// received that the task never read, or a chunk's time on the return with
+// nothing written for it. A ring holds four chunks, so it takes the task
+// being kept from its core for more than 1.3 ms; a chunk lost on a line is
+// lost to the effects and to the USB sound card alike.
+bool IRAM_ATTR count_overflow(i2s_chan_handle_t, i2s_event_data_t *,
+                              void *counter) {
+    static_cast<std::atomic<uint32_t> *>(counter)->fetch_add(
+            1, std::memory_order_relaxed);
+    return false;
 }
 
 void tdm_task(void *) {
@@ -375,6 +394,14 @@ int cmd_tdm(int argc, char **argv) {
             frames, gaps, misses, dropped,
             source_name(status.source.load(std::memory_order_relaxed)),
             static_cast<unsigned long>(delay_line->delay() / frames_per_ms));
+    const auto count = [](const std::atomic<uint32_t> &value) {
+        return static_cast<unsigned long>(
+                value.load(std::memory_order_relaxed));
+    };
+    std::printf("  chunks lost unread: line 0 %lu, line 1 %lu; the return "
+                "ran dry %lu times\n",
+                count(status.line0_lost), count(status.line1_lost),
+                count(status.return_dry));
     const auto word = [](int index) {
         return static_cast<unsigned long>(
                 status.words[index].load(std::memory_order_relaxed));
@@ -440,6 +467,17 @@ void tdm_link_init(void) {
     ESP_ERROR_CHECK(i2s_new_channel(&chan1, nullptr, &rx1_handle));
     const i2s_tdm_config_t line1 = bus_config(I2S_GPIO_UNUSED, line1_pin);
     ESP_ERROR_CHECK(i2s_channel_init_tdm_mode(rx1_handle, &line1));
+
+    i2s_event_callbacks_t receive_overflow = {};
+    receive_overflow.on_recv_q_ovf         = count_overflow;
+    ESP_ERROR_CHECK(i2s_channel_register_event_callback(
+            rx0_handle, &receive_overflow, &status.line0_lost));
+    ESP_ERROR_CHECK(i2s_channel_register_event_callback(
+            rx1_handle, &receive_overflow, &status.line1_lost));
+    i2s_event_callbacks_t send_overflow = {};
+    send_overflow.on_send_q_ovf         = count_overflow;
+    ESP_ERROR_CHECK(i2s_channel_register_event_callback(
+            tx_handle, &send_overflow, &status.return_dry));
 
     // The return starts as silence until the first chunk comes back.
     Chunk silence = {};
