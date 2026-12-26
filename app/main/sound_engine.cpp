@@ -576,7 +576,11 @@ SoundEngine::Pointers pointers_of(const Wiring::Paths &paths, int voice,
 // less what the voicing takes off, summed in dB and made an amplitude once.
 // With the gain and the volume at 0 dB a partial is at its full scale: one
 // oscillator alone reaches 0 dBFS, and a sound of many partials is turned
-// down by its preset's gain.
+// down by its preset's gain. Above 0 dB the word goes on to its own top,
+// 8.0: the pipeline multiplies by a channel's gain of up to that
+// (partial_pipeline.sv, S10), the mix sums in 32 bits and is held at the
+// master limiter's input (synth_pkg.sv, limiter_input), so nothing wraps
+// and the limiter takes it from there.
 
 // What 100 % of the oscillator balance, the pan or the stereo spread takes
 // off the side or the oscillator it turns down, in proportion below that;
@@ -611,7 +615,7 @@ Gains gains(const preset_t &preset, const Voicing &partial) {
             return 0.0f;
         }
         const float lost = turned_down(away + (sits ? 0.0f : spread));
-        return amplitude(std::min(level - lost, 0.0f)); // full scale at most
+        return amplitude(level - lost); // word() holds it inside the word
     };
     const float pan = preset.part.pan;
     return {side(partial.left, std::max(pan, 0.0f)),

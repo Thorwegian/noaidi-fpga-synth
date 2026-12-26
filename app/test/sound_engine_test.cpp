@@ -563,6 +563,15 @@ void test_controllers() {
     check(std::abs(4 * played.link.state.at(gain_left) - reference_left) <= 4,
           "6 dB off the preset's gain halve it again");
     engine.channel[0].part.gain   = 0.0f;
+    engine.channel[0].part.volume = 6.0205999f;
+    engine.commit();
+    check(std::abs(played.link.state.at(gain_left) - 2 * reference_left) <= 2,
+          "6 dB of volume over a full-scale partial double the gain");
+    engine.channel[0].part.gain = 30.0f;
+    engine.commit();
+    check(played.link.state.at(gain_left) == (1 << 17) - 1,
+          "the gain's word stops at its top, a step under 8.0");
+    engine.channel[0].part.gain   = 0.0f;
     engine.channel[0].part.volume = -std::numeric_limits<float>::infinity();
     engine.commit();
     check(played.link.state.at(gain_left) == 0
