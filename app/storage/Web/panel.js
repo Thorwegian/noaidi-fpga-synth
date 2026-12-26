@@ -109,7 +109,6 @@ const PART = {
         knob(9, "amount"),
     ],
     "velocity": [knob(86, "to volume"), knob(87, "to filter")],
-    "test": [choice(119, "tone", {off: 0, on: 127})],
 };
 
 // A channel's strip on the mixer. Unity is 100 on the volume.
@@ -375,6 +374,10 @@ const KINDS = {
                     radio.name = group;
                     radio.value = value;
                     option.querySelector("span").textContent = name;
+                    // A name with a capital of its own is printed as it is
+                    // written: the B of dB.
+                    option.classList.toggle("as-written",
+                                            name !== name.toLowerCase());
                     if (name in GLYPHS) {
                         option.querySelector("path").setAttribute("d",
                                                                   GLYPHS[name]);
@@ -474,6 +477,15 @@ document.getElementById("notes-off")
         .addEventListener("click", () => send([0xB0 | channel, 123, 0]));
 document.getElementById("sound-off")
         .addEventListener("click", () => send([0xB0 | channel, 120, 0]));
+
+// The test tone is the gateware's, in place of both outputs whatever the
+// channel, and the synth does not report it: the button shows what this
+// page last asked for.
+document.getElementById("test-tone").addEventListener("click", (event) => {
+    const on = event.target.ariaPressed !== "true";
+    event.target.ariaPressed = on;
+    send([0xB0, 119, on ? 127 : 0]);
+});
 
 // Bank Select, then the Program Change that applies it (docs/storage_format.md,
 // "Banks").
