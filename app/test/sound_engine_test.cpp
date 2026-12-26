@@ -552,9 +552,9 @@ void test_controllers() {
           "the bend, in octaves");
     // the preset's gain and volume are in the channel's gains (the voice's
     // gain word is the envelope's), and they add: an octave is 6.02 dB
-    const int gain_left           = ChannelSink::base + ChannelSink::gain_left;
-    const int32_t reference_left  = played.link.state.at(gain_left);
-    engine.channel[0].part.volume = -6.0205999f;
+    const int gain_left            = ChannelSink::base + ChannelSink::gain_left;
+    const int32_t reference_left   = played.link.state.at(gain_left);
+    engine.channel[0].strip.volume = -6.0205999f;
     engine.commit();
     check(std::abs(2 * played.link.state.at(gain_left) - reference_left) <= 2,
           "6 dB off the volume halve the gain");
@@ -562,8 +562,8 @@ void test_controllers() {
     engine.commit();
     check(std::abs(4 * played.link.state.at(gain_left) - reference_left) <= 4,
           "6 dB off the preset's gain halve it again");
-    engine.channel[0].part.gain   = 0.0f;
-    engine.channel[0].part.volume = 6.0205999f;
+    engine.channel[0].part.gain    = 0.0f;
+    engine.channel[0].strip.volume = 6.0205999f;
     engine.commit();
     check(std::abs(played.link.state.at(gain_left) - 2 * reference_left) <= 2,
           "6 dB of volume over a full-scale partial double the gain");
@@ -571,8 +571,8 @@ void test_controllers() {
     engine.commit();
     check(played.link.state.at(gain_left) == (1 << 17) - 1,
           "the gain's word stops at its top, a step under 8.0");
-    engine.channel[0].part.gain   = 0.0f;
-    engine.channel[0].part.volume = -std::numeric_limits<float>::infinity();
+    engine.channel[0].part.gain    = 0.0f;
+    engine.channel[0].strip.volume = -std::numeric_limits<float>::infinity();
     engine.commit();
     check(played.link.state.at(gain_left) == 0
                   && played.link.state.at(ChannelSink::base
@@ -1002,12 +1002,13 @@ void test_sound() {
     SoundEngine &engine                 = played.engine;
     const std::map<int, int32_t> &state = played.link.state;
     preset_t &preset                    = engine.channel[0];
+    ChannelStrip &strip                 = engine.channel[0].strip;
     preset.voice.structure              = VOICE_7_PLUS_1;
     preset.voice.osc_mix                = 0.0f;
     preset.voice.unison_detune          = 0.06f;
     preset.voice.unison_stereo          = 100.0f;
     preset.osc[1].tune                  = 6.0f;
-    preset.part.pan                     = 0.0f;
+    strip.pan                           = 0.0f;
     engine.commit();
     const int sinks = ChannelSink::base;
     auto octaves_at = [&](int address) {
@@ -1087,13 +1088,13 @@ void test_sound() {
     check(state.at(sinks + ChannelSink::gain_left + 2) == 0,
           "unused slots are silent");
 
-    preset.part.pan = 100.0f;
+    strip.pan = 100.0f;
     engine.commit();
     check(state.at(sinks + ChannelSink::gain_left + 0) == 0,
           "pan hard right mutes the left");
 
     // the balance: all the way to osc 2 mutes osc 1 and leaves osc 2 as it was
-    preset.part.pan      = 0.0f;
+    strip.pan            = 0.0f;
     preset.voice.osc_mix = 100.0f;
     engine.commit();
     check(state.at(sinks + ChannelSink::gain_left + 0) == 0
@@ -1105,13 +1106,13 @@ void test_sound() {
     check(state.at(sinks + ChannelSink::send) == 0
                   && state.at(sinks + ChannelSink::send + 1) == 0,
           "a preset sends nothing until it is told to");
-    preset.part.send[0] = -6.0205999f;
-    preset.part.send[1] = 0.0f;
+    strip.send[0] = -6.0205999f;
+    strip.send[1] = 0.0f;
     engine.commit();
     check(state.at(sinks + ChannelSink::send) == 8192
                   && state.at(sinks + ChannelSink::send + 1) == 16384,
           "an octave of gain down to the first send and all to the second");
-    preset.part.send[0] = 12.0f;
+    strip.send[0] = 12.0f;
     engine.commit();
     check(state.at(sinks + ChannelSink::send) == 16384,
           "a send takes the whole at the most");

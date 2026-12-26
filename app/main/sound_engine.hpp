@@ -87,6 +87,7 @@
 #include <vector>
 
 #include "csp/csp.hpp"
+#include "channel_strip.hpp"
 #include "csp/dsp_graph.hpp"
 #include "preset.h"
 
@@ -139,9 +140,10 @@ public:
     // ---- parameters --------------------------------------------------------
 
     // A channel's part of the tree: its preset, by the preset file's tables
-    // and keys, and the performance's state. A new channel holds the init
-    // preset.
+    // and keys, and the performance's state, its strip on the mixer among
+    // it. A new channel holds the init preset.
     struct Channel : preset_t {
+        ChannelStrip strip;
         float bend       = 0.0f; // the pitch wheel, in semitones
         float modulation = 0.0f; // the modulation wheel: 0 at rest, 1 at the
                                  // top; the preset says what it moves

@@ -157,10 +157,12 @@ void emit_cc(uint8_t cc, uint8_t value, void *user) {
             .data   = {cc, value}};
     midi_out_send(&message, target.recipients);
 }
-// A part's preset to the surfaces, its CCs on its own channel.
+// A part's preset and its channel's strip to the surfaces, their CCs on its
+// own channel.
 void sync_part(uint8_t channel, midi_recipients_t recipients) {
     SyncTarget target{recipients, channel};
     cc_map::dump(part(channel), s_knobs[channel], emit_cc, &target);
+    cc_map::dump(part(channel).strip, emit_cc, &target);
 }
 
 // The whole state: every part's preset, then what belongs to no part, the
@@ -175,7 +177,7 @@ void sync_state(midi_recipients_t recipients) {
 
 // A state sync is queued in one go from above the sender's priority: the
 // queue holds it whole.
-static_assert(part_count * cc_map::dump_messages
+static_assert(part_count * (cc_map::dump_messages + cc_map::strip_messages)
                               + effects::sends * (1 + effects::param_count) + 1
                       <= MIDI_OUT_QUEUE_LENGTH,
               "a state sync does not fit the MIDI output queue");
@@ -290,10 +292,12 @@ bool handle_cc(uint8_t channel, uint8_t num, uint8_t val) {
         s_engine->all_sound_off(channel);
         return false;
 
-    // ---- the preset: cc_map's laws, onto the part's tree ----
+    // ---- the channel's strip and the preset: cc_map's laws, onto the
+    // part's tree ----
     default: {
         const bool edited =
-                cc_map::apply(part(channel), s_knobs[channel], num, val);
+                cc_map::apply(part(channel).strip, num, val)
+                || cc_map::apply(part(channel), s_knobs[channel], num, val);
         s_edited = s_edited || edited;
         return edited;
     }

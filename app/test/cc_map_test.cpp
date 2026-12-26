@@ -125,13 +125,7 @@ std::string differences(const preset_t &a, const preset_t &b) {
     field("wheel.destination", a.wheel.destination, b.wheel.destination);
     field("wheel.amount", a.wheel.amount, b.wheel.amount);
     field("part.gain", a.part.gain, b.part.gain);
-    field("part.volume", a.part.volume, b.part.volume);
-    field("part.pan", a.part.pan, b.part.pan);
     field("part.bend_range", a.part.bend_range, b.part.bend_range);
-    for (int i = 0; i < PRESET_NUM_SENDS; ++i) {
-        field("part.send" + std::to_string(i + 1), a.part.send[i],
-              b.part.send[i]);
-    }
     return out;
 }
 
@@ -381,6 +375,51 @@ void test_round_trip() {
 
 // A loaded preset: dump → apply reproduces it where knobs reach; elsewhere the
 // difference is the file's own resolution, printed.
+// The channel's strip: its four CCs and no other, and a dump that reads the
+// strip back.
+void test_strip() {
+    ChannelStrip strip;
+    check(strip.volume == 0.0f && strip.pan == 0.0f && std::isinf(strip.send[0])
+                  && std::isinf(strip.send[1]),
+          "a strip starts at unity, in the middle, its sends off");
+    for (int cc = 0; cc < 128; ++cc) {
+        ChannelStrip moved;
+        const bool taken = cc_map::apply(moved, static_cast<uint8_t>(cc), 64);
+        check(taken == (cc == 7 || cc == 10 || cc == 91 || cc == 93),
+              "CC " + std::to_string(cc)
+                      + " is the strip's or it is not, as the schema says");
+        preset_t preset;
+        preset_init(&preset);
+        cc_map::Knobs knobs = cc_map::knobs_of(preset);
+        check(!(taken
+                && cc_map::apply(preset, knobs, static_cast<uint8_t>(cc), 64)),
+              "CC " + std::to_string(cc)
+                      + " is not the strip's and a "
+                        "preset's both");
+    }
+    for (int value = 0; value < 128; ++value) {
+        ChannelStrip set;
+        for (const uint8_t cc : {7, 10, 91, 93}) {
+            cc_map::apply(set, cc, static_cast<uint8_t>(value));
+        }
+        Collected collected;
+        cc_map::dump(set, collect, &collected);
+        check(collected.count == cc_map::strip_messages,
+              "a strip's dump is its four CCs");
+        // Two positions of the pan's knob are full left, so it is the strip
+        // that reads back, not the position.
+        ChannelStrip back;
+        for (int i = 0; i < collected.count; ++i) {
+            cc_map::apply(back, collected.items[i].cc,
+                          collected.items[i].value);
+        }
+        check(back.volume == set.volume && back.pan == set.pan
+                      && back.send == set.send,
+              "a strip with its CCs at " + std::to_string(value)
+                      + " is the strip its dump makes");
+    }
+}
+
 void test_factory_preset(const char *path) {
     preset_t preset;
     std::string error;
@@ -403,6 +442,7 @@ int main(int argc, char **argv) {
     test_lfo();
     test_wheel();
     test_round_trip();
+    test_strip();
     for (int i = 1; i < argc; ++i) {
         test_factory_preset(argv[i]);
     }

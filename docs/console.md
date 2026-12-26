@@ -45,7 +45,7 @@ working that hard.
   RAM"), `tasks` (FreeRTOS tasks: state, priority, the stack that was never
   used and the stack's size, CPU),
   `uptime`, `df` (storage space), `log <tag|*> <level>`, `reboot`,
-  `ble`, `sync` (send the preset as CCs to the surfaces, as a Program
+  `ble`, `sync` (send the preset and the channel's strip as CCs to the surfaces, as a Program
   Change does, and the effects scene as SysEx), `help`. `mem` and `tasks`
   are for the bench, not for playing: each keeps a core's interrupts off
   for longer than a chunk of the TDM bus, and the effects and the USB sound

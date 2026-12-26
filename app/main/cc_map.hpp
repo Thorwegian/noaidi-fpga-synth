@@ -3,7 +3,8 @@
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-// Every CC that edits the preset is one entry here, with its law in both
+// Every CC that edits the preset, and the four of a channel's strip, which
+// no preset holds (channel_strip.hpp), is one entry here, with its law in both
 // directions: a controller's value into the preset's field, in the field's
 // own unit (apply), and the field back into the value a controller would
 // show (dump). The second
@@ -28,6 +29,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "channel_strip.hpp"
 #include "preset.h"
 
 namespace cc_map {
@@ -64,6 +66,13 @@ using Emit = void (*)(uint8_t cc, uint8_t value, void *user);
 void dump(const preset_t &preset, const Knobs &knobs, Emit emit, void *user);
 
 // The messages a dump emits, the same number whatever the preset.
-inline constexpr int dump_messages = 54;
+inline constexpr int dump_messages = 50;
+
+// The CCs of a channel's strip, which are no preset's: the volume (7), the
+// pan (10) and the two effects sends (91, 93). A CC into the strip, false
+// when it is not one of them; and the strip back as its CCs.
+bool apply(ChannelStrip &strip, uint8_t cc, uint8_t value);
+void dump(const ChannelStrip &strip, Emit emit, void *user);
+inline constexpr int strip_messages = 4;
 
 } // namespace cc_map

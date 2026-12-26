@@ -22,7 +22,7 @@ Per **channel**:
 - arpeggiator/sequencer — must have a programmable pattern mode that
   understands what chord is playing and adapts to it, a bit like an
   arranger keyboard does
-- gain (the preset's own level), volume and pan
+- gain (the preset's own level); volume and pan (the channel's)
 
 Controllers:
 - sustain pedal support

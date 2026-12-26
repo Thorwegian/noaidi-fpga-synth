@@ -10,7 +10,6 @@
 
 #include "preset.h"
 
-#include <limits>
 
 void preset_init(preset_t *p) {
     *p = preset_t{};
@@ -69,10 +68,5 @@ void preset_init(preset_t *p) {
     p->wheel.amount      = 0.5f;
 
     p->part.gain       = 0.0f; // a partial at full scale
-    p->part.volume     = 0.0f; // unity
-    p->part.pan        = 0.0f;
     p->part.bend_range = 2.0f;
-    for (float &send : p->part.send) {
-        send = -std::numeric_limits<float>::infinity(); // off
-    }
 }

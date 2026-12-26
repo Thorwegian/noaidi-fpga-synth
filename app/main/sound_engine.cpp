@@ -572,8 +572,9 @@ SoundEngine::Pointers pointers_of(const Wiring::Paths &paths, int voice,
 
 // ---- the gains ----------------------------------------------------------------------------------
 //
-// A partial's gain on each side is the preset's gain and the part's volume,
-// less what the voicing takes off, summed in dB and made an amplitude once.
+// A partial's gain on each side is the preset's gain and the channel's
+// volume, less what the voicing takes off, summed in dB and made an
+// amplitude once.
 // With the gain and the volume at 0 dB a partial is at its full scale: one
 // oscillator alone reaches 0 dBFS, and a sound of many partials is turned
 // down by its preset's gain. Above 0 dB the word goes on to its own top,
@@ -596,20 +597,20 @@ struct Gains {
     float right;
 };
 
-Gains gains(const preset_t &preset, const Voicing &partial) {
+Gains gains(const SoundEngine::Channel &channel, const Voicing &partial) {
     // the balance: + favours osc 2, − osc 1
-    const float mix     = preset.voice.osc_mix;
+    const float mix     = channel.voice.osc_mix;
     const float against = partial.oscillator == 0 ? mix : -mix;
     if (against >= 100.0f) {
         return {0.0f, 0.0f};
     }
-    const float level = preset.part.gain + preset.part.volume
+    const float level = channel.part.gain + channel.strip.volume
                         - turned_down(std::max(against, 0.0f));
     // One side: `sits` is whether the partial sits on it (a centred partial
     // sits on both, a leaning unison partial on one), `away` how far the
     // pan turns from it. A leaning partial's far side loses the stereo
     // spread.
-    const float spread = preset.voice.unison_stereo;
+    const float spread = channel.voice.unison_stereo;
     auto side          = [&](bool sits, float away) {
         if (away >= 100.0f || (!sits && spread >= 100.0f)) {
             return 0.0f;
@@ -617,7 +618,7 @@ Gains gains(const preset_t &preset, const Voicing &partial) {
         const float lost = turned_down(away + (sits ? 0.0f : spread));
         return amplitude(level - lost); // word() holds it inside the word
     };
-    const float pan = preset.part.pan;
+    const float pan = channel.strip.pan;
     return {side(partial.left, std::max(pan, 0.0f)),
             side(partial.right, std::max(-pan, 0.0f))};
 }
@@ -810,16 +811,13 @@ void SoundEngine::commit_channel(int c, bool whole, Writes &writes) {
         lfo_changed[l] = whole || !same(now.lfo[l], was.lfo[l])
                          || wheel_changes(wheel_onto_lfo(l));
     }
-    const bool sound_changed = whole || !same(now.voice, was.voice)
-                               || !same(now.osc, was.osc)
-                               || now.filter.type != was.filter.type
-                               || now.filter.slope != was.filter.slope
-                               || now.filter.resonance != was.filter.resonance
-                               || now.part.gain != was.part.gain
-                               || now.part.volume != was.part.volume
-                               || now.part.pan != was.part.pan
-                               || !same(now.part.send, was.part.send)
-                               || wheel_changes(WHEEL_DEST_PITCH_2);
+    const bool sound_changed =
+            whole || !same(now.voice, was.voice) || !same(now.osc, was.osc)
+            || now.filter.type != was.filter.type
+            || now.filter.slope != was.filter.slope
+            || now.filter.resonance != was.filter.resonance
+            || now.part.gain != was.part.gain || !same(now.strip, was.strip)
+            || wheel_changes(WHEEL_DEST_PITCH_2);
 
     was = now;
 
@@ -989,7 +987,7 @@ void SoundEngine::lfo(int c, int which, Writes &writes) const {
 }
 
 // The preset's sound in the channel's sinks and registers: each partial's
-// detune and gain on each side (the preset's gain and volume are in these), which
+// detune and gain on each side (the preset's gain and the strip's volume and pan are in these), which
 // depend on the voice structure, the oscillators' modes and pulse widths,
 // the resonance, the effects sends' amounts. What the wheel adds to
 // oscillator 2's pitch is in the detune of that oscillator's partials.
@@ -1018,7 +1016,7 @@ void SoundEngine::sound(int c, Writes &writes) const {
     // so it is kept here at 1.0 or under
     for (int send = 0; send < PRESET_NUM_SENDS; ++send) {
         put(writes, sinks + ChannelSink::send + send,
-            word(amplitude(std::min(preset.part.send[send], 0.0f))));
+            word(amplitude(std::min(preset.strip.send[send], 0.0f))));
     }
     // the oscillators: the mode word (waveform [2:0], cascade [3], filter
     // type [5:4]) and the pulse width from the square, 1.0 being the rail.

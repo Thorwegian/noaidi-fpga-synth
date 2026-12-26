@@ -262,7 +262,8 @@ static void check_loading() {
                                  "destination = \"cutoff\"\n"
                                  "depth = 200\n"
                                  "[part]\n"
-                                 "volume = -inf\n"
+                                 "gain = -inf\n"
+                                 "volume = -6\n"
                                  "bend_range = 2.5\n";
     preset_t p;
     std::string error;
@@ -287,8 +288,9 @@ static void check_loading() {
     check(p.amp_env.sustain == 0.0f, "a sustain above the peak is the peak");
     check(p.lfo[0].depth == preset_units::lfo_depth(LFO_DEST_CUTOFF).high,
           "an LFO's depth has its destination's range, read before it");
-    check(std::isinf(p.part.volume) && p.part.volume < 0.0f,
-          "a volume of minus infinity stays");
+    check(std::isinf(p.part.gain) && p.part.gain < 0.0f,
+          "a gain of minus infinity stays; a key that is the channel's, as "
+          "a preset file once held them, is passed over");
     check(p.part.bend_range == 3.0f, "a tie between steps goes from zero");
 
     // a value typed by hand is written back as typed

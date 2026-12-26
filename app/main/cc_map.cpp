@@ -383,20 +383,8 @@ void set_tune(osc_t &osc, uint8_t value, bool fine) {
 bool apply(preset_t &preset, Knobs &knobs, uint8_t cc, uint8_t value) {
     switch (cc) {
     // ---- global ----
-    case 7:
-        preset.part.volume = volume_of(value);
-        return true;
     case 119:
         preset.part.gain = volume_of(value);
-        return true;
-    case 10:
-        preset.part.pan = balance_of(value);
-        return true;
-    case 91:
-        preset.part.send[0] = send_of(value);
-        return true;
-    case 93:
-        preset.part.send[1] = send_of(value);
         return true;
     case 31:
         preset.filter.key_track = key_track_of(value);
@@ -572,10 +560,6 @@ void dump_lfo(const preset_t &preset, const Knobs &knobs, int i, Emit emit,
 void dump(const preset_t &preset, const Knobs &knobs, Emit emit, void *user) {
     // global
     emit(119, nearest(volume_of, preset.part.gain), user);
-    emit(7, nearest(volume_of, preset.part.volume), user);
-    emit(10, nearest(balance_of, preset.part.pan), user);
-    emit(91, nearest(send_of, preset.part.send[0]), user);
-    emit(93, nearest(send_of, preset.part.send[1]), user);
     emit(101, 0, user);
     emit(100, 0, user);
     emit(6,
@@ -624,6 +608,34 @@ void dump(const preset_t &preset, const Knobs &knobs, Emit emit, void *user) {
     // the wheel, behind the LFOs whose destinations its amount can ride on
     emit(3, four_way(preset.wheel.destination), user);
     emit(9, knobs.wheel_amount.value_or(wheel_amount_knob(preset)), user);
+}
+
+// ---- the channel's strip ----------------------------------------------------------------------
+
+bool apply(ChannelStrip &strip, uint8_t cc, uint8_t value) {
+    switch (cc) {
+    case 7:
+        strip.volume = volume_of(value);
+        return true;
+    case 10:
+        strip.pan = balance_of(value);
+        return true;
+    case 91:
+        strip.send[0] = send_of(value);
+        return true;
+    case 93:
+        strip.send[1] = send_of(value);
+        return true;
+    default:
+        return false;
+    }
+}
+
+void dump(const ChannelStrip &strip, Emit emit, void *user) {
+    emit(7, nearest(volume_of, strip.volume), user);
+    emit(10, nearest(balance_of, strip.pan), user);
+    emit(91, nearest(send_of, strip.send[0]), user);
+    emit(93, nearest(send_of, strip.send[1]), user);
 }
 
 } // namespace cc_map

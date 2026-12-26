@@ -214,7 +214,7 @@ MIDI in ──► ESP32-S3 ──SPI master──► Tang Nano 20K (GW2AR-18C)
 | Pitch / cutoff | UQ4.10 log₂ | 4-bit octave + 10-bit fraction; linearized via BSRAM LUTs (24-bit phase-delta LUT, 16-bit compressed cutoff-coefficient LUT `svf_fc_lut`), recycled per octave via barrel shifts |
 | Resonance | UQ4.10 log₂ | octaves of Q above Butterworth ("break with convention"); q1 = √2·2⁻ʳ via 17-bit q1_lut + barrel shift; 0 = Butterworth, top of range = self-oscillation |
 | Phase accumulators | UQ0.24 | |
-| Gains | Q4.14 linear | a partial's gain on each side is its voice's word × its channel's, signed; the voice's word is 1.0 at the most, so the product stays in the channel's ±8.0; the preset's gain and volume, in dB, and what the voicing takes off them are turned into linear words in firmware (`sound_engine.cpp`) |
+| Gains | Q4.14 linear | a partial's gain on each side is its voice's word × its channel's, signed; the voice's word is 1.0 at the most, so the product stays in the channel's ±8.0; the preset's gain and the channel's volume, in dB, and what the pan and the voicing take off them are turned into linear words in firmware (`sound_engine.cpp`) |
 | Envelope rates | Q4.32 | the fraction of the distance left that a pass covers; the preset holds a segment's time in seconds, and `csp::envelope_rate` makes the program's dword rate of its time constant |
 
 ## The partial pipeline

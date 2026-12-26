@@ -126,20 +126,16 @@ typedef struct {
 } wheel_t;
 
 // ── [part] ──────────────────────────────────────────────────────────
-// What belongs to the part that plays the preset.
+// What the sound asks of the part that plays it. The part's level in the
+// mix, its pan and its effects sends are not here: they are the channel's
+// (channel_strip.hpp).
 typedef struct {
-    // The sound's own level, set by whoever makes the preset, and the part's
-    // level in the mix. Both in dB, −infinity is off, and they add: with
-    // both at 0 a partial is at its full scale, so that one oscillator
-    // alone reaches 0 dBFS. A sound of many partials is turned down by its
-    // gain.
+    // The sound's own level, set by whoever makes the preset: dB, −infinity
+    // is off. It adds to the channel's volume, and with both at 0 a partial
+    // is at its full scale, so that one oscillator alone reaches 0 dBFS. A
+    // sound of many partials is turned down by its gain.
     float gain;
-    float volume;
-    float pan;        // percent: −100 is left, +100 right
     float bend_range; // semitones the pitch wheel reaches, whole
-    // each effects send's level in dB under the part's own, after its volume
-    // and pan: 0 is all of it; −infinity is off
-    float send[PRESET_NUM_SENDS];
 } preset_part_t;
 
 // ── The preset ──────────────────────────────────────────────────────

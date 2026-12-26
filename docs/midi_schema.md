@@ -50,11 +50,11 @@ units are [storage_format.md](storage_format.md)'s).
 **Global / performance**
 | CC | Target | Notes |
 |---|---|---|
-| 7 | part volume | standard Channel Volume → the part's `volume`: square-law amplitude taper, dB = 40·log10(cc/100): unity (0 dB) at 100, +4.15 dB at 127, −15.9 dB at 40; 0 is off |
-| 119 | preset gain | the sound's own level, saved with the preset and apart from the volume → the part's `gain`, with the volume's taper. The two add: with both at 100 one oscillator alone, its filter open, is at 0 dBFS, 6 dB into the master limiter. A sound of many partials is turned down here by whoever makes the preset, and the volume is left for the mix. The number is the one the instruments of midi.guide's list that name a "Patch Gain" beside Channel Volume use (Modal's) |
-| 10 | pan | per-side log-gain attenuation baked into the partial L/R GAIN words; full deflection mutes the far side |
-| 91 | effects send 1 | standard "Effects 1 Depth", by default the reverb send level (MMA RP-023) → the part's `send_1`, in dB under the part's level after its volume and pan, with the volume's taper: dB = 40·log10(cc/100), unity at 100, 0 is off (`send_of`) |
-| 93 | effects send 2 | standard "Effects 3 Depth", by default the chorus send level (MMA RP-023) → the part's `send_2`, the same law |
+| 7 | channel volume | standard Channel Volume → the volume of the channel's strip, which no preset holds: square-law amplitude taper, dB = 40·log10(cc/100): unity (0 dB) at 100, +4.15 dB at 127, −15.9 dB at 40; 0 is off |
+| 119 | preset gain | the sound's own level, saved with the preset and apart from the channel's volume → the part's `gain`, with the volume's taper. The two add: with both at 100 one oscillator alone, its filter open, is at 0 dBFS, 6 dB into the master limiter. A sound of many partials is turned down here by whoever makes the preset, and the volume is left for the mix. The number is the one the instruments of midi.guide's list that name a "Patch Gain" beside Channel Volume use (Modal's) |
+| 10 | pan | the strip's, as the volume is: per-side log-gain attenuation baked into the partial L/R GAIN words, by up to 23.7 dB; full deflection mutes the far side |
+| 91 | effects send 1 | standard "Effects 1 Depth", by default the reverb send level (MMA RP-023) → the strip's first send, in dB under the channel's level after its volume and pan, with the volume's taper: dB = 40·log10(cc/100), unity at 100, 0 is off (`send_of`) |
+| 93 | effects send 2 | standard "Effects 3 Depth", by default the chorus send level (MMA RP-023) → the strip's second send, the same law |
 | 0 / 32 | Bank Select MSB / LSB | sets the channel's bank, MSB × 128 + LSB, for its next Program Change; no sound changes until then ([storage_format.md](storage_format.md) "Banks") |
 | Program Change | load a program | loads the channel's current bank's program from `banks.toml`; sounding notes switch at once. A missing bank, program or file is logged and changes nothing |
 | 64 | sustain (damper) pedal | ≥64 = down. A note-off while the pedal is down keeps the voice sounding (no release); pedal up releases every voice the pedal was holding. A key struck again while sustained gets a new voice. Omni for now |
@@ -154,10 +154,13 @@ The schema reads both ways (`app/main/cc_map.cpp`): the synth
 sends its own state as these CCs, so a surface follows the instrument
 the way a hardware synth's panel does.
 
-- **When.** The whole preset on a Program Change, on a console `load` or
-  `sync`, and when a surface asks for it (the SysEx state request, op `0x10`
-  below: a surface that joins or comes back after a board reset asks).
-  Nothing is sent on connect. A preset CC that
+- **When.** The whole preset, and the channel's strip with it, on a Program
+  Change, on a console `load` or `sync`, and when a surface asks for it (the
+  SysEx state request, op `0x10` below: a surface that joins or comes back
+  after a board reset asks). A Program Change and a `load` leave the strip
+  as it stands: the volume, the pan and the sends (CC 7, 10, 91, 93) are the
+  channel's and no preset's.
+  Nothing is sent on connect. A preset's CC or a strip's that
   arrived from one surface goes out to every other surface after it was
   applied; the wheel's position (CC 1), the pedal, notes and panic are
   performance, not state, and are never sent on (no THRU, and a surface
@@ -180,7 +183,8 @@ the way a hardware synth's panel does.
   100 = 0, 6 = range, then 101 = 127, 100 = 127). Coarse before fine, a
   destination before the depth or the amount it scales, and the wheel
   after the LFOs. `app/test/cc_map_test.cpp` round-trips all 128 values
-  of every preset CC: apply, dump, apply, the same preset.
+  of every preset CC and of the strip's four: apply, dump, apply, the same
+  preset and the same strip.
 - **What belongs to no part.** The effects scene and the test tone have no
   CC, so they travel as the SysEx frames that set them (ops `0x20`, `0x21`,
   `0x30` below): after the CCs in every state response, and whenever a
@@ -206,7 +210,7 @@ engine link can do, addressable from a sequencer):
 | 0x01 | partial, word, w32 | partial parameter write (rides the page swap) |
 | 0x02 | register, w32 | register or sink-word write (queued, applied at the swap) |
 | 0x03 | pc, w36 | CSP program word write (while the CSP is held) |
-| 0x10 | — | **state request** (implemented): the synth answers the surface that asked, on the output the request came through and no other, with every part's preset as CCs ("Parameter feedback" above), then the effects scene as `0x20` and `0x21` frames and the test tone as a `0x30` frame (they belong to no part, so no CC carries them); the O.S.C. runner sends it after it links, the panel's SYNC button too |
+| 0x10 | — | **state request** (implemented): the synth answers the surface that asked, on the output the request came through and no other, with every part's preset and its channel's strip as CCs ("Parameter feedback" above), then the effects scene as `0x20` and `0x21` frames and the test tone as a `0x30` frame (they belong to no part, so no CC carries them); the O.S.C. runner sends it after it links, the panel's SYNC button too |
 | 0x20 | send (1..2), effect (0..3) | **effect select**: the send's slot runs the effect — 0 off, 1 delay, 2 reverb, 3 chorus; selecting loads the effect's defaults (Delay: 1/4 left, 1/8 right, feedback 0.35; Reverb: decay 1.50 s; Chorus: 0.60 Hz). There is one Reverb: a send that selects it takes it from the send that has it, whose slot goes off. The synth then sends the whole effects scene, both sends' `0x20` and `0x21` frames, to every surface, the asking one too: the defaults and the other send's slot are news to all of them |
 | 0x21 | send (1..2), param (0..7), value (0..127) | **effect parameter**: Delay 0 time left, 1 time right (division index 0..9), 2 feedback (0..127 → 0..0.95), 3 low-pass and 4 high-pass of its loop; Reverb 0 decay (0.3..2.0 s), 1 low-pass, 2 high-pass; a low-pass is 500 Hz..20 kHz and a high-pass 20 Hz..2 kHz, both logarithmic; Chorus 0 rate (0..127 → 0.05..2.0 Hz). The synth sends the frame on to every other surface |
 | 0x30 | on (0..1) | **test tone**: 1 puts the gateware's full-scale 1500 Hz sine on both outputs in place of everything the synth plays, 0 takes it off (64-sample period at 96 kHz — midband so coupling caps don't skew it; lands exactly on bin 32 of a 1024-pt FFT at 48 kHz). Test infrastructure, not a musical control. The synth sends the frame on to every other surface, and it is part of a state response |
