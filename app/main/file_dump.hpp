@@ -10,8 +10,8 @@
 // own, since a file is read and written at the flash's pace.
 //
 // A path is from the storage's root, and every file there may be read and
-// written: nothing of the storage is kept from MIDI. What is written keeps
-// the storage's rule for names (docs/storage_format.md, "Names").
+// written: nothing of the storage is kept from MIDI, and a file is a file,
+// a preset or not. What a name may be is the file system's to say.
 
 #pragma once
 

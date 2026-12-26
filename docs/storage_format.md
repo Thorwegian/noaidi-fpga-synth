@@ -153,7 +153,8 @@ console, over MIDI) names it exactly, letter case included.
 The firmware applies the rule when it saves a new preset: a name it
 refuses is not written, and the console says which rule the name broke.
 A file the storage already holds is not judged, so it is listed and
-loaded under the name it has.
+loaded under the name it has; nor is a file that is transferred to the
+storage as a file (File Dump), whatever it holds.
 
 ## Text files
 

@@ -27,7 +27,6 @@
 #include "external_heap.hpp"
 #include "file_dump_core.hpp"
 #include "midi_out.h"
-#include "preset_file.h"
 #include "safe_file.hpp"
 #include "storage.h"
 #include "task_priority.h"
@@ -118,27 +117,12 @@ std::string on_storage(std::string_view path) {
 // ---- a file that comes --------------------------------------------------------------------------------
 
 // A file to its place on the storage, whose folders are made when they are
-// not there. A preset's name is held against the other presets of its
-// folder (a name is not another's in other letter case). False, and the
-// reason logged, when it is not stored.
+// not there. False, and the reason logged, when it is not stored.
 bool store(const std::string &path, const File &file) {
     for (std::size_t end = path.find('/'); end != std::string::npos;
          end             = path.find('/', end + 1)) {
         // One that is there already stays as it is.
         mkdir(on_storage(path.substr(0, end)).c_str(), 0775);
-    }
-    if (path.ends_with(preset_extension)) {
-        const std::size_t name_at = path.rfind('/') + 1;
-        const std::string folder =
-                name_at == 0 ? std::string(STORAGE_ROOT)
-                             : on_storage(path.substr(0, name_at - 1));
-        const std::string stem = path.substr(
-                name_at, path.size() - name_at - preset_extension.size());
-        if (const char *refusal =
-                    preset_name_refusal(folder.c_str(), stem.c_str())) {
-            ESP_LOGW(tag, "%s: %s", path.c_str(), refusal);
-            return false;
-        }
     }
     std::string error;
     if (!safe_file::save(
@@ -161,12 +145,8 @@ void take(const Header &header, uint8_t source) {
     }
     const Peer peer{source, header.source};
     const std::optional<std::string> path = path_of(header.name);
-    struct stat there;
-    if (!path || !path_may_be_written(*path)
-        || (stat(on_storage(*path).c_str(), &there) == 0
-            && S_ISDIR(there.st_mode))) {
-        ESP_LOGW(tag,
-                 "\"%.*s\" is no name for a file on the storage: not taken",
+    if (!path || !path_is_inside(*path)) {
+        ESP_LOGW(tag, "\"%.*s\" is no path under the storage's root: not taken",
                  static_cast<int>(header.name.size()), header.name.data());
         send(peer, Handshake::cancel);
         return;

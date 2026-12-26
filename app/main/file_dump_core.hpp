@@ -49,7 +49,6 @@
 #include <string_view>
 #include <variant>
 
-#include "storage_name.hpp"
 
 namespace file_dump {
 
@@ -217,47 +216,23 @@ inline std::optional<std::string> path_of(std::string_view name) {
     return path;
 }
 
-// Whether every part of a path, the folders and then the file's name, is
-// one `sound` allows; the parts are parted by single "/".
-template <typename Sound>
-constexpr bool every_part(std::string_view path, Sound sound) {
+// Whether a path stays under the storage's root, to which it is joined as
+// it stands: no part of it empty, "." or "..", the parts being parted by
+// single "/". This is all a path is asked, of a file that is read and of
+// one that is written: File Dump moves files, and what a name may be is the
+// file system's to say.
+constexpr bool path_is_inside(std::string_view path) {
     while (true) {
-        const std::size_t end = path.find('/');
-        const bool last       = end == std::string_view::npos;
-        if (!sound(path.substr(0, end), last)) {
+        const std::size_t end       = path.find('/');
+        const std::string_view part = path.substr(0, end);
+        if (part.empty() || part == "." || part == "..") {
             return false;
         }
-        if (last) {
+        if (end == std::string_view::npos) {
             return true;
         }
         path.remove_prefix(end + 1);
     }
-}
-
-// Whether a path stays under the storage's root, to which it is joined as
-// it stands: no part of it empty, "." or "..". This is all a file that is
-// read is asked: one the storage holds is not judged by its name.
-constexpr bool path_is_inside(std::string_view path) {
-    return every_part(path, [](std::string_view part, bool) {
-        return !part.empty() && part != "." && part != "..";
-    });
-}
-
-// A preset file's ending: what is before it is the preset's name.
-inline constexpr std::string_view preset_extension = ".toml";
-
-// Whether a path may be written: one that stays under the root, each of its
-// folders and its file a name by the storage's rule (storage_name.hpp). A
-// preset file is judged by the preset's name, without its ending. Which
-// parts of the storage a surface may write is not decided here: there is
-// no such limit.
-constexpr bool path_may_be_written(std::string_view path) {
-    return every_part(path, [](std::string_view part, bool last) {
-        if (last && part.ends_with(preset_extension)) {
-            part.remove_suffix(preset_extension.size());
-        }
-        return storage_name::fault(part) == nullptr;
-    });
 }
 
 // ---- a message taken apart --------------------------------------------------

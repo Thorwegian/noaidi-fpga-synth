@@ -7,8 +7,8 @@
 // category's its folder's. The synth's own file system would hold almost
 // any name; the rule is what every computer a preset may be copied to can
 // hold and show, FAT with long names the narrowest of them. It is here
-// alone, for whatever writes a name: a save from the console, a file that
-// comes over MIDI.
+// alone, for whatever names a preset. A file that is moved as a file (File
+// Dump) is not asked.
 
 #pragma once
 

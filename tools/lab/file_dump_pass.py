@@ -7,7 +7,7 @@ What a librarian or a developer's tool does with MIDI's File Dump
 (file_dump.py), and what the synth must refuse: files are read and compared
 with the repository's, a preset is written and read back, a packet is spoilt
 on the way, a file that is no preset is written beside the presets and one
-at the storage's root, and every name the storage's rule refuses is tried.
+at the storage's root, and paths that leave the root are tried.
 What it writes goes in a folder of its own under Presets/User and in one
 file at the root, which the console removes at the end.
 
@@ -132,11 +132,8 @@ def main():
 
     for path, why in (
             ("Presets", "a folder's name"),
-            (f"{FOLDER}/what?.toml", "a name with a question mark"),
             (f"{FOLDER}/../../Factory/x.toml", "a path with a step back"),
-            (f"{FOLDER}/trailing .toml", "a name that ends with a space"),
-            (f"{FOLDER}/{'a' * 65}.toml", "a name of 65 characters"),
-            (f"{FOLDER}/arctic.toml", "a name a letter case from another's")):
+            (f"{FOLDER}//x.toml", "a path with an empty part")):
         check(f"{why} is not taken", *refused(put, path, preset))
     check("a file longer than a transfer carries is refused at its header",
           *refused(put, f"{FOLDER}/Long.toml", preset, promised=(1 << 20) + 1))

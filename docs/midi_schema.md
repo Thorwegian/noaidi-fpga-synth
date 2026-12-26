@@ -322,14 +322,16 @@ first byte's highest, then the seven without them.
   `Bl%C3%A5.toml`. A message is 255 bytes between `F0` and `F7` at the
   most, which leaves a header's name 242.
 - **What is read and written** is any file on the storage: a path is from
-  its root, and nothing there is kept from MIDI. A developer's tool puts a
+  its root, and nothing there is kept from MIDI. It is a file transfer, and
+  a preset is a file like any other to it: a developer's tool puts a
   changed panel file or factory preset on the synth this way, without
-  writing the whole storage. What is written keeps the rule for names, a
-  preset by its name and any other file by its whole name, and a folder
-  that is not there is made ([storage_format.md](storage_format.md),
-  "Saving" and "Names"). A name the rule refuses, and a folder's name, is
-  answered with a cancel. There is no access control: which parts a
-  surface may write is to be settled before a firmware is released.
+  writing the whole storage. A folder that is not there is made, and the
+  file is saved as every file is ([storage_format.md](storage_format.md),
+  "Saving"). A path that leaves the root is answered with a cancel, and so
+  is a file the file system does not take. The rule for a preset's name is
+  not applied here; it belongs to what names presets. There is no access
+  control: which parts a surface may write is to be settled before a
+  firmware is released.
 - **One transfer at a time**, of a file of 1 MiB at the most. A header or a
   request that comes during a transfer is answered with a cancel, and
   5 seconds of silence from the other end ends one.

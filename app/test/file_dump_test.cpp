@@ -199,45 +199,6 @@ void test_names() {
         check(!file_dump::path_is_inside(outside),
               std::string("\"") + outside + "\" does not");
     }
-
-    const std::string longest(64, 'a');
-    for (const std::string &written :
-         {std::string("banks.toml"), std::string("Web/panel.js"),
-          std::string("Presets/Factory/Keys/Polysynth.toml"),
-          std::string("Presets/User/Arctic Ice.toml"),
-          std::string("Presets/User/Pads/Bl\xC3\xA5 is.toml"),
-          std::string("Presets/User/Pads/Deep/v1.2.toml"),
-          std::string("presets/user/x.toml"), std::string("Presets/User/x.txt"),
-          std::string("Presets/User/x"),
-          "Presets/User/" + longest + "/" + longest + ".toml"}) {
-        check(file_dump::path_may_be_written(written),
-              written + " may be written");
-    }
-    for (const std::string &refused :
-         {std::string(""),
-          std::string("/banks.toml"),
-          std::string("../banks.toml"),
-          std::string("Presets/User/"),
-          std::string("Presets/User/.toml"),
-          std::string("Presets/User/../Factory/x.toml"),
-          std::string("Presets/User/./x.toml"),
-          std::string("Presets/User//x.toml"),
-          std::string("Presets/User/Pads/"),
-          std::string("Presets/User/what?.toml"),
-          std::string("Presets/User/a:b.toml"),
-          std::string("Presets/User/a\\b.toml"),
-          std::string("Presets/User/ x.toml"),
-          std::string("Presets/User/x .toml"),
-          std::string("Presets/User/x..toml"),
-          std::string("Presets/User/Pads /x.toml"),
-          std::string("Presets/User/Pads./x.toml"),
-          std::string("Presets/User/a\tb.toml"),
-          std::string("Web/what?.js"),
-          "Presets/User/" + longest + "a.toml",
-          "Presets/User/" + longest + "a/x.toml"}) {
-        check(!file_dump::path_may_be_written(refused),
-              "\"" + refused + "\" may not be written");
-    }
 }
 
 // What the wire does to the sender's packets, by their place in the order

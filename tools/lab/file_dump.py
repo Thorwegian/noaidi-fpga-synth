@@ -19,8 +19,7 @@ port with --websocket.
 
 A path is from the storage's root, and the synth takes a file anywhere
 there, so a file of the repository is put on the board without writing the
-whole storage. Its folders and its name keep the storage's rule for names
-(docs/storage_format.md, "Names").
+whole storage.
 """
 import argparse
 import os
