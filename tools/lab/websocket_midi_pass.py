@@ -201,6 +201,19 @@ def sweep(sender, listener, values, rate):
     return [message[2] for _, message in arrived], lags, frames, seconds
 
 
+def usb_midi_heard(port, seconds, during=None):
+    """The bytes the USB MIDI port gives in `seconds`, as hex pairs;
+    `during` is called once the port is listened to."""
+    reader = subprocess.Popen(["amidi", "-p", port, "-d"],
+                              stdout=subprocess.PIPE, text=True)
+    time.sleep(0.3)
+    if during:
+        during()
+    time.sleep(seconds)
+    reader.terminate()
+    return reader.communicate()[0].split()
+
+
 def held_voices():
     """The firmware's own count of notes sounding."""
     result = subprocess.run([sys.executable, BOARD, "csp voices"],
@@ -341,15 +354,13 @@ def main():
     if port is None:
         print("SKIP the USB MIDI port: no synth on the sequencer")
     else:
-        reader = subprocess.Popen(["amidi", "-p", port, "-d"],
-                                  stdout=subprocess.PIPE, text=True)
-        time.sleep(0.3)
-        one.send(STATE_REQUEST)
-        one.bytes(3.0)
-        reader.terminate()
-        heard = reader.communicate()[0].split()
+        # What the earlier changes sent to the port waits there until it
+        # is read: read it away first.
+        usb_midi_heard(port, 0.5)
+        heard = usb_midi_heard(port, 3.0, lambda: one.send(STATE_REQUEST))
+        one.bytes(0.5)
         check("nor to the USB MIDI port", not heard,
-              "%d bytes" % len(heard))
+              "%d bytes: %s" % (len(heard), " ".join(heard[:12])))
         reader = subprocess.Popen(["amidi", "-p", port, "-d"],
                                   stdout=subprocess.PIPE, text=True)
         time.sleep(0.3)
