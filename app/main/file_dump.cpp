@@ -117,23 +117,28 @@ std::string on_storage(std::string_view path) {
 
 // ---- a file that comes --------------------------------------------------------------------------------
 
-// A preset to its place under the user's presets, whose folders are made
-// when they are not there. False, and the reason logged, when it is not
-// stored.
+// A file to its place on the storage, whose folders are made when they are
+// not there. A preset's name is held against the other presets of its
+// folder (a name is not another's in other letter case). False, and the
+// reason logged, when it is not stored.
 bool store(const std::string &path, const File &file) {
-    const std::size_t name_at   = path.rfind('/') + 1;
-    const std::string folder    = on_storage(path.substr(0, name_at - 1));
-    const std::string_view stem = std::string_view(path).substr(
-            name_at, path.size() - name_at - preset_extension.size());
-    for (std::size_t end               = path.find('/', users_presets.size());
-         end != std::string::npos; end = path.find('/', end + 1)) {
+    for (std::size_t end = path.find('/'); end != std::string::npos;
+         end             = path.find('/', end + 1)) {
         // One that is there already stays as it is.
         mkdir(on_storage(path.substr(0, end)).c_str(), 0775);
     }
-    if (const char *refusal = preset_name_refusal(folder.c_str(),
-                                                  std::string(stem).c_str())) {
-        ESP_LOGW(tag, "%s: %s", path.c_str(), refusal);
-        return false;
+    if (path.ends_with(preset_extension)) {
+        const std::size_t name_at = path.rfind('/') + 1;
+        const std::string folder =
+                name_at == 0 ? std::string(STORAGE_ROOT)
+                             : on_storage(path.substr(0, name_at - 1));
+        const std::string stem = path.substr(
+                name_at, path.size() - name_at - preset_extension.size());
+        if (const char *refusal =
+                    preset_name_refusal(folder.c_str(), stem.c_str())) {
+            ESP_LOGW(tag, "%s: %s", path.c_str(), refusal);
+            return false;
+        }
     }
     std::string error;
     if (!safe_file::save(
@@ -156,10 +161,13 @@ void take(const Header &header, uint8_t source) {
     }
     const Peer peer{source, header.source};
     const std::optional<std::string> path = path_of(header.name);
-    if (!path || !path_is_a_users_preset(*path)) {
-        ESP_LOGW(tag, "\"%.*s\" is no preset under %.*s: not taken",
-                 static_cast<int>(header.name.size()), header.name.data(),
-                 static_cast<int>(users_presets.size()), users_presets.data());
+    struct stat there;
+    if (!path || !path_may_be_written(*path)
+        || (stat(on_storage(*path).c_str(), &there) == 0
+            && S_ISDIR(there.st_mode))) {
+        ESP_LOGW(tag,
+                 "\"%.*s\" is no name for a file on the storage: not taken",
+                 static_cast<int>(header.name.size()), header.name.data());
         send(peer, Handshake::cancel);
         return;
     }

@@ -124,8 +124,7 @@ The price is the block size: a preset takes 4096 bytes of flash, where
   of the PowerBass. A preset in a category is
   voiced and moves; these do not, and a change to one re-records
   its benchmark. `User` has no such folder.
-- **`Presets/User`** holds the user's presets. The synth saves only
-  here.
+- **`Presets/User`** holds the user's presets.
 - **Category folders:** the twelve above `Tests`. At mount, the firmware
   creates any of them that are missing under `User`. Any other folder
   under `Factory` or `User` is a category too, so a user can add one
@@ -606,9 +605,7 @@ programs = []
 
 `banks.toml` and preset files are saved the same way.
 
-Saves from MIDI, a GUI or the front panel go only under
-`Presets/User`; the developers' serial console writes wherever it is
-told. To save `Name.toml`, the synth:
+To save `Name.toml`, the synth:
 
 1. writes the new preset to `Name.toml.new` and closes it, which commits
    it to the flash;
@@ -629,8 +626,9 @@ entry in the folder when it is created, so a power loss during the first
 save of a name would leave an empty preset under it.
 
 Over MIDI a file travels as a File Dump
-([midi_schema.md](midi_schema.md), "File Dump"), and what is written that
-way is a preset under `Presets/User`, saved as above.
+([midi_schema.md](midi_schema.md), "File Dump"), to any place on the
+storage, and is saved as above. Nothing on the storage is protected from
+a surface or from the console.
 
 A preset saved under `Presets/Factory` starts with the copyright notice
 every source file carries:

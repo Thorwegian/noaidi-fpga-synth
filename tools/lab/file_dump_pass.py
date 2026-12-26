@@ -3,12 +3,13 @@
 # License: CERN-OHL-S v2
 """file_dump_pass.py -- files to and from the synth's storage, on the board.
 
-What a librarian or the panel does with MIDI's File Dump (file_dump.py), and
-what the synth must refuse: files are read and compared with the
-repository's, a preset is written and read back, a packet is spoilt on the
-way, and every path the storage's rules keep MIDI out of is tried. The
-presets it writes go in a folder of its own under Presets/User, which the
-console removes at the end.
+What a librarian or a developer's tool does with MIDI's File Dump
+(file_dump.py), and what the synth must refuse: files are read and compared
+with the repository's, a preset is written and read back, a packet is spoilt
+on the way, a file that is no preset is written beside the presets and one
+at the storage's root, and every name the storage's rule refuses is tried.
+What it writes goes in a folder of its own under Presets/User and in one
+file at the root, which the console removes at the end.
 
 Requires the synth's socket marked USB cabled and the console's serial port
 free; the storage as the repository has it (make fw-storage-write).
@@ -123,13 +124,15 @@ def main():
     except Failed as failure:
         check("and the preset that was there stays", False, str(failure))
 
+    note = b"not a preset\n"
+    aside = f"{FOLDER}/note.txt"
+    at_root = "File Dump Pass.txt"
+    written("a file that is no preset is written beside the presets", aside, note)
+    written("and one at the storage's root", at_root, note)
+
     for path, why in (
-            ("banks.toml", "a file at the root"),
-            ("Web/panel.js", "the panel's own file"),
-            (POLYSYNTH, "a factory preset"),
-            ("presets/user/x.toml", "the user's folder in other letter case"),
+            ("Presets", "a folder's name"),
             (f"{FOLDER}/what?.toml", "a name with a question mark"),
-            (f"{FOLDER}/x.txt", "a file that is no preset"),
             (f"{FOLDER}/../../Factory/x.toml", "a path with a step back"),
             (f"{FOLDER}/trailing .toml", "a name that ends with a space"),
             (f"{FOLDER}/{'a' * 65}.toml", "a name of 65 characters"),
@@ -143,10 +146,11 @@ def main():
     check("the console loads the preset that was written",
           "loaded" in loaded, loaded.strip().splitlines()[-1] if loaded.strip() else "")
 
-    removed = console(f'rm "/{plain}"', f'rm "/{named}"', f'rmdir "/{FOLDER}"',
+    removed = console(f'rm "/{plain}"', f'rm "/{named}"', f'rm "/{aside}"',
+                      f'rm "/{at_root}"', f'rmdir "/{FOLDER}"',
                       f"load /{POLYSYNTH}")
-    check("the folder is removed again",
-          refused(get, plain)[0] and refused(get, named)[0],
+    check("what was written is removed again",
+          all(refused(get, path)[0] for path in (plain, named, aside, at_root)),
           " | ".join(removed.strip().splitlines()[-4:]))
 
     port.close()

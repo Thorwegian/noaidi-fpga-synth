@@ -9,9 +9,9 @@
 // stored when all of it has come. One transfer at a time, in a task of its
 // own, since a file is read and written at the flash's pace.
 //
-// What may be read is every file on the storage. What may be written is a
-// preset under Presets/User, its folders and its name by the storage's rule
-// for names (docs/storage_format.md, "Saving" and "Names").
+// A path is from the storage's root, and every file there may be read and
+// written: nothing of the storage is kept from MIDI. What is written keeps
+// the storage's rule for names (docs/storage_format.md, "Names").
 
 #pragma once
 

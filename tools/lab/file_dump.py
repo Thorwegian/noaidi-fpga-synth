@@ -14,10 +14,13 @@ port with --websocket.
     file_dump.py get banks.toml                    # to ./banks.toml
     file_dump.py get Web/panel.js /tmp/panel.js
     file_dump.py put Lead.toml "Presets/User/Leads/Lead.toml"
+    file_dump.py put app/storage/Web/panel.js Web/panel.js   # no storage write
     file_dump.py --websocket 10.98.76.54 get banks.toml -   # to the terminal
 
-The synth takes a file only as a preset under Presets/User
-(docs/storage_format.md, "Saving").
+A path is from the storage's root, and the synth takes a file anywhere
+there, so a file of the repository is put on the board without writing the
+whole storage. Its folders and its name keep the storage's rule for names
+(docs/storage_format.md, "Names").
 """
 import argparse
 import os

@@ -243,23 +243,17 @@ constexpr bool path_is_inside(std::string_view path) {
     });
 }
 
-// Where a file from MIDI may go, and the files there (docs/storage_format.md,
-// "Saving").
-inline constexpr std::string_view users_presets    = "Presets/User/";
+// A preset file's ending: what is before it is the preset's name.
 inline constexpr std::string_view preset_extension = ".toml";
 
-// Whether a path may be written: a preset under the user's presets, its
-// folders and its name each a name by the rule (storage_name.hpp).
-constexpr bool path_is_a_users_preset(std::string_view path) {
-    if (!path.starts_with(users_presets)) {
-        return false;
-    }
-    path.remove_prefix(users_presets.size());
+// Whether a path may be written: one that stays under the root, each of its
+// folders and its file a name by the storage's rule (storage_name.hpp). A
+// preset file is judged by the preset's name, without its ending. Which
+// parts of the storage a surface may write is not decided here: there is
+// no such limit.
+constexpr bool path_may_be_written(std::string_view path) {
     return every_part(path, [](std::string_view part, bool last) {
-        if (last) {
-            if (!part.ends_with(preset_extension)) {
-                return false;
-            }
+        if (last && part.ends_with(preset_extension)) {
             part.remove_suffix(preset_extension.size());
         }
         return storage_name::fault(part) == nullptr;
