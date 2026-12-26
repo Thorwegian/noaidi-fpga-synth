@@ -88,6 +88,10 @@ void init() {
     configuration.task_priority  = task_priority;
     configuration.core_id        = task_core;
     configuration.uri_match_fn   = httpd_uri_match_wildcard;
+    // With every socket taken, a new connection takes the place of the one
+    // that has asked for nothing the longest: a client that never closed, a
+    // panel in a tab that was forgotten. A panel connects again by itself.
+    configuration.lru_purge_enable = true;
 
     httpd_handle_t server = nullptr;
     esp_err_t err         = httpd_start(&server, &configuration);

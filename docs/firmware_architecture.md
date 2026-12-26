@@ -405,6 +405,12 @@ half (`shutdown()`), and the client closes the connection on that.
 the session's place in the server's table, and a client that has closed first
 leaves the place to its next connection, which the late close then resets.
 
+When all seven sockets are taken, a new connection takes the place of the
+one that has asked for nothing the longest (`lru_purge_enable`): a client
+that never closed, or a panel in a tab that was forgotten, which connects
+again by itself when there is room. `CONFIG_HTTPD_QUEUE_WORK_BLOCKING` makes
+the server close that one at once and not by a queued close.
+
 **The control panel** is three files, `app/storage/Web/index.html` (the
 layout, one template a kind of control), `panel.css` (the look) and `panel.js`
 (the CC map as tables, and the MIDI). It is `midi_schema.md` drawn as controls:

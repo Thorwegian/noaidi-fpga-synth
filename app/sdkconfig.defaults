@@ -75,6 +75,11 @@ CONFIG_TINYUSB_NCM_IN_NTB_BUFFS_COUNT=1
 # opened, or refused when all are taken, before the handshake is answered.
 CONFIG_HTTPD_WS_SUPPORT=y
 CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y
+# The server closes its oldest connection when it is full
+# (http_server.cpp). With this set it closes that one at once; without, the
+# close is queued by the session's place in the server's table, and by the
+# time it runs the place may be another connection's.
+CONFIG_HTTPD_QUEUE_WORK_BLOCKING=y
 
 # BLE MIDI: NimBLE peripheral hosting the standard
 # MIDI 1.0 over BLE service (03B80E5A-EDE8-4B33-A751-6CE34EC4C700).
