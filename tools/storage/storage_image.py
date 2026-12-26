@@ -14,7 +14,8 @@ replaced when it is empty or holds a storage copy (system.toml or
 Presets at its top), so a mistyped path cannot wipe unrelated files.
 
 read and write talk to the ESP32 through ESP-IDF's parttool; set ESPPORT
-to pick the serial port, otherwise esptool finds it.
+to pick the serial port, otherwise esptool finds it, and ESPBAUD for
+another speed than 460800 baud.
 
 The partition (docs/storage_format.md) is FAT with long names on
 ESP-IDF's wear-levelling layer, in safety mode with 512-byte sectors.
@@ -143,6 +144,9 @@ def parttool(*args):
                                       'parttool.py')]
     if os.environ.get('ESPPORT'):
         cmd += ['--port', os.environ['ESPPORT']]
+    # idf.py's own default for a flash. Left to esptool it is 115200 baud,
+    # at which the partition takes five minutes each way.
+    cmd += ['--baud', os.environ.get('ESPBAUD', '460800')]
     subprocess.run(cmd + list(args), check=True)
 
 

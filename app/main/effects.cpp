@@ -22,8 +22,10 @@
 
 #include "console.h"
 #include "effects_engine.hpp"
+#include "event_bus.h"
 #include "external_heap.hpp"
 #include "midi_clock.h"
+#include "midi_sysex.h"
 
 namespace {
 
@@ -185,6 +187,10 @@ int cmd_effects(int argc, char **argv) {
     } else if (argc != 1) {
         std::printf("%s\n", usage);
         return 1;
+    }
+    if (argc != 1) {
+        // The surfaces show what the console set.
+        midi_sysex_send_effects(MIDI_SOURCE_INTERNAL);
     }
     print_scene();
     return 0;

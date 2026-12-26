@@ -638,7 +638,8 @@ make fw-storage-flash                 # app/storage → synth: the factory conte
 - **Requirements:** the commands find ESP-IDF through the firmware
   build, so run `make fw` once first. They need the serial port, so
   leave the console (`Ctrl-A K`) before running them. `ESPPORT=/dev/...` picks the
-  serial port if esptool doesn't find it.
+  serial port if esptool doesn't find it, and `ESPBAUD=...` another speed
+  than 460800 baud, at which the partition takes about a minute each way.
 - **Reset:** the synth reads its storage at boot. esptool resets it
   after every command, so it boots with what was just written.
 

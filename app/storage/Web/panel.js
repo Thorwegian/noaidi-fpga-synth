@@ -601,10 +601,6 @@ for (let number = 1; number <= SENDS; ++number) {
             choice(null, "effect",
                    Object.fromEntries(names.map((name, at) => [name, at]))));
     bind(effect, `effect/${number}`);
-    // Selecting an effect loads its defaults on the synth, which the synth
-    // tells no one: ask for the state behind the selection.
-    effect.element.addEventListener("input",
-                                    () => transmit("state", STATE_REQUEST));
     unit.append(effect.element);
     names.forEach((name, at) => {
         const parameters = document.createElement("div");

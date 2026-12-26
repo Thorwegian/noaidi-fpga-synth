@@ -11,8 +11,10 @@
 //   0x10  state request — the synth sends the whole preset as CCs to every
 //         output (parameter feedback; a surface that joins asks)
 //   0x20  effect select — send (1 or 2), effect number (0 off, 1 delay,
-//         2 reverb, 3 chorus); loads the effect's defaults
-//   0x21  effect parameter — send (1 or 2), parameter (0..7), value (0..127)
+//         2 reverb, 3 chorus); loads the effect's defaults, so the whole
+//         effects scene then goes to every output, the asking one too
+//   0x21  effect parameter — send (1 or 2), parameter (0..7), value
+//         (0..127); sent on to every other output
 //   0x30  test tone — 1 on, 0 off: the gateware's sine in place of both
 //         outputs. It belongs to no part, so no CC carries it
 // The raw ops of the schema's table are not implemented.
@@ -34,8 +36,12 @@ extern "C" {
 void midi_sysex_received(const uint8_t *payload, uint8_t length,
                          uint8_t source);
 
-// The test tone as the frame that sets it, to every output but the one
-// `except` names (a midi_source_t): the tone's part of a state response.
+// What belongs to no part, and so to no CC, as the frames that set it, to
+// every output but the one `except` names (a midi_source_t;
+// MIDI_SOURCE_INTERNAL excepts none): their part of a state response, and
+// what the surfaces are told when one of them, or the console, changes it.
+// The effects scene is each send's effect and then its parameters.
+void midi_sysex_send_effects(uint8_t except);
 void midi_sysex_send_test_tone(uint8_t except);
 
 #ifdef __cplusplus

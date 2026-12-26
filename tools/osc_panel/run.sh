@@ -40,7 +40,9 @@ OUT=$(echo "$LIST" | awk '/Outputs/{f=1;next} f && /Noaidi O.S.C./ {gsub(":","",
 echo "runner midi ports: in=${IN:-?} out=${OUT:-?}"
 [ -z "$IN" ] || [ -z "$OUT" ] && { echo "the runner's port did not appear (is alsa_midi installed for $PYTHON?)"; exit 1; }
 
+# sysex: O.S.C. drops the SysEx frames it receives unless asked for them, and
+# the effects and the test tone come as nothing else (gen_panel.py).
 env ELECTRON_RUN_AS_NODE=1 "$BIN" "$APP" --no-gui \
     --load "$SESSION" \
-    --midi "noaidi:${IN},${OUT}" \
+    --midi sysex "noaidi:${IN},${OUT}" \
     --port 8080

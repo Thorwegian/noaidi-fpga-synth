@@ -141,8 +141,9 @@ def sysex_button(label, hex_bytes):
     }
 
 def test_tone_switch():
-    # The test tone is the whole synth's, not a part's: SysEx op 0x30
-    # (docs/midi_schema.md). O.S.C. hands a switch's onValue its label.
+    # The test tone is the whole synth's, not a part's, so it is on the FX
+    # tab: SysEx op 0x30 (docs/midi_schema.md). O.S.C. hands a switch's
+    # onValue its label.
     script = (
         "var on = value === 'On' || Number(value) > 0\n"
         f"send('{TARGET}', '/sysex', 'f0 7d 4e 4f 30 ' + (on ? '01' : '00') + ' f7')\n"
@@ -344,7 +345,6 @@ part_widgets = [
         knob(86, "Vel>Vol", 64),        # amp-env AMOUNT (OB-8 "Vol")
         knob(87, "Vel>Filt", 64),       # MOD-env AMOUNT (OB-8 "Filt")
                                         # 0 = velocity OFF, full preset amount
-        test_tone_switch(),
         sysex_button("SYNC", "f0 7d 4e 4f 10 f7"),   # the state request: the synth sends every part's preset
         button(123, "NOTES OFF", 0),
         button(120, "SOUND OFF", 0),
@@ -407,8 +407,53 @@ def fx_param(send, tag, param, caption, default, lo=0, hi=127):
     return captioned(w, caption)
 
 
+# The widgets of an effect's parameters are fx<send>_<tag>_p<parameter>:
+# an effect's number to its tag and how many parameters it has on the tab.
+EFFECT_WIDGETS = {1: ("dl", 5), 2: ("rv", 3), 3: ("ch", 1)}
+
+
+def from_synth():
+    """What the synth says of the effects and the test tone, shown.
+
+    They belong to no part, so they come as the SysEx frames that set them
+    (docs/midi_schema.md, ops 0x20, 0x21 and 0x30), in a state response and
+    whenever another surface or the console changes one. O.S.C. hands every
+    frame it receives to this widget as a string of hexadecimal bytes
+    (run.sh asks for that with `sysex`), and the script moves the widgets
+    without running their own scripts, which would send the change back.
+    A parameter's frame names no effect: it is the one its send was last
+    said to run.
+    """
+    script = (
+        "var bytes = String(value).split(' ').map(function (x) { return parseInt(x, 16) })\n"
+        "if (bytes[1] !== 0x7d || bytes[2] !== 0x4e || bytes[3] !== 0x4f) return\n"
+        "var quiet = {script: false, send: false}\n"
+        f"var widgets = {json.dumps(EFFECT_WIDGETS)}\n"
+        "locals.effect = locals.effect || {}\n"
+        "if (bytes[4] === 0x20) {\n"
+        "  locals.effect[bytes[5]] = bytes[6]\n"
+        "  set('fx' + bytes[5] + '_effect', bytes[6], quiet)\n"
+        "} else if (bytes[4] === 0x21) {\n"
+        "  var shown = widgets[locals.effect[bytes[5]]]\n"
+        "  if (shown && bytes[6] < shown[1]) "
+        "set('fx' + bytes[5] + '_' + shown[0] + '_p' + bytes[6], bytes[7], quiet)\n"
+        "} else if (bytes[4] === 0x30) {\n"
+        "  set('test_tone', bytes[5], quiet)\n"
+        "}\n"
+    )
+    return {
+        "type": "script",
+        "id": "from_synth",
+        "address": "/sysex",
+        "preArgs": [],
+        "target": TARGET,
+        "bypass": True,
+        "onValue": script,
+    }
+
+
 def fx_tab():
-    widgets = []
+    widgets = [from_synth(), section("test", [test_tone_switch()])]
     for s in (1, 2):
         widgets.append(section(f"send {s} effect", [fx_switch(s)]))
         rev = section(f"send {s} reverb", [
