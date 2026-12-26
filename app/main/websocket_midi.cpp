@@ -7,10 +7,13 @@
 // Three tasks meet here. The HTTP server's task opens and closes the
 // connections, parses the frames that arrive and writes the frames that
 // leave: the sockets are its own. The MIDI outputs' task queues what leaves
-// (send()). The sender's task sets the pace: woken by the first message, it
-// asks the server's task to write the frames and then rests for the frame
-// period, while the next frames gather. The port (websocket_midi_core.hpp)
-// is what the server's task and the outputs' task share, behind a mutex.
+// (send()). The sender's task, woken by the first message, asks the
+// server's task to write the frames and rests until the next tick, the
+// network's own pace, while the next frames gather. The port has no slower
+// pace of its own: how often a swept knob or fader sends is its surface's
+// to limit, as a MIDI control surface does, and the panel's page does so
+// (panel.js). The port (websocket_midi_core.hpp) is what the server's task
+// and the outputs' task share, behind a mutex.
 
 #include "websocket_midi.hpp"
 
@@ -45,9 +48,6 @@ constexpr std::size_t connection_count = MIDI_WEBSOCKET_CONNECTIONS;
 // go: every message of the MIDI output queue at a controller's three bytes,
 // and a third as much again for the effects' longer frames.
 constexpr std::size_t frame_capacity = MIDI_OUT_QUEUE_LENGTH * 4;
-
-// At most fifty frames a second leave on a connection.
-constexpr TickType_t frame_period = pdMS_TO_TICKS(20);
 
 // The longest frame a panel may send. A panel's frames are a handful of
 // messages; a longer one is not a panel's, and its connection is closed.
@@ -210,7 +210,9 @@ void sender_task(void *) {
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         httpd_queue_work(http_server, send_frames, nullptr);
-        vTaskDelay(frame_period);
+        // The network sends a frame a tick (usb_network.cpp), so what is
+        // queued until the next one gathers into one frame.
+        vTaskDelay(1);
     }
 }
 

@@ -461,9 +461,13 @@ asks for the whole state as any surface does, with the SysEx state request
 (`midi_schema.md`), and the answer is queued for that panel's connection
 alone.
 
-What leaves for a connection gathers for up to 20 ms and goes as one frame:
-at most fifty frames a second on each, and a lone change leaves at once. A
-state sync, 848 controllers, is a few frames, not a frame a controller.
+What leaves for a connection gathers until the next tick and goes as one
+frame, the network's own pace of a frame a millisecond: a state sync, 848
+controllers, is a few frames, not a frame a controller, and a File Dump
+packet leaves a tick after it is asked for. The port sets no slower pace
+of its own. How often a swept knob or fader sends is its surface's to
+limit, as a MIDI control surface does, and the panel's page sends the
+latest value of each control at most fifty times a second (`panel.js`).
 The connections and their gathering frames are `websocket_midi_core.hpp`,
 tested on the host. A frame's bytes live in the PSRAM
 (`ExternalAllocator` in `external_heap.hpp`): they are filled and sent end

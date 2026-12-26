@@ -20,9 +20,10 @@
 // panel asks for the whole state as any surface does, with the SysEx state
 // request (docs/midi_schema.md).
 //
-// What leaves for a connection gathers for up to 20 ms and goes as one
-// frame, so at most fifty frames a second leave on each: a whole state
-// sync is a few frames, not a frame a controller.
+// What leaves for a connection gathers until the next tick and goes as one
+// frame, so a whole state sync is a few frames, not a frame a controller.
+// The port sets no slower pace: a surface limits what its own knobs and
+// faders send, and the panel's page sends at most fifty frames a second.
 #pragma once
 
 #include <cstdint>

@@ -9,7 +9,7 @@ network the synth is on its socket marked USB. A binary frame carries whole
 MIDI messages. Each connection is a MIDI source of its own: a change made on
 one panel reaches the others and never comes back to its own, the answer to
 a state request goes to the panel that asked and to nobody else, and what
-leaves for a panel is gathered into at most fifty frames a second. The
+leaves for a panel within a millisecond leaves as one frame. The
 panel's page is served by the same server, and its files must arrive whole
 while panels are busy.
 
@@ -41,7 +41,7 @@ from synth_port import find_synth_rawmidi  # noqa: E402
 BOARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "board.py")
 
 CONNECTIONS = 4      # MIDI_WEBSOCKET_CONNECTIONS (app/main/event_bus.h)
-FRAMES_A_SECOND = 50  # the port's pace (app/main/websocket_midi.cpp)
+SWEEP_RATE = 50      # changes a second from a swept control of the panel's page (panel.js)
 RESONANCE = 71       # a preset CC (docs/midi_schema.md): it is fed back
 STATE_REQUEST = bytes([0xF0, 0x7D, 0x4E, 0x4F, 0x10, 0xF7])
 BINARY, TEXT, CLOSE = 2, 1, 8
@@ -290,9 +290,10 @@ def main():
     check("each frame of it starts a message and ends one",
           all(messages(payload) is not None for _, payload in sync))
     if sync:
-        seconds = max(sync[-1][0] - started, 1.0 / FRAMES_A_SECOND)
-        check("in no more than fifty frames a second",
-              len(sync) <= seconds * FRAMES_A_SECOND + 1,
+        # What leaves gathers for a tick, the network's pace.
+        seconds = sync[-1][0] - started
+        check("in a few frames, no more than one a millisecond",
+              len(sync) <= seconds * 1000 + 1 and len(sync) < len(controllers) / 10,
               "%d frames in %.0f ms" % (len(sync), seconds * 1000))
     resonances = [m[2] for m in controllers if m[0] == 0xB0 and m[1] == RESONANCE]
     resonance = resonances[-1] if resonances else 64
@@ -330,14 +331,14 @@ def main():
     if round_trips:
         print("     panel to panel: min %.1f ms, median %.1f ms, max %.1f ms" %
               (min(round_trips), statistics.median(round_trips), max(round_trips)))
-        check("a lone change is not held back for a frame period",
-              statistics.median(round_trips) < 1000.0 / FRAMES_A_SECOND,
+        check("a lone change is with the other panel within 20 ms",
+              statistics.median(round_trips) < 20.0,
               "median %.1f ms" % statistics.median(round_trips))
 
-    # A knob swept at the rate the port is for, fifty changes a second: the
-    # other panel follows it closely.
+    # A knob swept at the rate the panel's page sends at, fifty changes a
+    # second: the other panel follows it closely.
     values, lags, frames, seconds = sweep(
-        one, two, [(resonance + 1 + step) % 128 for step in range(100)], 50)
+        one, two, [(resonance + 1 + step) % 128 for step in range(100)], SWEEP_RATE)
     check("a sweep of fifty changes a second arrives whole and in order",
           values == [(resonance + 1 + step) % 128 for step in range(100)],
           "%d of 100" % len(values))
@@ -346,9 +347,6 @@ def main():
               (statistics.median(lags), max(lags)))
         check("and the other panel is never a tenth of a second behind",
               max(lags) < 100, "worst %.0f ms" % max(lags))
-        check("in no more than fifty frames a second",
-              frames <= seconds * FRAMES_A_SECOND + 1,
-              "%d frames in %.0f ms" % (frames, seconds * 1000))
 
     # Four times that, which is more than the synth keeps up with: the other
     # panel falls behind, and still nothing is lost or out of order.
