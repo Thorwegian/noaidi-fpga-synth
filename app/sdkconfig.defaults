@@ -63,6 +63,12 @@ CONFIG_TINYUSB_MSC_ENABLED=n
 CONFIG_LWIP_TCPIP_TASK_PRIO=4
 CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
 CONFIG_LWIP_DHCPS=n
+# The network class keeps one buffer of USB transfers a direction, which is
+# TinyUSB's own default (ncm.h), where esp_tinyusb's is three: a buffer is
+# 3200 bytes of the chip's own RAM, and the network is paced at a frame a
+# millisecond at most (usb_network.cpp).
+CONFIG_TINYUSB_NCM_OUT_NTB_BUFFS_COUNT=1
+CONFIG_TINYUSB_NCM_IN_NTB_BUFFS_COUNT=1
 # The MIDI port over a WebSocket (websocket_midi.hpp). A connection is
 # opened, or refused when all are taken, before the handshake is answered.
 CONFIG_HTTPD_WS_SUPPORT=y
