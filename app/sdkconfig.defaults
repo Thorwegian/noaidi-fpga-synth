@@ -134,3 +134,13 @@ CONFIG_FREERTOS_RUN_TIME_COUNTER_TYPE_U64=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_LITTLEFS_USE_MTIME=n
+
+# While the flash is erased or written, only interrupt handlers in RAM
+# run. The UART driver's is put there, so that the bytes that arrive
+# during a save (MIDI on the DIN inputs, the console) are taken out of the
+# UART's 128-byte buffer as they come: an erase lasts about 40 ms, in
+# which a DIN input can bring 125 bytes and the console 460. Without it
+# ESP-IDF says of the handler that it "will be disabled for a long time
+# and may cause data lost when doing spi flash operation", and the
+# esp_littlefs component asks for it wherever a UART is in use.
+CONFIG_UART_ISR_IN_IRAM=y
