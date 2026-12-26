@@ -597,7 +597,12 @@ so parsing alone cannot tell.
   stays.
 
 A saved file therefore ends with `# end`. The loader ignores it, like
-any comment.
+any comment, and a text that has the line already is saved without a
+second.
+
+Over MIDI a file travels as a File Dump
+([midi_schema.md](midi_schema.md), "File Dump"), and what is written that
+way is a preset under `Presets/User`, saved as above.
 
 A preset saved under `Presets/Factory` starts with the copyright notice
 every source file carries:

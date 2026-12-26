@@ -43,6 +43,7 @@
 
 #include "preset.h"
 #include "preset_file.h"
+#include "safe_file.hpp"
 #include "preset_units.hpp"
 
 using preset_units::Range;
@@ -431,6 +432,14 @@ static void check_saving(void) {
         if (!preset_file::read(path, back, error) || differences(other, back)) {
             fail("saved preset does not read back");
         }
+    }
+
+    // a text that ends with "# end" already, as one read from a saved file
+    // does, is saved as it is
+    const std::string again = root + "/User/Pads/D.toml";
+    const std::string text  = read_file(user);
+    if (!safe_file::save(again, text, error) || read_file(again) != text) {
+        fail("a saved file's text, saved again, is another file");
     }
     std::filesystem::remove_all(root, ignored);
 

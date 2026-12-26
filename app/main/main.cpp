@@ -19,6 +19,7 @@
 #include "midi_clock.h"
 #include "effects.h"
 #include "event_bus.h"
+#include "file_dump.hpp"
 #include "voice_alloc.h"
 #include "console.h"
 #include "cli.h"
@@ -93,6 +94,8 @@ extern "C" void app_main(void) {
     ram_ledger::mark("event bus");
     midi_out_init();
     ram_ledger::mark("MIDI out");
+    file_dump::init();
+    ram_ledger::mark("file dump");
     midi_log_init();
     ram_ledger::mark("MIDI log");
     midi_clock_init();

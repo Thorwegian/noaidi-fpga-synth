@@ -22,6 +22,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "midi_parser.h"
@@ -65,7 +66,9 @@ static inline bool midi_out_reaches(midi_recipients_t recipients,
 
 // Queue one message for its recipients.
 void midi_out_send(const midi_message_t *message, midi_recipients_t recipients);
-void midi_out_send_sysex(const uint8_t *bytes, uint8_t length,
+// A complete SysEx frame, F0 to F7, of MIDI_SYSEX_MAX bytes between the
+// two at the most.
+void midi_out_send_sysex(const uint8_t *bytes, size_t length,
                          midi_recipients_t recipients);
 
 #ifdef __cplusplus

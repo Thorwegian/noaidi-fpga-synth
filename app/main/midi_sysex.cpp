@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <span>
 
 #include "esp_log.h"
 
@@ -17,6 +18,7 @@
 #include "effects_state.hpp"
 #include "engine_link.h"
 #include "event_bus.h"
+#include "file_dump.hpp"
 #include "midi_out.h"
 
 namespace {
@@ -58,6 +60,9 @@ bool ours(const uint8_t *payload, uint8_t length) {
 
 void midi_sysex_received(const uint8_t *payload, uint8_t length,
                          uint8_t source) {
+    if (file_dump::received(std::span(payload, length), source)) {
+        return; // Universal System Exclusive's File Dump: the task has it
+    }
     if (!ours(payload, length)) {
         return; // another device's frame, or a runt
     }

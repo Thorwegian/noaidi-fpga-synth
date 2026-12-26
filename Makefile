@@ -137,6 +137,8 @@ CONSOLE_TEST = $(HOST_DIR)/console_test
 CONSOLE_TEST_CXX = app/test/console_test.cpp
 USB_AUDIO_TEST = $(HOST_DIR)/usb_audio_test
 USB_AUDIO_TEST_CXX = app/test/usb_audio_test.cpp
+FILE_DUMP_TEST = $(HOST_DIR)/file_dump_test
+FILE_DUMP_TEST_CXX = app/test/file_dump_test.cpp
 CC_MAP_TEST = $(HOST_DIR)/cc_map_test
 CC_MAP_TEST_CXX = app/test/cc_map_test.cpp app/main/cc_map.cpp app/main/preset.cpp app/main/preset_units.cpp app/main/preset_file.cpp app/main/safe_file.cpp
 # The graph model's own test: a host model of the diagram and its bounds,
@@ -257,6 +259,8 @@ fw-test: format-check $(FW_TEST_C) $(FW_TEST_CXX)
 	$(CONSOLE_TEST)
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(USB_AUDIO_TEST) $(USB_AUDIO_TEST_CXX)
 	$(USB_AUDIO_TEST)
+	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(FILE_DUMP_TEST) $(FILE_DUMP_TEST_CXX)
+	$(FILE_DUMP_TEST)
 
 # The format check: one script, which the ESP-IDF build runs too
 # (app/main/CMakeLists.txt), so a build outside make cannot skip it.

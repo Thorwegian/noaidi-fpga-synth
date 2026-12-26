@@ -51,9 +51,11 @@ bool save(const std::string &path, const std::string &text,
         error = "cannot create " + tmp;
         return false;
     }
+    // A text that was read from a saved file has the line already.
+    const std::string_view end =
+            std::string_view(text).ends_with(end_line) ? "" : end_line;
     bool ok = std::fwrite(text.data(), 1, text.size(), out) == text.size()
-              && std::fwrite(end_line.data(), 1, end_line.size(), out)
-                         == end_line.size()
+              && std::fwrite(end.data(), 1, end.size(), out) == end.size()
               && std::fflush(out) == 0 && fsync(fileno(out)) == 0;
     ok = std::fclose(out) == 0 && ok;
     if (!ok) {

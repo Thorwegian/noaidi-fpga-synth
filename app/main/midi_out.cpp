@@ -47,13 +47,25 @@ constexpr int task_stack = 3072;
 constexpr int retry_ms    = 5;
 constexpr int retry_limit = 40;
 
+// A SysEx frame of the synth's own is a few bytes and travels in the queue.
+// A longer one (a File Dump packet) is a block in the PSRAM that travels
+// by its address, and the task frees it when it has gone.
 struct Outgoing {
     midi_message_t message;
     midi_recipients_t recipients;
-    bool sysex; // raw holds a complete F0..F7 frame
-    uint8_t raw_len;
+    bool sysex; // a complete F0..F7 frame, in raw or at long_frame
+    uint16_t frame_length;
     std::array<uint8_t, 16> raw;
+    uint8_t *long_frame; // null when raw holds the frame
 };
+
+constexpr size_t frame_max = 1 + MIDI_SYSEX_MAX + 1;
+
+std::span<const uint8_t> frame_of(const Outgoing &outgoing) {
+    return std::span(outgoing.long_frame ? outgoing.long_frame
+                                         : outgoing.raw.data(),
+                     outgoing.frame_length);
+}
 
 QueueHandle_t s_queue;
 uint32_t s_dropped; // queue full at the producer, or the link never took it
@@ -143,7 +155,7 @@ bool notify(const BlePacket &packet) {
 std::span<const uint8_t> wire_bytes(const Outgoing &outgoing,
                                     std::array<uint8_t, 3> &scratch) {
     if (outgoing.sysex) {
-        return std::span(outgoing.raw).first(outgoing.raw_len);
+        return frame_of(outgoing);
     }
     scratch = {outgoing.message.status, outgoing.message.data[0],
                outgoing.message.data[1]};
@@ -189,8 +201,9 @@ void midi_out_task(void *) {
             send_wired(item);
             if (ble && midi_out_reaches(item.recipients, MIDI_SOURCE_BLE)) {
                 if (item.sysex) {
+                    const std::span<const uint8_t> frame = frame_of(item);
                     flush(packet);
-                    if (!packet.add_raw(item.raw.data(), item.raw_len)) {
+                    if (!packet.add_raw(frame.data(), frame.size())) {
                         ++s_dropped;
                     }
                     flush(packet);
@@ -199,6 +212,7 @@ void midi_out_task(void *) {
                     packet.add(item.message);
                 }
             }
+            heap_caps_free(item.long_frame);
             more = xQueueReceive(s_queue, &item, 0) == pdTRUE;
         }
         flush(packet);
@@ -227,17 +241,28 @@ void midi_out_init(void) {
     }
 }
 
-void midi_out_send_sysex(const uint8_t *bytes, uint8_t length,
+void midi_out_send_sysex(const uint8_t *bytes, size_t length,
                          midi_recipients_t recipients) {
     Outgoing item{};
-    if (s_queue == nullptr || length == 0 || length > item.raw.size()) {
+    if (s_queue == nullptr || length == 0 || length > frame_max) {
         return;
     }
-    item.recipients = recipients;
-    item.sysex      = true;
-    item.raw_len    = length;
-    std::copy_n(bytes, length, item.raw.begin());
+    item.recipients   = recipients;
+    item.sysex        = true;
+    item.frame_length = static_cast<uint16_t>(length);
+    uint8_t *frame    = item.raw.data();
+    if (length > item.raw.size()) {
+        item.long_frame = static_cast<uint8_t *>(
+                heap_caps_malloc(length, MALLOC_CAP_SPIRAM));
+        if (item.long_frame == nullptr) {
+            ++s_dropped;
+            return;
+        }
+        frame = item.long_frame;
+    }
+    std::copy_n(bytes, length, frame);
     if (xQueueSend(s_queue, &item, 0) != pdTRUE) {
+        heap_caps_free(item.long_frame);
         ++s_dropped;
     }
 }

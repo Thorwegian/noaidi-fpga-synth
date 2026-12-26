@@ -43,8 +43,9 @@ typedef struct {
 typedef void (*midi_msg_cb_t)(const midi_message_t *msg, void *user);
 
 // The most a SysEx frame may carry between F0 and F7 (docs/midi_schema.md
-// "SysEx": streaming ops over big dumps, given the 31250 baud wire).
-#define MIDI_SYSEX_MAX 64
+// "SysEx"): what a length of eight bits counts, which holds a File Dump
+// data packet's 135 bytes and a header with a path (file_dump_core.hpp).
+#define MIDI_SYSEX_MAX 255
 
 // Called for every System Real-Time byte (F8..FF): clock, start, stop...
 typedef void (*midi_realtime_cb_t)(uint8_t status);

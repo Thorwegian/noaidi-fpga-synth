@@ -22,6 +22,8 @@
 #include <cstdint>
 #include <span>
 
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "tusb.h"
 
 #include "event_bus.h"
@@ -30,6 +32,14 @@
 #include "midi_clock.h"
 
 namespace {
+
+// ── The outgoing stream ────────────────────────────────────────────
+// How long a message waits for room in the FIFO before the host is taken
+// not to read, and whether it read the last time. A port that no program
+// has open is not read, and the outputs' task serves the other surfaces
+// too: it does not wait for every message to such a host.
+constexpr int host_wait_ms = 20;
+bool s_host_reads          = true;
 
 // ── The incoming stream ────────────────────────────────────────────
 midi_parser_t s_parser;
@@ -80,5 +90,21 @@ void usb_midi_send(const uint8_t *bytes, size_t length) {
     if (length == 0 || !tud_midi_mounted()) {
         return;
     }
-    tud_midi_stream_write(0, bytes, length);
+    // TinyUSB's FIFO to the host is 64 bytes (CFG_TUD_MIDI_TX_BUFSIZE):
+    // sixteen packets of three MIDI bytes each. Its write takes what there
+    // is room for and keeps its place in the message, so the rest is
+    // written again when the host has taken some.
+    size_t written         = tud_midi_stream_write(0, bytes, length);
+    const TickType_t began = xTaskGetTickCount();
+    while (written < length && s_host_reads && tud_midi_mounted()) {
+        if (xTaskGetTickCount() - began >= pdMS_TO_TICKS(host_wait_ms)) {
+            s_host_reads = false;
+            break;
+        }
+        vTaskDelay(1);
+        written += tud_midi_stream_write(0, bytes + written, length - written);
+    }
+    if (written == length) {
+        s_host_reads = true;
+    }
 }

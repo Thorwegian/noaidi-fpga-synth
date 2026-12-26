@@ -27,8 +27,11 @@ void usb_midi_init(void);
 // The host has the device configured: writes go out, reads come in.
 bool usb_midi_connected(void);
 
-// Write raw MIDI bytes (a status byte and its data bytes) to the host.
-// Drops what does not fit rather than blocking a producer.
+// Write one whole MIDI message to the host: a status byte and its data
+// bytes, or a SysEx frame. A message longer than the port's FIFO goes in as
+// the host takes what is there, so the caller, the MIDI outputs' task,
+// waits for a host that reads. A host that does not is waited for once, and
+// loses what does not fit until it reads again.
 void usb_midi_send(const uint8_t *bytes, size_t length);
 
 #ifdef __cplusplus

@@ -4,8 +4,9 @@
 // License: CERN-OHL-S v2
 //
 // Frame: F0 7D 4E 4F <op> <payload…> F7 — 7D the educational manufacturer
-// ID, "NO" the device signature. The inputs (midi_in, ble_midi) hand every
-// complete frame here with its source; a frame that is not ours is dropped.
+// ID, "NO" the device signature. Every MIDI input hands each complete frame
+// here with its source. A message of MIDI's File Dump goes on to
+// file_dump.hpp; any other frame that is not ours is dropped.
 //
 // Ops implemented:
 //   0x10  state request — the synth sends the whole preset as CCs to every

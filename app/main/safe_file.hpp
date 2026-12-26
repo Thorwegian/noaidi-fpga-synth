@@ -19,7 +19,8 @@
 namespace safe_file {
 
 // Save text to path the safe way. False, with the reason in error,
-// if it could not be written.
+// if it could not be written. A text that ends with the "# end" line
+// already, as a saved file's does, is not given a second.
 bool save(const std::string &path, const std::string &text, std::string &error);
 
 // Finish or undo interrupted saves under dir, recursively. Returns the

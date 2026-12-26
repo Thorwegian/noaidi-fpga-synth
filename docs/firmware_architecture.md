@@ -47,6 +47,14 @@ kept. A producer never blocks: a full queue drops and counts. A free
 UART's TX pin is the wired MIDI OUT when the board has the driver, a
 second output on the same queue.
 
+A SysEx frame of the synth's own is a few bytes and travels in the queue;
+a longer one, a File Dump packet, is a block in the PSRAM that the queue
+carries by its address and the task frees. The USB MIDI port's FIFO is 64
+bytes, sixteen packets of three MIDI bytes, so a longer message is written
+piece by piece as the host takes it, and the task waits for a host that
+reads. One that does not, a port no program has open, is waited for once,
+20 ms, and then loses what does not fit until it reads again.
+
 Every message is queued with who it is for (`midi_recipients_t`,
 `midi_out.h`). A change of state is for every output but the one it came
 through, so a surface never hears itself. A reply is for the output of the
@@ -228,6 +236,14 @@ which queues it with the MIDI events, so a load lands between two
 events, never in the middle of one; `voice_alloc_get_preset()` copies the
 active preset out the same way.
 
+`file_dump` is MIDI's File Dump between the storage and a MIDI port
+([midi_schema.md](midi_schema.md), "File Dump"): a task of its own, since
+a file is read and written at the flash's pace, fed by a queue that every
+MIDI input's SysEx frames of that kind go to. The file is whole in the
+PSRAM while it travels. The rule a name on the storage keeps is in
+`storage_name.hpp`, for the console's saves and for the files that come
+this way.
+
 ## The two kinds of RAM
 
 The ESP32-S3 has its own RAM and, on the module, 8 MB of PSRAM. They are one
@@ -286,7 +302,7 @@ themselves.
 | 6 | `engine_link` | the 1 kHz tick to the FPGA, which may lag a millisecond or two unheard |
 | 5 | `midi_din1`, `midi_din2`, `ble_rx`, `voice_alloc` | notes: a few milliseconds |
 | 4 | `tcpip` (lwIP) | packets |
-| 3 | `midi_out`, `websocket_midi`, `httpd`, `preset_loader` | what the surfaces are told, what the network serves, a preset's reads from the flash |
+| 3 | `midi_out`, `websocket_midi`, `httpd`, `preset_loader`, `file_dump` | what the surfaces are told, what the network serves, a preset's reads from the flash, a file's way to and from it over MIDI |
 | 2 | `console`, `midi_log` | what is read at a terminal |
 | 1 | `case_light`, `engine_meter` | what is looked at |
 

@@ -64,11 +64,13 @@ enum {
     // Packets: lwIP, below every task that carries a note or a sample.
     TASK_PRIORITY_NETWORK = 4,
     // What the surfaces are told and what the network serves: the MIDI
-    // outputs, the WebSocket port's sender, the HTTP server; and the
-    // preset loader's reads from the flash.
+    // outputs, the WebSocket port's sender, the HTTP server; and what is
+    // read from the flash and written to it, the preset loader's files and
+    // File Dump's.
     TASK_PRIORITY_MIDI_OUT      = 3,
     TASK_PRIORITY_HTTP          = 3,
     TASK_PRIORITY_PRESET_LOADER = 3,
+    TASK_PRIORITY_FILE_DUMP     = 3,
     // What is read at a terminal: the console and its commands, and the
     // log of MIDI events it prints.
     TASK_PRIORITY_CONSOLE  = 2,

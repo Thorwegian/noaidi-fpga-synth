@@ -223,11 +223,72 @@ partial/DMEM/instruction writes and is a separate structured SysEx layer,
 designed together with the sequencer and the stored-configuration
 structure.
 
-SysEx parsing lives in `midi_parser` (shared by UART `midi_in` and
-`ble_midi`): a frame is collected into a 64-byte buffer and delivered
-whole at F7 (`midi_sysex.cpp` checks the signature and runs the op); a
-frame that outgrows the buffer, or is cut short by another status byte,
-is dropped. Streaming ops over big dumps, given the 31250 baud wire.
+SysEx parsing lives in `midi_parser`, of which every MIDI input has one:
+a frame is collected into a buffer of 255 bytes and delivered whole at F7;
+a frame that outgrows the buffer, or is cut short by another status byte,
+is dropped. `midi_sysex.cpp` hands a message of File Dump's to its task
+(below), and checks the signature of any other and runs its op.
+
+## File Dump
+
+A file on the synth's storage is read and written with MIDI's own File
+Dump (MIDI 1.0 Detailed Specification 4.2.1, "File Dump", pages 41 to 46,
+with the handshakes of "Generic Handshaking Messages", page 36). It is
+Universal System Exclusive, so it is the same over every MIDI port, and
+no HTTP method of the panel's does what it does.
+
+| Message | Bytes |
+|---|---|
+| request | `F0 7E <to> 07 03 <from> <type> <name> F7` |
+| header | `F0 7E <to> 07 01 <from> <type> <length> <name> F7` |
+| data packet | `F0 7E <to> 07 02 <number> <count> <data> <checksum> F7` |
+| handshake | `F0 7E <to> <7B end of file, 7C wait, 7D cancel, 7E NAK, 7F ACK> <number> F7` |
+
+`<type>` is four ASCII characters, `<length>` the file's bytes in four
+septets, the lowest first, `<number>` a packet's count from 0, wrapping
+after 127, `<count>` the data's bytes less one, and `<checksum>` the XOR of
+every byte after `F0` and before itself. `<data>` is up to 112 of the
+file's bytes, seven at a time as eight: their top bits in one byte, the
+first byte's highest, then the seven without them.
+
+- **Reading.** A request is answered with the file's header and then its
+  packets, each when the one before is acknowledged; to an end that says
+  nothing they go at the specification's pace, 200 ms after the header and
+  50 ms apart. An end of file closes it. A file that is not there is
+  answered with a cancel.
+- **Writing.** A header is acknowledged, and then each packet; a packet
+  whose checksum or length is wrong is answered with a NAK and sent again,
+  and the third NAK for the same packet in a row is a cancel instead. The
+  file is stored when the bytes its header promised have come, before the
+  last packet is answered: the synth says wait, writes, and then
+  acknowledges, so the last ACK is the file on the storage, and a cancel in
+  its place is a file that was not stored. A file whose header gives no
+  length is stored at its end of file, to which the specification has no
+  answer.
+- **The synth's device ID** is 0, and it takes what is sent to 0 or to
+  `7F`, every device. `<type>` is not looked at, and a header carries the
+  request's.
+- **A name is a path** from the storage's root, its folders parted by `/`:
+  `Presets/User/Pads/Arctic Ice.toml`. The specification allows printable
+  ASCII alone, so every other byte of the UTF-8 path, and `%` itself, is
+  `%` and its two hex digits (RFC 3986, section 2.1): `Blå.toml` is
+  `Bl%C3%A5.toml`. A message is 255 bytes between `F0` and `F7` at the
+  most, which leaves a header's name 242.
+- **What is read** is any file on the storage. **What is written** is a
+  preset under `Presets/User`, a `.toml` file whose folders and name keep
+  the rule for names; a folder that is not there is made
+  ([storage_format.md](storage_format.md), "Saving" and "Names"). Anything
+  else is answered with a cancel.
+- **One transfer at a time**, of a file of 1 MiB at the most. A header or a
+  request that comes during a transfer is answered with a cancel, and
+  5 seconds of silence from the other end ends one.
+- **Over Bluetooth** a packet travels only when the link's packet holds a
+  whole SysEx frame, which the smallest does not.
+
+`app/main/file_dump_core.hpp` is the protocol, tested on the host
+(`app/test/file_dump_test.cpp`); `file_dump.cpp` is the task.
+`tools/lab/file_dump.py` gets and puts a file from a computer, and
+`tools/lab/file_dump_pass.py` is the pass on the board.
 
 ## Out of scope
 
