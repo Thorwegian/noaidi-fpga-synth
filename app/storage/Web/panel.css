@@ -6,7 +6,7 @@
 
     Flat and plain: a grid of modules, a circle for a knob, a lamp beside
     each position of a switch, one colour for what is lit, and the print in
-    capitals, as on hardware. The colours are
+    bold capitals, as on hardware. The colours are
     the polar night's, and the day's when the computer asks for a light
     page. Every shape is drawn here or in the page: there is no picture.
 */
@@ -21,7 +21,7 @@
     --arc: #8fe3f2;    /* the lines that show a value */
     --signal: #ff96dc; /* what asks for attention */
     --line: color-mix(in srgb, var(--text) 16%, transparent);
-    --dim: color-mix(in srgb, var(--text) 64%, transparent);
+    --dim: color-mix(in srgb, var(--text) 78%, transparent);
     --disc: color-mix(in srgb, var(--text) 14%, var(--surface));
     /* The height every control draws in, so that a row's names stand on
        one line. */
@@ -65,6 +65,7 @@ body {
         "Nimbus Sans",
         Arial,
         sans-serif;
+    font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
     user-select: none;
@@ -258,7 +259,6 @@ h2 {
     padding-bottom: 0.5rem;
     color: var(--dim);
     font-size: 0.9375rem;
-    font-weight: 500;
     letter-spacing: 0.1em;
 }
 
@@ -290,27 +290,27 @@ h2 {
     vector-effect: non-scaling-stroke;
 }
 
-/* Two lines, the name and the value, whether or not the control shows a
-   value: the names of a row stand on one line. */
+/* Two lines close under the control, the name and the smaller value,
+   whether or not the control shows a value: the names of a row stand on
+   one line. The name is what is read first, so it is the larger. */
 .caption {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0.125rem;
-    min-height: 3.125rem;
-    padding-top: 0.375rem;
+    min-height: 2.375rem;
+    padding-top: 0.125rem;
 }
 
 .name {
     overflow: hidden;
     max-width: 100%;
-    color: var(--dim);
+    font-size: 0.9375rem;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 output {
-    font-size: 1.125rem;
+    font-size: 0.875rem;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0;
 }
@@ -327,9 +327,10 @@ output {
     touch-action: none;
 }
 
+/* The dial stands on the floor of its well, against its name. */
 .well {
     display: grid;
-    place-items: center;
+    place-items: end center;
     height: var(--control);
     container-type: size;
 }
@@ -486,11 +487,6 @@ output {
     margin-bottom: 0.75rem;
 }
 
-/* The first strip names the rows, as the print at a desk's edge does. */
-.strip + .strip .name {
-    visibility: hidden;
-}
-
 /* The channel's number stands under its fader, as on a desk. */
 .strip h2 {
     order: 1;
@@ -515,7 +511,7 @@ output {
     gap: 0.375rem;
     justify-content: center;
     min-height: 0;
-    padding: 0.5rem 0;
+    padding: 0.5rem 0 0.25rem;
 }
 
 /* The slot is a line down the middle of the input and the cap rides it. */

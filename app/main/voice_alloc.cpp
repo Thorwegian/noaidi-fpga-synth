@@ -36,6 +36,7 @@
 #include "event_bus.h"
 #include "external_heap.hpp"
 #include "midi_out.h"
+#include "midi_sysex.h"
 #include "preset.h"
 #include "preset_file.h"
 #include "sound_engine.hpp"
@@ -206,10 +207,11 @@ void sync_surfaces(uint8_t except) {
     }
 }
 
-// A state sync is every part's dump and then the effects' frames, queued in
-// one go from above the sender's priority: the queue holds it whole.
+// A state sync is every part's dump, then the effects' frames and the test
+// tone's, queued in one go from above the sender's priority: the queue holds
+// it whole.
 static_assert(part_count * cc_map::dump_messages
-                              + effects::sends * (1 + effects::param_count)
+                              + effects::sends * (1 + effects::param_count) + 1
                       <= MIDI_OUT_QUEUE_LENGTH,
               "a state sync does not fit the MIDI output queue");
 
@@ -261,7 +263,7 @@ void pitch_bend_update(uint8_t channel, uint16_t bend14) {
 
 // The preset's CCs are cc_map's, the wheel's destination and amount among
 // them; what is handled here is performance (the wheel's position, the
-// pedal), the RPN mechanism, panic and the test tone. The arp has no CC yet.
+// pedal), the RPN mechanism and panic. The arp has no CC yet.
 
 // RPN state: CC 101/100 select an RPN, CC 6 (data entry MSB) writes it. RPN
 // 0/0 = pitch-bend range, the standard mechanism. 127/127 is RPN null; an
@@ -308,13 +310,6 @@ bool handle_cc(uint8_t channel, uint8_t num, uint8_t val) {
         return false;
     case 38:
         return false; // data entry LSB: cents, ignored
-
-    // ---- test tone: ≥64 replaces BOTH outputs with the gateware's
-    // full-scale 1500 Hz sine — the audio-chain purity reference, remotely
-    // switchable so the test suite needs no console. ----
-    case 119:
-        engine_link_test_tone(val >= 64);
-        return false;
 
     // ---- panic (found via the BLE fuzzer's stuck notes: its final CC 123 was
     // a no-op, so note-offs dropped under flood backpressure left voices
@@ -541,6 +536,7 @@ void voice_alloc_task(void *) {
             } else if (evt.kind == EVT_SYNC) {
                 sync_surfaces(MIDI_SOURCE_INTERNAL);
                 sync_effects(MIDI_SOURCE_INTERNAL);
+                midi_sysex_send_test_tone(MIDI_SOURCE_INTERNAL);
             }
         } else {
             busy_since = esp_timer_get_time(); // queue empty → we blocked

@@ -9,7 +9,7 @@ taped into the ICUSBAUDIO7D optical input. This script proves the
 receiver locks and the path is digital end to end:
 
   1. flip the CM106 capture source Line -> IEC958 In
-  2. enable the gateware test tone (CC 119: full-scale 1500 Hz sine,
+  2. enable the gateware test tone (SysEx op 0x30: full-scale 1500 Hz sine,
      the purity reference - it replaces BOTH outputs, so the 48 kHz
      transmitter carries it too)
   3. capture and FFT: at 48 kHz the tone sits EXACTLY on bin 32 of a
@@ -167,18 +167,17 @@ def main():
             print("FAIL: BLE ALSA port never appeared")
             return 2
         client, port = open_midi_out()
-        from alsa_midi import ControlChangeEvent
+        from alsa_midi import SysExEvent
 
-        def cc(num, val):
-            client.event_output(
-                ControlChangeEvent(channel=0, param=num, value=val),
-                port=port)
+        def test_tone(on):
+            frame = bytes([0xF0, 0x7D, 0x4E, 0x4F, 0x30, 1 if on else 0, 0xF7])
+            client.event_output(SysExEvent(frame), port=port)
             client.drain_output()
 
-        cc(119, 127)                        # test tone on
+        test_tone(True)
         time.sleep(0.5)
         got_tone = rec("/tmp/spdif48_tone.wav", 2)
-        cc(119, 0)                          # test tone off
+        test_tone(False)
         time.sleep(0.5)
         got_sil = rec("/tmp/spdif48_silence.wav", 1)
         client.close()

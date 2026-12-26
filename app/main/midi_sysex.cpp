@@ -9,8 +9,10 @@
 
 #include "esp_log.h"
 
-#include "event_bus.h"
 #include "effects.h"
+#include "engine_link.h"
+#include "event_bus.h"
+#include "midi_out.h"
 
 namespace {
 
@@ -79,9 +81,33 @@ void midi_sysex_received(const uint8_t *payload, uint8_t length,
         }
         break;
     }
+    case MIDI_SYSEX_OP_TEST_TONE: {
+        // on (1) or off (0)
+        if (length < signature_length + 2) {
+            ESP_LOGW(tag, "test tone: too short (%u bytes)",
+                     static_cast<unsigned>(length));
+            break;
+        }
+        engine_link_test_tone(payload[signature_length + 1] != 0);
+        // The other surfaces show what this one set.
+        midi_sysex_send_test_tone(source);
+        break;
+    }
     default:
         ESP_LOGW(tag, "op 0x%02x is not implemented (%u payload bytes)", op,
                  static_cast<unsigned>(length - signature_length - 1));
         break;
     }
+}
+
+void midi_sysex_send_test_tone(uint8_t except) {
+    const uint8_t frame[] = {
+            0xF0,
+            signature[0],
+            signature[1],
+            signature[2],
+            MIDI_SYSEX_OP_TEST_TONE,
+            static_cast<uint8_t>(engine_link_test_tone_is_on() ? 1 : 0),
+            0xF7};
+    midi_out_send_sysex(frame, sizeof frame, except);
 }

@@ -13,6 +13,8 @@
 //   0x20  effect select — send (1 or 2), effect number (0 off, 1 delay,
 //         2 reverb, 3 chorus); loads the effect's defaults
 //   0x21  effect parameter — send (1 or 2), parameter (0..7), value (0..127)
+//   0x30  test tone — 1 on, 0 off: the gateware's sine in place of both
+//         outputs. It belongs to no part, so no CC carries it
 // The raw ops of the schema's table are not implemented.
 #pragma once
 
@@ -25,11 +27,16 @@ extern "C" {
 #define MIDI_SYSEX_OP_STATE_REQUEST 0x10
 #define MIDI_SYSEX_OP_EFFECT_SELECT 0x20
 #define MIDI_SYSEX_OP_EFFECT_PARAM  0x21
+#define MIDI_SYSEX_OP_TEST_TONE     0x30
 
 // A complete SysEx frame's payload (the bytes between F0 and F7), from the
 // source it came through (midi_source_t).
 void midi_sysex_received(const uint8_t *payload, uint8_t length,
                          uint8_t source);
+
+// The test tone as the frame that sets it, to every output but the one
+// `except` names (a midi_source_t): the tone's part of a state response.
+void midi_sysex_send_test_tone(uint8_t except);
 
 #ifdef __cplusplus
 }

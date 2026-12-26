@@ -140,6 +140,25 @@ def sysex_button(label, hex_bytes):
         "expand": True,
     }
 
+def test_tone_switch():
+    # The test tone is the whole synth's, not a part's: SysEx op 0x30
+    # (docs/midi_schema.md). O.S.C. hands a switch's onValue its label.
+    script = (
+        "var on = value === 'On' || Number(value) > 0\n"
+        f"send('{TARGET}', '/sysex', 'f0 7d 4e 4f 30 ' + (on ? '01' : '00') + ' f7')\n"
+    )
+    w = {
+        "type": "switch",
+        "id": "test_tone",
+        "label": False,
+        "values": {"Off": 0, "On": 1},
+        "default": 0,
+        "bypass": True,
+        "onValue": script,
+        "expand": True,
+    }
+    return captioned(w, "Test Tone")
+
 def number_input(widget_id, caption):
     # a typed number, sent by the Select button rather than on its own
     w = {
@@ -325,7 +344,7 @@ part_widgets = [
         knob(86, "Vel>Vol", 64),        # amp-env AMOUNT (OB-8 "Vol")
         knob(87, "Vel>Filt", 64),       # MOD-env AMOUNT (OB-8 "Filt")
                                         # 0 = velocity OFF, full preset amount
-        switch(119, "Test Tone", {"Off": 0, "On": 127}, 0),
+        test_tone_switch(),
         sysex_button("SYNC", "f0 7d 4e 4f 10 f7"),   # the state request: the synth sends every part's preset
         button(123, "NOTES OFF", 0),
         button(120, "SOUND OFF", 0),

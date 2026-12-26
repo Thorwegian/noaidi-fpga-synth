@@ -55,8 +55,10 @@ uint32_t engine_link_status(uint32_t address);
 // link is not running or the FPGA did not answer.
 bool engine_link_gateware(char *text, size_t size);
 
-// The gateware's test tone: a full-scale 1500 Hz sine on both outputs.
+// The gateware's test tone: a full-scale 1500 Hz sine on both outputs, in
+// place of everything the synth plays. Whether it is on.
 void engine_link_test_tone(bool on);
+bool engine_link_test_tone_is_on(void);
 
 // The data stream on the 48 kHz S/PDIF output in place of the audio, from
 // the given source (fpga_map::stream_source_*): the pipe the dev box

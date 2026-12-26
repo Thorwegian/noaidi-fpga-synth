@@ -25,8 +25,7 @@ Sequence:
      with actual AC energy at the deadline = FAIL, spectrum printed.
 
 CCs excluded from randomization - each would MASK a stuck voice:
-  7 (volume could land at 0), 119 (test tone replaces the mix),
-  120 (all sound off), 123 (all notes off).
+  7 (volume could land at 0), 120 (all sound off), 123 (all notes off).
 
     python3 tools/lab/ble/mash_check.py [--mash SECS]
         [--settle SECS] [--seed N] [--skip-reset]
@@ -48,7 +47,7 @@ from ble_midi_fuzz import bt, wait_for_alsa_port, open_midi_out, board_mac
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/lab/ble -> the repo
 AUDIO_DEV = "hw:1,0"
 RATE = 48000
-EXCLUDED_CCS = {7, 119, 120, 123}
+EXCLUDED_CCS = {7, 120, 123}
 
 
 def db(x):

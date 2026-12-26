@@ -81,9 +81,18 @@ rewritten, so a power loss mid-write loses no neighbouring data.
 │   │   └── Tests
 │   └── User
 │       └── (the same category folders)
-└── Performances
+├── Performances
+└── Web
+    ├── index.html
+    ├── panel.css
+    └── panel.js
 ```
 
+- **`Web`** holds the files the synth's HTTP server gives a browser, as
+  they are: `http://10.98.76.54/` is its `index.html`, the control panel
+  ([firmware_architecture.md](firmware_architecture.md), "The control
+  panel"). A file put here is served under its own name, and a file whose
+  name starts with a dot is not. The synth never writes here.
 - **`Presets/Factory`** holds the presets shipped with the firmware.
   The synth never writes there.
 - **`Presets/Factory/Tests`** holds the lab's presets, which the acceptance
@@ -622,6 +631,10 @@ make fw-storage-flash                 # app/storage → synth: the factory conte
 - **First-time setup:** a new board needs `make fw-storage-flash` once,
   after `make fw-flash`. Firmware updates never touch the storage
   partition.
+- **A new control panel on a synth in use:** the panel's files are in the
+  storage too, so a firmware update does not bring them. Read the storage
+  into a folder, replace that folder's `Web` with `app/storage/Web`, and
+  write the folder back: the presets come through untouched.
 - **Requirements:** the commands find ESP-IDF through the firmware
   build, so run `make fw` once first. They need the serial port, so
   leave the console (`Ctrl-A K`) before running them. `ESPPORT=/dev/...` picks the
@@ -631,7 +644,8 @@ make fw-storage-flash                 # app/storage → synth: the factory conte
 
 ## Factory content
 
-The factory presets and the default `system.toml` live in the repo
+The factory presets, the default `system.toml` and the control panel's
+page (`Web`) live in the repo
 under `app/storage/`, mirroring the root above. The sound the synth
 starts with is `Presets/Factory/Pads/Supersaw.toml`: `system.toml`
 names it as the startup preset, and `banks.toml` makes it program 0 of

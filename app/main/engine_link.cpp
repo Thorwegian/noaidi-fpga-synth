@@ -759,6 +759,16 @@ void engine_link_test_tone(bool on) {
     xSemaphoreGive(lock);
 }
 
+bool engine_link_test_tone_is_on(void) {
+    if (!running) {
+        return false;
+    }
+    xSemaphoreTake(lock, portMAX_DELAY);
+    const bool on = test_tone;
+    xSemaphoreGive(lock);
+    return on;
+}
+
 void engine_link_data_stream(bool on, int source) {
     if (!running) {
         return;

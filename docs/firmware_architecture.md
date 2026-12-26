@@ -315,8 +315,25 @@ hardware addresses. Linux names a USB network adapter `usbN` when its address
 is locally administered and `ethN` when it is not, and Android before
 version 15 uses only the `ethN` names.
 
-`http_server` is ESP-IDF's HTTP server on that interface. It answers
-`GET /` with "Hello, World".
+`http_server` is ESP-IDF's HTTP server on that interface. It serves the files
+of the storage's `Web` folder ([storage_format.md](storage_format.md)):
+`http://10.98.76.54/` is that folder's `index.html`, the control panel. Which
+file an address means, and the type it is sent as, is `web_files_core.hpp`,
+tested on the host: no address leaves the folder. A file is sent in pieces of
+2 KiB as it is read, with `Cache-Control: no-cache`, so the page is the one on
+the synth now. The connection closes behind each file: a browser otherwise
+holds on to the six or so it fetched a page over, and the server has seven
+sockets in all, which the MIDI port's connections need.
+
+**The control panel** is three files, `app/storage/Web/index.html` (the
+layout, one template a kind of control), `panel.css` (the look) and `panel.js`
+(the CC map as tables, and the MIDI). It is `midi_schema.md` drawn as controls:
+one page of a part's controls, which serves all sixteen channels, and a mixer
+with a strip a channel and the two sends' effects. Every graphic is drawn by
+the browser and nothing is loaded from outside the synth. The page speaks to
+the synth through the MIDI port below and nothing else: it asks for the state
+when the port opens and shows what comes back, and it sends the latest value
+of each control that is moved, in at most fifty frames a second.
 
 **The MIDI port over a WebSocket.** `websocket_midi` offers the synth's MIDI
 port at `ws://10.98.76.54/midi`, for a panel that a browser loads from the

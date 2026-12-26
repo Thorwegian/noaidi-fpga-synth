@@ -13,7 +13,8 @@ and then this card is an audio input, not a data pipe). The three counts this
 prints — bit errors, drops, inserts — tell them apart in one run.
 
 The known stream is the gateware's test tone until the data mode exists: a
-1500 Hz sine from the oscillator's quarter-wave table, enabled by MIDI CC 119,
+1500 Hz sine from the oscillator's quarter-wave table, switched by the synth's
+SysEx test-tone frame (docs/midi_schema.md, op 0x30),
 whose samples at 48 kHz repeat every 32 and whose values this script derives
 from `scripts/gen_sine_lut.py` and `rtl/dsp/osc_core.sv` with the same
 integer arithmetic, through the 48 kHz side's half-band resampler with its
@@ -53,7 +54,8 @@ import numpy as np
 
 SAMPLE_RATE = 48000
 TONE_PERIOD = 32                 # samples at 48 kHz: phase step 2^19 of 2^24
-TONE_CC = 119
+TONE_ON = "F0 7D 4E 4F 30 01 F7"
+TONE_OFF = "F0 7D 4E 4F 30 00 F7"
 HALFBAND_TAPS = 63               # rtl/dsp/halfband_resampler.sv
 LUT_ENTRIES = 256
 LUT_PEAK = (1 << 23) - 1
@@ -121,13 +123,13 @@ def capture(seconds, device, port, keep):
     path = keep or os.path.join(os.environ.get("TMPDIR", "/tmp"), "spdif_capture.wav")
     before = midi_wire.tx_bytes()
     with midi_wire.subscribed(port):
-        midi("B0 %02X 7F" % TONE_CC)
+        midi(TONE_ON)
         time.sleep(0.5)
         capture_card.prepare(device)
         # arecord's -d is whole seconds, and 0 records for ever: at least one
         subprocess.run(["arecord", "-q", "-D", device, "-f", "S16_LE", "-r", str(SAMPLE_RATE), "-c", "2",
                         "-d", str(max(1, int(math.ceil(seconds)))), path], check=True)
-        midi("B0 %02X 00" % TONE_CC)
+        midi(TONE_OFF)
     midi_wire.require_moved(before, port)
     return read_wav(path)
 
@@ -422,7 +424,7 @@ def main():
     parser.add_argument("mode", choices=["tone", "stream"], help="the known stream to check against")
     parser.add_argument("--seconds", type=float, default=30.0)
     parser.add_argument("--device", default="hw:1,0", help="the ALSA capture device of the S/PDIF input")
-    parser.add_argument("--port", default="16:0", help="the ALSA sequencer port of the synth (CC 119 = the tone)")
+    parser.add_argument("--port", default="16:0", help="the ALSA sequencer port of the synth, which takes the tone's SysEx frame")
     parser.add_argument("--wav", help="analyse this file instead of capturing")
     parser.add_argument("--keep", help="save the capture here")
     parser.add_argument("--probe-counter", action="store_true",

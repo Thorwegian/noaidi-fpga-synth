@@ -155,6 +155,7 @@ const SYSEX = [0xF0, 0x7D, 0x4E, 0x4F];
 const STATE_REQUEST = [...SYSEX, 0x10, 0xF7];
 const EFFECT_SELECT = 0x20;
 const EFFECT_PARAMETER = 0x21;
+const TEST_TONE = 0x30;
 
 // An address names one value of the synth's:
 //   cc/<channel>/<controller>                 a controller of a part
@@ -236,19 +237,23 @@ function hear(message) {
         break;
     case 0xF0:
         if (SYSEX.every((byte, at) => message[at] === byte)) {
-            const [op, sendNumber, third, fourth] =
-                    message.subarray(SYSEX.length);
+            const [op, ...fields] = message.subarray(SYSEX.length);
             if (op === EFFECT_SELECT) {
-                show(`effect/${sendNumber}`, third);
+                const [unit, effect] = fields;
+                show(`effect/${unit}`, effect);
             } else if (op === EFFECT_PARAMETER) {
-                const effect = values.get(`effect/${sendNumber}`);
-                show(`parameter/${sendNumber}/${effect}/${third}`, fourth);
+                const [unit, parameter, value] = fields;
+                const effect = values.get(`effect/${unit}`);
+                show(`parameter/${unit}/${effect}/${parameter}`, value);
+            } else if (op === TEST_TONE) {
+                testTone.ariaPressed = fields[0] > 0;
             }
         }
         break;
     }
 }
 
+const testTone = document.getElementById("test-tone");
 const link = document.getElementById("link");
 const surface = document.querySelector("main");
 
@@ -478,13 +483,13 @@ document.getElementById("notes-off")
 document.getElementById("sound-off")
         .addEventListener("click", () => send([0xB0 | channel, 120, 0]));
 
-// The test tone is the gateware's, in place of both outputs whatever the
-// channel, and the synth does not report it: the button shows what this
-// page last asked for.
-document.getElementById("test-tone").addEventListener("click", (event) => {
-    const on = event.target.ariaPressed !== "true";
-    event.target.ariaPressed = on;
-    send([0xB0, 119, on ? 127 : 0]);
+// The test tone is the whole synth's: the gateware's sine in place of both
+// outputs. The button shows what the synth reports, in its state and when
+// another surface switches the tone.
+testTone.addEventListener("click", () => {
+    const on = testTone.ariaPressed !== "true";
+    testTone.ariaPressed = on;
+    send([...SYSEX, TEST_TONE, Number(on), 0xF7]);
 });
 
 // Bank Select, then the Program Change that applies it (docs/storage_format.md,

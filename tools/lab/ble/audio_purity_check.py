@@ -4,7 +4,7 @@
     Copyright © 2026 Thor H. Linløkken <thj@thj.no>
     License: CERN-OHL-S v2
  
-Enables the gateware test tone over BLE MIDI (CC 119): a full-scale
+Enables the gateware test tone over BLE MIDI (SysEx op 0x30): a full-scale
 sine with a 64-sample period at 96 kHz = 1500 Hz (midband, so coupling
 caps in the analog chain don't skew it), which at 48 kHz
 capture lands EXACTLY on bin 32 of a 1024-point FFT — coherent, no
@@ -39,8 +39,8 @@ FUND_HZ = 1500.0
 LIMIT = 1.0 / 4096.0     # -72.25 dBc
 
 
-def send_cc119(value):
-    from alsa_midi import SequencerClient, ControlChangeEvent
+def send_test_tone(on):
+    from alsa_midi import SequencerClient, SysExEvent
     client = SequencerClient("purity-check")
     port = client.create_port("out")
     target = None
@@ -51,8 +51,8 @@ def send_cc119(value):
     if target is None:
         raise RuntimeError("Noaidi ALSA MIDI port not found (BLE up?)")
     port.connect_to(target)
-    client.event_output(ControlChangeEvent(channel=0, param=119, value=value),
-                        port=port)
+    frame = bytes([0xF0, 0x7D, 0x4E, 0x4F, 0x30, 1 if on else 0, 0xF7])
+    client.event_output(SysExEvent(frame), port=port)
     client.drain_output()
     time.sleep(0.3)
     client.close()
@@ -156,8 +156,8 @@ def main():
         else:
             print("BLE/ALSA port never appeared"); return 2
 
-        print("[tone] enabling test tone (CC 119)")
-        send_cc119(127)
+        print("[tone] enabling test tone (SysEx op 0x30)")
+        send_test_tone(True)
         time.sleep(0.5)
         left, right = capture(args.device, 3)
         ok_l = analyze("L", left)
@@ -165,7 +165,7 @@ def main():
         ok = ok_l and ok_r
         if not args.keep_tone:
             print("[tone] disabling")
-            send_cc119(0)
+            send_test_tone(False)
     finally:
         try:
             btctl.stdin.write(f"disconnect {board_mac()}\nuntrust {board_mac()}\n")

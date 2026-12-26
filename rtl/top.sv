@@ -372,7 +372,7 @@ module top (
     // ~0 dBFS (sine LUT peak << 8 = 8388352 of 8388607, −0.0003 dB).
     // Midband deliberately: coupling caps in an analog chain
     // attenuate low tones, and 1500 Hz measures flat. Enabled by
-    // CTRL bit 2 (firmware maps CC 119); it replaces the mix at both
+    // CTRL bit 2 (the firmware's SysEx op 0x30); it replaces the mix at both
     // outputs. At 48 kHz capture the tone
     // lands exactly on bin 32 of a 1024-point FFT — coherent, no
     // window, harmonics on exact bins (64, 96, ...).
