@@ -20,6 +20,7 @@
 
 #include "preset_units.hpp"
 #include "safe_file.hpp"
+#include "storage_name.hpp"
 #include "toml.hpp"
 
 namespace {
@@ -222,38 +223,12 @@ int preset_file_recover(const char *dir) {
     return safe_file::recover(dir);
 }
 
-// Why storage_format.md's name rule refuses a name, in the console's
-// words; nullptr when the rule allows it.
-static const char *name_fault(std::string_view s) {
-    if (s.empty()) {
-        return "a name is 1 to 64 characters";
-    }
-    if (s.front() == ' ' || s.back() == ' ' || s.back() == '.') {
-        return "a name does not start or end with a space, and does not end "
-               "with a dot";
-    }
-    size_t chars = 0;
-    for (unsigned char c : s) {
-        if (c < 0x20 || c == 0x7F || std::strchr("\\/:*?\"<>|", c)) {
-            return "a name holds none of \\ / : * ? \" < > | and no control "
-                   "character";
-        }
-        if ((c & 0xC0) != 0x80) { // count UTF-8 characters, not bytes
-            chars++;
-        }
-    }
-    if (chars > 64) {
-        return "a name is 1 to 64 characters";
-    }
-    return nullptr;
-}
-
 // Why the storage refuses name as a new preset in folder (a filesystem
 // path); nullptr when it may be written. A file already holding the name
 // is the caller's to judge.
 const char *preset_name_refusal(const char *folder, const char *name) {
     const std::string_view stem(name);
-    if (const char *fault = name_fault(stem)) {
+    if (const char *fault = storage_name::fault(stem)) {
         return fault;
     }
     DIR *d = opendir(folder);
