@@ -12,10 +12,9 @@
 //
 // C++ (preset_file.cpp), with a C interface for what C calls; plain stdio
 // and POSIX, so the host test (app/test) uses it too. Saving goes through
-// safe_file.hpp (docs/storage_format.md "Saving"): write path.new ending
-// with the line "# end", flush it to the medium, delete path, rename
-// path.new to path. A power loss at any point leaves either the old preset
-// or the new one, once preset_file_recover() has run.
+// safe_file.hpp (docs/storage_format.md "Saving"): write path.new, then
+// rename it onto path. A power loss at any point leaves either the old
+// preset or the new one.
 
 #pragma once
 
@@ -34,9 +33,8 @@ extern "C" {
 // reason.
 bool preset_file_read(const char *path, preset_t *p, char *err, size_t err_len);
 
-// Finish or undo interrupted saves under dir, recursively: a complete
-// .new file (it ends with "# end") replaces its preset, an incomplete one
-// is deleted. Returns the number of files repaired.
+// Remove the .new files interrupted saves left under dir, recursively.
+// Returns the number of files removed.
 int preset_file_recover(const char *dir);
 
 // Why storage_format.md refuses name as a new preset's name in folder (a

@@ -349,7 +349,7 @@ static void write_text(const std::string &path, std::string_view text) {
     std::ofstream(path, std::ios::binary) << text;
 }
 
-// Save, the four interrupted-save cases, and names.
+// Save, what an interrupted save leaves, and names.
 static void check_saving(void) {
     char dir[] = "/tmp/noaidi_save_XXXXXX";
     if (!mkdtemp(dir)) {
@@ -376,40 +376,28 @@ static void check_saving(void) {
         fail("save left a .new file");
     }
 
-    // a complete .new beside the old preset: the save finishes
-    const std::string complete = preset_file::to_text(other) + "# end\n";
-    write_text(a_new, complete);
-    preset_file_recover(dir);
-    if (exists(a_new) || !preset_file::read(a, back, error)
-        || differences(other, back)) {
-        fail("complete .new beside the old preset was not finished");
-    }
-
-    // an incomplete .new beside the old preset: the old preset stays
+    // a .new beside the preset, as a power loss leaves it: it is removed
+    // and the preset stays
     write_text(a_new, "format = 1\n[filter]\nresonance = 4\n");
-    preset_file_recover(dir);
-    if (exists(a_new) || !preset_file::read(a, back, error)
-        || differences(other, back)) {
-        fail("incomplete .new beside the old preset was not undone");
+    if (preset_file_recover(dir) != 1 || exists(a_new)
+        || !preset_file::read(a, back, error) || differences(init, back)) {
+        fail(".new beside the preset was not removed alone");
     }
 
-    // a complete .new with no old preset: it becomes the preset
-    write_text(b_new, complete);
-    preset_file_recover(dir);
-    if (exists(b_new) || !exists(b)) {
-        fail("complete new .new was not renamed");
-    }
-
-    // an incomplete .new with no old preset: deleted, no preset appears
-    std::filesystem::remove(b);
+    // a .new with no preset: removed, and no preset appears
     write_text(b_new, "format = 1\n");
-    preset_file_recover(dir);
-    if (exists(b_new) || exists(b)) {
-        fail("incomplete new .new was not deleted");
+    if (preset_file_recover(dir) != 1 || exists(b_new) || exists(b)) {
+        fail(".new with no preset was not removed");
+    }
+
+    // a save over a preset replaces it
+    if (!preset_file::save(a, other, error)
+        || !preset_file::read(a, back, error) || differences(other, back)) {
+        fail("a save over a preset does not replace it");
     }
 
     // a Factory save starts with the copyright notice, a User save does
-    // not; both end with "# end" and read back
+    // not; both read back
     const std::string root    = std::string(dir) + "/Presets";
     const std::string factory = root + "/Factory/Pads/C.toml";
     const std::string user    = root + "/User/Pads/C.toml";
@@ -426,16 +414,12 @@ static void check_saving(void) {
             fail(in_factory ? "Factory save lacks the copyright notice"
                             : "User save carries the copyright notice");
         }
-        if (!saved.ends_with("# end\n")) {
-            fail("save does not end with # end");
-        }
         if (!preset_file::read(path, back, error) || differences(other, back)) {
             fail("saved preset does not read back");
         }
     }
 
-    // a text that ends with "# end" already, as one read from a saved file
-    // does, is saved as it is
+    // a text is saved as it is
     const std::string again = root + "/User/Pads/D.toml";
     const std::string text  = read_file(user);
     if (!safe_file::save(again, text, error) || read_file(again) != text) {

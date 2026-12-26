@@ -108,11 +108,11 @@ bool storage_init(void) {
         ok = ok && make_dir(root + "/Presets/User/" + category);
     }
 
-    // Finish or undo saves a power loss interrupted, anywhere: the
-    // console and banks.toml write outside Presets/User too.
-    if (const int repaired = preset_file_recover(STORAGE_ROOT)) {
-        ESP_LOGW(tag, "repaired %d interrupted save%s", repaired,
-                 repaired == 1 ? "" : "s");
+    // What a power loss left of a save, anywhere: the console and
+    // banks.toml write outside Presets/User too.
+    if (const int removed = preset_file_recover(STORAGE_ROOT)) {
+        ESP_LOGW(tag, "removed what %d interrupted save%s left", removed,
+                 removed == 1 ? "" : "s");
     }
 
     std::size_t total = 0;

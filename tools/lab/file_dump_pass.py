@@ -31,7 +31,6 @@ BOARD = os.path.join(HERE, "board.py")
 STORAGE = os.path.join(HERE, "..", "..", "app", "storage")
 FOLDER = "Presets/User/File Dump Pass"
 POLYSYNTH = "Presets/Factory/Keys/Polysynth.toml"
-END_LINE = b"# end\n"
 
 
 def console(*commands):
@@ -91,11 +90,11 @@ def main():
 
     # ---- writing ---------------------------------------------------------
     preset = repository(POLYSYNTH)
-    bare = preset.removesuffix(END_LINE)
+    other = preset + b"# another\n"
     named = f"{FOLDER}/Bl\u00e5 is 100%.toml"
     plain = f"{FOLDER}/Arctic.toml"
 
-    def written(what, path, stored, expected=None, **options):
+    def written(what, path, stored, **options):
         try:
             began = time.perf_counter()
             sent = put(port, path, stored, **options)
@@ -104,22 +103,21 @@ def main():
         except Failed as failure:
             check(what, False, str(failure))
             return 0
-        check(what, back == (stored if expected is None else expected),
+        check(what, back == stored,
               f"{len(stored)} bytes in {sent} packets, {seconds:.2f} s")
         return sent
 
     written("a preset is written into a folder that was not there, and reads "
             "back the same", plain, preset)
     written("a name outside ASCII, with a per cent sign in it", named, preset)
-    written("a text without the end line is stored with it", plain, bare,
-            expected=preset)
+    written("another text under the name takes its place", plain, other)
     whole = written("written again, it is the same file", plain, preset)
     mended = written("a packet spoilt on the way is sent again, and the file "
                      "is whole", plain, preset, spoil={2})
     check("in one packet more", mended == whole + 1, f"{mended} against {whole}")
 
     check("the same packet spoilt three times ends the transfer",
-          *refused(put, plain, bare + b"# spoilt\n", spoil={2, 3, 4}))
+          *refused(put, plain, other, spoil={2, 3, 4}))
     try:
         check("and the preset that was there stays", get(port, plain) == preset)
     except Failed as failure:

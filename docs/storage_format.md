@@ -610,23 +610,23 @@ Saves from MIDI, a GUI or the front panel go only under
 `Presets/User`; the developers' serial console writes wherever it is
 told. To save `Name.toml`, the synth:
 
-1. writes the new preset to `Name.toml.new`, ending with the line
-   `# end`, and flushes it to the flash;
-2. deletes `Name.toml`, if there is one;
-3. renames `Name.toml.new` to `Name.toml`.
+1. writes the new preset to `Name.toml.new` and closes it, which commits
+   it to the flash;
+2. renames `Name.toml.new` to `Name.toml`, which takes the place of the
+   old preset in one step.
 
-If power is lost partway, the next mount finishes or undoes the save.
-The `# end` line tells a complete `.new` file from one cut off while
-being written; a cut-off file can still be valid TOML, missing keys,
-so parsing alone cannot tell.
-- A complete `Name.toml.new` finishes the save: any `Name.toml` is
-  deleted and the `.new` file renamed.
-- An incomplete `Name.toml.new` is deleted, so the old preset, if any,
-  stays.
+`Name.toml` is therefore the old preset or the new one, whole, whenever
+the power is lost: the file system keeps both promises through a power
+loss ("File system" above). The host test `app/test/safe_file_test.cpp`
+runs these steps on the firmware's own LittleFS and cuts the power before
+and in the middle of every flash operation of several hundred saves.
 
-A saved file therefore ends with `# end`. The loader ignores it, like
-any comment, and a text that has the line already is saved without a
-second.
+What a power loss can leave is a `Name.toml.new`. The next mount removes
+it.
+
+The preset is not written straight to `Name.toml`: a new file gets its
+entry in the folder when it is created, so a power loss during the first
+save of a name would leave an empty preset under it.
 
 Over MIDI a file travels as a File Dump
 ([midi_schema.md](midi_schema.md), "File Dump"), and what is written that

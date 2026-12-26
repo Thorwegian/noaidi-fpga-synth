@@ -7,104 +7,67 @@
 #include "safe_file.hpp"
 
 #include <cstdio>
-#include <cstring>
 #include <dirent.h>
 #include <string_view>
-#include <sys/stat.h>
 #include <unistd.h>
+#include <vector>
+
+#include "safe_file_core.hpp"
 
 namespace safe_file {
 
 namespace {
 
-constexpr std::string_view end_line =
-        "# end\n"; // the last line of a complete .new file
-constexpr std::string_view new_suffix = ".new";
-
-bool ends_with(const std::string &s, std::string_view tail) {
-    return s.size() >= tail.size()
-           && s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
-}
-
-// Whether a .new file is complete: it ends with end_line.
-bool complete(const std::string &path) {
-    FILE *in = std::fopen(path.c_str(), "rb");
-    if (!in) {
-        return false;
+// The file system behind stdio and POSIX: the storage on the synth, the
+// computer's own in the host tests.
+struct PosixFiles {
+    bool write(const std::string &path, std::string_view text) {
+        FILE *out = std::fopen(path.c_str(), "w");
+        if (out == nullptr) {
+            return false;
+        }
+        const bool written =
+                std::fwrite(text.data(), 1, text.size(), out) == text.size()
+                && std::fflush(out) == 0 && fsync(fileno(out)) == 0;
+        return std::fclose(out) == 0 && written;
     }
-    char tail[end_line.size()];
-    long n  = static_cast<long>(end_line.size());
-    bool ok = std::fseek(in, -n, SEEK_END) == 0
-              && std::fread(tail, 1, end_line.size(), in) == end_line.size()
-              && std::string_view(tail, end_line.size()) == end_line;
-    std::fclose(in);
-    return ok;
-}
+
+    bool rename(const std::string &from, const std::string &to) {
+        return std::rename(from.c_str(), to.c_str()) == 0;
+    }
+
+    void remove(const std::string &path) {
+        std::remove(path.c_str());
+    }
+
+    std::vector<Entry> list(const std::string &folder) {
+        std::vector<Entry> entries;
+        DIR *d = opendir(folder.c_str());
+        if (d == nullptr) {
+            return entries;
+        }
+        while (const dirent *e = readdir(d)) {
+            const std::string_view name = e->d_name;
+            if (name != "." && name != "..") {
+                entries.push_back({std::string(name), e->d_type == DT_DIR});
+            }
+        }
+        closedir(d);
+        return entries;
+    }
+};
 
 } // namespace
 
 bool save(const std::string &path, const std::string &text,
           std::string &error) {
-    const std::string tmp = path + std::string(new_suffix);
-    FILE *out             = std::fopen(tmp.c_str(), "w");
-    if (!out) {
-        error = "cannot create " + tmp;
-        return false;
-    }
-    // A text that was read from a saved file has the line already.
-    const std::string_view end =
-            std::string_view(text).ends_with(end_line) ? "" : end_line;
-    bool ok = std::fwrite(text.data(), 1, text.size(), out) == text.size()
-              && std::fwrite(end.data(), 1, end.size(), out) == end.size()
-              && std::fflush(out) == 0 && fsync(fileno(out)) == 0;
-    ok = std::fclose(out) == 0 && ok;
-    if (!ok) {
-        std::remove(tmp.c_str());
-        error = "cannot write " + tmp + " (storage full?)";
-        return false;
-    }
-    std::remove(path.c_str()); // absent for a new file
-    if (std::rename(tmp.c_str(), path.c_str()) != 0) {
-        error = "cannot rename " + tmp;
-        return false;
-    }
-    return true;
+    PosixFiles files;
+    return save(files, path, text, error);
 }
 
 int recover(const std::string &dir) {
-    DIR *d = opendir(dir.c_str());
-    if (!d) {
-        return 0;
-    }
-    int repaired = 0;
-    while (dirent *e = readdir(d)) {
-        if (e->d_name[0] == '.') {
-            continue;
-        }
-        const std::string path = dir + "/" + e->d_name;
-        struct stat st;
-        if (stat(path.c_str(), &st) != 0) {
-            continue;
-        }
-        if (S_ISDIR(st.st_mode)) {
-            repaired += recover(path);
-            continue;
-        }
-        if (!ends_with(path, new_suffix)) {
-            continue;
-        }
-        if (complete(path)) { // finish the save
-            const std::string target =
-                    path.substr(0, path.size() - new_suffix.size());
-            std::remove(target.c_str());
-            std::rename(path.c_str(), target.c_str());
-        } else { // undo it: the old file stays
-            std::remove(path.c_str());
-        }
-        repaired++;
-    }
-    closedir(d);
-    return repaired;
+    PosixFiles files;
+    return recover(files, dir);
 }
 
 } // namespace safe_file
