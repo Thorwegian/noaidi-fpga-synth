@@ -22,6 +22,8 @@
 
 #include <stdint.h>
 
+#include "midi_out.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -37,12 +39,12 @@ void midi_sysex_received(const uint8_t *payload, uint8_t length,
                          uint8_t source);
 
 // What belongs to no part, and so to no CC, as the frames that set it, to
-// every output but the one `except` names (a midi_source_t;
-// MIDI_SOURCE_INTERNAL excepts none): their part of a state response, and
-// what the surfaces are told when one of them, or the console, changes it.
-// The effects scene is each send's effect and then its parameters.
-void midi_sysex_send_effects(uint8_t except);
-void midi_sysex_send_test_tone(uint8_t except);
+// their recipients (midi_out.h): their part of a state response, which is
+// for the surface that asked, and what the surfaces are told when one of
+// them, or the console, changes it. The effects scene is each send's effect
+// and then its parameters.
+void midi_sysex_send_effects(midi_recipients_t recipients);
+void midi_sysex_send_test_tone(midi_recipients_t recipients);
 
 #ifdef __cplusplus
 }

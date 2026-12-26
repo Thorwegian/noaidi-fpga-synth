@@ -144,10 +144,10 @@ int s_sub_id = -1;
 // knobs) live here beside the preset, and a loaded preset implies them.
 std::array<cc_map::Knobs, part_count> s_knobs{};
 
-// Parameter feedback: the preset as the CCs a surface shows, to every
-// output but the one `except` came through.
+// Parameter feedback: the preset as the CCs a surface shows, to their
+// recipients (midi_out.h).
 struct SyncTarget {
-    uint8_t except;
+    midi_recipients_t recipients;
     uint8_t channel;
 };
 void emit_cc(uint8_t cc, uint8_t value, void *user) {
@@ -156,23 +156,26 @@ void emit_cc(uint8_t cc, uint8_t value, void *user) {
             .status = static_cast<uint8_t>(0xB0 | target.channel),
             .len    = 2,
             .data   = {cc, value}};
-    midi_out_send(&message, target.except);
+    midi_out_send(&message, target.recipients);
 }
 // A part's preset to the surfaces, its CCs on its own channel.
-void sync_part(uint8_t channel, uint8_t except) {
-    SyncTarget target{except, channel};
+void sync_part(uint8_t channel, midi_recipients_t recipients) {
+    SyncTarget target{recipients, channel};
     cc_map::dump(part(channel), s_knobs[channel], emit_cc, &target);
 }
 
-void sync_surfaces(uint8_t except) {
+// The whole state: every part's preset, then what belongs to no part, the
+// effects' frames and the test tone's (midi_sysex.h).
+void sync_state(midi_recipients_t recipients) {
     for (uint8_t channel = 0; channel < part_count; ++channel) {
-        sync_part(channel, except);
+        sync_part(channel, recipients);
     }
+    midi_sysex_send_effects(recipients);
+    midi_sysex_send_test_tone(recipients);
 }
 
-// A state sync is every part's dump, then the effects' frames and the test
-// tone's (midi_sysex.h), queued in one go from above the sender's priority:
-// the queue holds it whole.
+// A state sync is queued in one go from above the sender's priority: the
+// queue holds it whole.
 static_assert(part_count * cc_map::dump_messages
                               + effects::sends * (1 + effects::param_count) + 1
                       <= MIDI_OUT_QUEUE_LENGTH,
@@ -321,7 +324,7 @@ void handle_midi(const midi_message_t *m, uint8_t source) {
         } else if (m->data[0] == 32) { // Bank Select LSB
             s_bank_lsb[ch] = m->data[1];
         } else if (handle_cc(ch, m->data[0], m->data[1])) {
-            midi_out_send(m, source);
+            midi_out_send(m, midi_out_all_but(source));
         }
         break;
     case 0xC0:
@@ -359,7 +362,8 @@ void apply_preset(uint8_t channel, const preset_t *p, int64_t now) {
     commit();
     s_edited     = false;
     s_last_flush = now;
-    sync_part(channel, MIDI_SOURCE_INTERNAL); // the surfaces follow the change
+    // the surfaces follow the change
+    sync_part(channel, midi_out_all_but(MIDI_SOURCE_INTERNAL));
 }
 
 void handle_preset_request(const preset_request_t *r, int64_t now) {
@@ -448,9 +452,9 @@ void program_change(uint8_t channel, uint8_t program) {
 
 } // namespace
 
-// The console's `sync`: the voice task sends the preset to the surfaces, in
-// order with the MIDI it is handling. On the bus like a surface's own
-// request (ble_midi publishes the same when a central subscribes).
+// The console's `sync`: the voice task sends the whole state to every
+// surface, in order with the MIDI it is handling. On the bus like a
+// surface's own request, which is answered to that surface alone.
 void voice_alloc_sync(void) {
     evt_t evt{};
     evt.kind   = EVT_SYNC;
@@ -497,9 +501,12 @@ void voice_alloc_task(void *) {
             } else if (evt.kind == EVT_PRESET) {
                 handle_preset_request(&evt.preset, esp_timer_get_time());
             } else if (evt.kind == EVT_SYNC) {
-                sync_surfaces(MIDI_SOURCE_INTERNAL);
-                midi_sysex_send_effects(MIDI_SOURCE_INTERNAL);
-                midi_sysex_send_test_tone(MIDI_SOURCE_INTERNAL);
+                // A surface's state request is answered to that surface:
+                // the others did not ask. The console's `sync` is the
+                // player's order to tell them all.
+                sync_state(evt.source == MIDI_SOURCE_INTERNAL
+                                   ? midi_out_all_but(MIDI_SOURCE_INTERNAL)
+                                   : midi_out_only(evt.source));
             }
         } else {
             busy_since = esp_timer_get_time(); // queue empty → we blocked

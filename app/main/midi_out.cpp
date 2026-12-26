@@ -49,8 +49,8 @@ constexpr int retry_limit = 40;
 
 struct Outgoing {
     midi_message_t message;
-    uint8_t except; // the source not to send it to
-    bool sysex;     // raw holds a complete F0..F7 frame
+    midi_recipients_t recipients;
+    bool sysex; // raw holds a complete F0..F7 frame
     uint8_t raw_len;
     std::array<uint8_t, 16> raw;
 };
@@ -151,16 +151,16 @@ std::span<const uint8_t> wire_bytes(const Outgoing &outgoing,
 }
 
 // The wired surfaces take each message as it is, with no timestamp framing:
-// the USB MIDI port, which skips what came from it, and the WebSocket port,
-// which skips the one connection a message came through (it knows which
-// from the source).
+// the USB MIDI port, and the WebSocket port, which works out which of its
+// connections the message is for.
 void send_wired(const Outgoing &outgoing) {
     std::array<uint8_t, 3> scratch;
     const std::span<const uint8_t> bytes = wire_bytes(outgoing, scratch);
-    if (outgoing.except != MIDI_SOURCE_USB && usb_midi_connected()) {
+    if (midi_out_reaches(outgoing.recipients, MIDI_SOURCE_USB)
+        && usb_midi_connected()) {
         usb_midi_send(bytes.data(), bytes.size());
     }
-    websocket_midi::send(bytes, outgoing.except);
+    websocket_midi::send(bytes, outgoing.recipients);
 }
 
 // Sends what the packet holds, if anything, and begins the next.
@@ -187,7 +187,7 @@ void midi_out_task(void *) {
         bool more = true;
         while (more) {
             send_wired(item);
-            if (ble && item.except != MIDI_SOURCE_BLE) {
+            if (ble && midi_out_reaches(item.recipients, MIDI_SOURCE_BLE)) {
                 if (item.sysex) {
                     flush(packet);
                     if (!packet.add_raw(item.raw.data(), item.raw_len)) {
@@ -212,8 +212,8 @@ void midi_out_task(void *) {
 } // namespace
 
 void midi_out_init(void) {
-    // In the PSRAM: 1024 messages of 23 bytes, read and written by tasks
-    // alone.
+    // In the PSRAM: read and written by tasks alone, one message after
+    // the other.
     s_queue = xQueueCreateWithCaps(MIDI_OUT_QUEUE_LENGTH, sizeof(Outgoing),
                                    MALLOC_CAP_SPIRAM);
     if (s_queue == nullptr) {
@@ -227,27 +227,29 @@ void midi_out_init(void) {
     }
 }
 
-void midi_out_send_sysex(const uint8_t *bytes, uint8_t length, uint8_t except) {
+void midi_out_send_sysex(const uint8_t *bytes, uint8_t length,
+                         midi_recipients_t recipients) {
     Outgoing item{};
     if (s_queue == nullptr || length == 0 || length > item.raw.size()) {
         return;
     }
-    item.except  = except;
-    item.sysex   = true;
-    item.raw_len = length;
+    item.recipients = recipients;
+    item.sysex      = true;
+    item.raw_len    = length;
     std::copy_n(bytes, length, item.raw.begin());
     if (xQueueSend(s_queue, &item, 0) != pdTRUE) {
         ++s_dropped;
     }
 }
 
-void midi_out_send(const midi_message_t *message, uint8_t except) {
+void midi_out_send(const midi_message_t *message,
+                   midi_recipients_t recipients) {
     if (s_queue == nullptr) {
         return;
     }
     Outgoing item{};
-    item.message = *message;
-    item.except  = except;
+    item.message    = *message;
+    item.recipients = recipients;
     if (xQueueSend(s_queue, &item, 0) != pdTRUE) {
         ++s_dropped; // never block a producer
     }

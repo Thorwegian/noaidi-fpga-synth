@@ -7,7 +7,8 @@ and what comes back.
 The port (app/main/websocket_midi.hpp) is at ws://10.98.76.54/midi, on the
 network the synth is on its socket marked USB. A binary frame carries whole
 MIDI messages. Each connection is a MIDI source of its own: a change made on
-one panel reaches the others and never comes back to its own, and what
+one panel reaches the others and never comes back to its own, the answer to
+a state request goes to the panel that asked and to nobody else, and what
 leaves for a panel is gathered into at most fifty frames a second.
 
 As in usb_midi_pass.py, the link is proven by the firmware's own voice table
@@ -324,11 +325,31 @@ def main():
           "%d of %d, the last %.0f ms behind" %
           (len(values), len(burst), lags[-1] if lags else 0))
 
+    # A reply is for the one that asked.
+    one.bytes(0.3)
+    two.bytes(0.3)
+    one.send(STATE_REQUEST)
+    answer = one.bytes(3.0)
+    check("a state request's answer goes to the panel that asked",
+          len(answer) == len(state), "%d bytes" % len(answer))
+    unasked = two.bytes(0.3)
+    check("and not to the other panel", unasked == b"",
+          "%d bytes" % len(unasked))
+
     # The other surfaces.
     port = args.port or find_synth_rawmidi()
     if port is None:
         print("SKIP the USB MIDI port: no synth on the sequencer")
     else:
+        reader = subprocess.Popen(["amidi", "-p", port, "-d"],
+                                  stdout=subprocess.PIPE, text=True)
+        time.sleep(0.3)
+        one.send(STATE_REQUEST)
+        one.bytes(3.0)
+        reader.terminate()
+        heard = reader.communicate()[0].split()
+        check("nor to the USB MIDI port", not heard,
+              "%d bytes" % len(heard))
         reader = subprocess.Popen(["amidi", "-p", port, "-d"],
                                   stdout=subprocess.PIPE, text=True)
         time.sleep(0.3)

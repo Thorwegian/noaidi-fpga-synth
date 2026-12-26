@@ -47,6 +47,12 @@ kept. A producer never blocks: a full queue drops and counts. A free
 UART's TX pin is the wired MIDI OUT when the board has the driver, a
 second output on the same queue.
 
+Every message is queued with who it is for (`midi_recipients_t`,
+`midi_out.h`). A change of state is for every output but the one it came
+through, so a surface never hears itself. A reply is for the output of the
+surface that asked, alone: a state request is answered to its sender, and
+the other surfaces hear nothing of it.
+
 ## synth model
 
 `voice_alloc.cpp`. Subscribes to MIDI events and plays the sound engine with
@@ -388,10 +394,11 @@ To the firmware each connection is a MIDI port like the others. It has a
 parser of its own and publishes under a source of its own
 (`MIDI_SOURCE_WEBSOCKET` and the three after it: four panels at once, a fifth
 is refused before the handshake). `midi_out` hands every message that leaves
-to the port, which queues it for every connection but the one it came
+to the port, which queues a change for every connection but the one it came
 through, so two panels follow each other and neither hears itself. A panel
 asks for the whole state as any surface does, with the SysEx state request
-(`midi_schema.md`).
+(`midi_schema.md`), and the answer is queued for that panel's connection
+alone.
 
 What leaves for a connection gathers for up to 20 ms and goes as one frame:
 at most fifty frames a second on each, and a lone change leaves at once. A

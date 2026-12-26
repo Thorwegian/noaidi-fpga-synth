@@ -30,14 +30,17 @@
 
 #include "esp_http_server.h"
 
+#include "midi_out.h"
+
 namespace websocket_midi {
 
 // Offer the port on the HTTP server, at /midi. Call once.
 void init(httpd_handle_t server);
 
-// One whole MIDI message for every connection but the one it came through:
-// `except` is the message's midi_source_t. For the MIDI outputs' task
-// (midi_out.cpp); nothing happens before init().
-void send(std::span<const uint8_t> message, uint8_t except);
+// One whole MIDI message for the connections among its recipients
+// (midi_out.h): every one but the one it came through, or the one that
+// asked. For the MIDI outputs' task (midi_out.cpp); nothing happens before
+// init().
+void send(std::span<const uint8_t> message, midi_recipients_t recipients);
 
 } // namespace websocket_midi

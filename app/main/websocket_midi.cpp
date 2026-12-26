@@ -233,12 +233,14 @@ void init(httpd_handle_t server) {
     }
 }
 
-void send(std::span<const uint8_t> message, uint8_t except) {
+void send(std::span<const uint8_t> message, midi_recipients_t recipients) {
     if (sender == nullptr) {
         return;
     }
     const std::lock_guard lock(port_mutex);
-    const auto queued = port.queue(message, connection_of(except));
+    const auto queued =
+            port.queue(message, Recipients{connection_of(recipients.source),
+                                           recipients.alone});
 
     lost_messages += queued.lost;
     if (queued.taken > 0) {

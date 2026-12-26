@@ -38,7 +38,10 @@ extern "C" {
 typedef enum {
     EVT_MIDI = 1,
     EVT_PRESET, // a preset request to voice_alloc (voice_alloc.h)
-    EVT_SYNC, // voice_alloc is asked to send the preset and the effects scene to the surfaces
+    // voice_alloc is asked for the whole state: by a surface (its source),
+    // which is answered alone, or by the console (MIDI_SOURCE_INTERNAL),
+    // which has every surface told
+    EVT_SYNC,
 } evt_kind_t;
 
 // Where a MIDI event came from. The outputs send a state change to every

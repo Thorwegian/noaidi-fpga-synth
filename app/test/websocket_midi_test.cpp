@@ -4,7 +4,8 @@
 // License: CERN-OHL-S v2
 //
 //   1. connections open in order, and a full port opens no more
-//   2. a message reaches every open connection but the one it came through
+//   2. a change reaches every open connection but the one it came
+//      through, and a reply the one that asked alone
 //   3. what gathers for a connection leaves as one frame, the messages
 //      whole and in order, and the next frame starts empty
 //   4. a frame with no room loses the message whole, and that connection
@@ -33,7 +34,8 @@ void check(bool ok, const char *what) {
 
 constexpr std::size_t connections    = 3;
 constexpr std::size_t frame_capacity = 8;
-using Port  = websocket_midi::Port<connections, frame_capacity>;
+using Port = websocket_midi::Port<connections, frame_capacity>;
+using websocket_midi::Recipients;
 using Bytes = std::vector<uint8_t>;
 
 const Bytes cutoff        = {0xB0, 74, 100};
@@ -74,20 +76,28 @@ int main() {
     check(port.open() == std::nullopt, "a full port opens no more");
 
     // 2. Who a message reaches.
-    check(taken(port.queue(cutoff, 1), 2),
+    check(taken(port.queue(cutoff, Recipients::all_but(1)), 2),
           "a message from connection 1 is taken by the two others");
     check(frame_of(port, 0) == cutoff && frame_of(port, 2) == cutoff,
           "it reaches the other connections");
     check(frame_of(port, 1).empty(), "and not the one it came through");
-    check(taken(port.queue(cutoff, std::nullopt), 3)
+    check(taken(port.queue(cutoff, Recipients::all_but(std::nullopt)), 3)
                   && frame_of(port, 0) == cutoff && frame_of(port, 1) == cutoff
                   && frame_of(port, 2) == cutoff,
           "a message from elsewhere reaches every connection");
+    check(taken(port.queue(cutoff, Recipients::only(1)), 1)
+                  && frame_of(port, 1) == cutoff && frame_of(port, 0).empty()
+                  && frame_of(port, 2).empty(),
+          "a reply reaches the connection that asked, and no other");
+    check(taken(port.queue(cutoff, Recipients::only(std::nullopt)), 0)
+                  && frame_of(port, 0).empty() && frame_of(port, 1).empty()
+                  && frame_of(port, 2).empty(),
+          "a reply to another port's surface reaches none");
 
     // 3. Frames.
-    port.queue(cutoff, std::nullopt);
-    port.queue(program, std::nullopt);
-    port.queue(resonance, std::nullopt);
+    port.queue(cutoff, Recipients::all_but(std::nullopt));
+    port.queue(program, Recipients::all_but(std::nullopt));
+    port.queue(resonance, Recipients::all_but(std::nullopt));
     check(frame_of(port, 0) == joined({cutoff, program, resonance}),
           "the messages leave as one frame, whole and in order");
     check(frame_of(port, 0).empty(), "the next frame starts empty");
@@ -96,33 +106,36 @@ int main() {
 
     // 4. No room.
     frame_of(port, 2);
-    port.queue(cutoff, 0);
-    port.queue(cutoff, 0);
-    const Port::Queued crowded = port.queue(resonance, std::nullopt);
+    port.queue(cutoff, Recipients::all_but(0));
+    port.queue(cutoff, Recipients::all_but(0));
+    const Port::Queued crowded =
+            port.queue(resonance, Recipients::all_but(std::nullopt));
     check(crowded.lost == 2 && crowded.taken == 1,
           "two connections have no room for a third message");
     check(frame_of(port, 1) == joined({cutoff, cutoff})
                   && frame_of(port, 2) == joined({cutoff, cutoff}),
           "they keep what they held, and no part of the message");
     check(frame_of(port, 0) == resonance, "the connection with room has it");
-    check(taken(port.queue(program, std::nullopt), 3)
-                  && taken(port.queue(state_request, std::nullopt), 3)
+    check(taken(port.queue(program, Recipients::all_but(std::nullopt)), 3)
+                  && taken(port.queue(state_request,
+                                      Recipients::all_but(std::nullopt)),
+                           3)
                   && frame_of(port, 0) == joined({program, state_request}),
           "a frame filled to the last byte is not a loss");
 
     // 5. Closing.
     frame_of(port, 1);
     frame_of(port, 2);
-    port.queue(cutoff, std::nullopt);
+    port.queue(cutoff, Recipients::all_but(std::nullopt));
     port.close(1);
     check(!port.is_open(1) && port.is_open(0) && port.is_open(2),
           "a connection closes, the others stay");
     check(frame_of(port, 1).empty(), "what waited for it is gone");
-    check(taken(port.queue(resonance, std::nullopt), 2)
+    check(taken(port.queue(resonance, Recipients::all_but(std::nullopt)), 2)
                   && frame_of(port, 1).empty(),
           "a closed connection gets nothing, and that is not a loss");
     Port empty;
-    check(taken(empty.queue(cutoff, std::nullopt), 0),
+    check(taken(empty.queue(cutoff, Recipients::all_but(std::nullopt)), 0),
           "with no connection open nobody takes a message");
     check(frame_of(port, 0) == joined({cutoff, resonance}),
           "the open ones go on");

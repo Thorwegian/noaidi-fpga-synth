@@ -120,7 +120,7 @@ void midi_log_task(void *) {
             log_midi_event(evt.midi, evt.source);
             break;
         case EVT_SYNC:
-            std::printf("sync      the preset goes out as CCs  %s\n",
+            std::printf("sync      the state goes out, asked for by  %s\n",
                         source_name(evt.source));
             break;
         default:

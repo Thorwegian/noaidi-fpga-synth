@@ -217,7 +217,7 @@ int cmd_effects(int argc, char **argv) {
     }
     if (argc != 1) {
         // The surfaces show what the console set.
-        midi_sysex_send_effects(MIDI_SOURCE_INTERNAL);
+        midi_sysex_send_effects(midi_out_all_but(MIDI_SOURCE_INTERNAL));
     }
     print_scene();
     return 0;

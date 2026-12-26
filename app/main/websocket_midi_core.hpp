@@ -5,8 +5,9 @@
 // License: CERN-OHL-S v2
 //
 // The port (websocket_midi.hpp) has a fixed number of connections. A MIDI
-// message that leaves the synth is queued for every open connection but the
-// one it came through, and what has gathered for a connection leaves as one
+// message that leaves the synth is queued for the open connections it is
+// for: a change of state for every one but the one it came through, a reply
+// for the one that asked. What has gathered for a connection leaves as one
 // frame: whole messages, end to end.
 //
 // Pure logic, with no socket and no task in it, so that the host can test
@@ -23,6 +24,27 @@
 #include <vector>
 
 namespace websocket_midi {
+
+// The connections a message is for: every one but `connection`, or
+// `connection` alone. With no connection named (the message came through
+// another port, or is for another port's surface) that is all of them, or
+// none.
+struct Recipients {
+    std::optional<std::size_t> connection;
+    bool alone;
+
+    static constexpr Recipients all_but(std::optional<std::size_t> connection) {
+        return {connection, false};
+    }
+
+    static constexpr Recipients only(std::optional<std::size_t> connection) {
+        return {connection, true};
+    }
+
+    constexpr bool include(std::size_t candidate) const {
+        return alone ? connection == candidate : connection != candidate;
+    }
+};
 
 // Connections: how many panels the port serves at once. FrameCapacity: the
 // most bytes one frame carries.
@@ -58,16 +80,15 @@ public:
         std::size_t lost  = 0;
     };
 
-    // One whole MIDI message for every open connection but `except`. A
-    // connection with no room for it loses the message whole, never a part
-    // of it.
-    Queued queue(std::span<const uint8_t> message,
-                 std::optional<std::size_t> except) {
+    // One whole MIDI message for the open connections among its
+    // recipients. A connection with no room for it loses the message whole,
+    // never a part of it.
+    Queued queue(std::span<const uint8_t> message, Recipients recipients) {
         Queued queued;
         for (std::size_t connection = 0; connection < Connections;
              ++connection) {
             std::optional<std::vector<uint8_t>> &frame = waiting_[connection];
-            if (!frame || connection == except) {
+            if (!frame || !recipients.include(connection)) {
                 continue;
             }
             if (frame->size() + message.size() > FrameCapacity) {

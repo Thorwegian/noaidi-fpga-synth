@@ -27,10 +27,11 @@ constexpr const char *tag = "midi_sysex";
 constexpr uint8_t signature[]      = {0x7D, 0x4E, 0x4F};
 constexpr uint8_t signature_length = sizeof signature;
 
-// One of the synth's own frames to every output but `except`: F0, the
-// signature, the op and its fields, F7.
+// One of the synth's own frames to its recipients: F0, the signature, the
+// op and its fields, F7.
 template <std::size_t N>
-void send_frame(const std::array<uint8_t, N> &body, uint8_t except) {
+void send_frame(const std::array<uint8_t, N> &body,
+                midi_recipients_t recipients) {
     std::array<uint8_t, 1 + signature_length + N + 1> frame;
     auto at = frame.begin();
     *at++   = 0xF0;
@@ -38,7 +39,7 @@ void send_frame(const std::array<uint8_t, N> &body, uint8_t except) {
     at      = std::copy(body.begin(), body.end(), at);
     *at     = 0xF7;
     midi_out_send_sysex(frame.data(), static_cast<uint8_t>(frame.size()),
-                        except);
+                        recipients);
 }
 
 bool ours(const uint8_t *payload, uint8_t length) {
@@ -86,7 +87,7 @@ void midi_sysex_received(const uint8_t *payload, uint8_t length,
         // A selection loads the effect's defaults and can take the Reverb
         // from the other send: every surface is told the scene, the one that
         // asked too.
-        midi_sysex_send_effects(MIDI_SOURCE_INTERNAL);
+        midi_sysex_send_effects(midi_out_all_but(MIDI_SOURCE_INTERNAL));
         break;
     }
     case MIDI_SYSEX_OP_EFFECT_PARAM: {
@@ -109,7 +110,7 @@ void midi_sysex_received(const uint8_t *payload, uint8_t length,
                                            static_cast<uint8_t>(send),
                                            static_cast<uint8_t>(param),
                                            static_cast<uint8_t>(value)}),
-                   source);
+                   midi_out_all_but(source));
         break;
     }
     case MIDI_SYSEX_OP_TEST_TONE: {
@@ -121,7 +122,7 @@ void midi_sysex_received(const uint8_t *payload, uint8_t length,
         }
         engine_link_test_tone(payload[signature_length + 1] != 0);
         // The other surfaces show what this one set.
-        midi_sysex_send_test_tone(source);
+        midi_sysex_send_test_tone(midi_out_all_but(source));
         break;
     }
     default:
@@ -131,13 +132,13 @@ void midi_sysex_received(const uint8_t *payload, uint8_t length,
     }
 }
 
-void midi_sysex_send_effects(uint8_t except) {
+void midi_sysex_send_effects(midi_recipients_t recipients) {
     for (int send = 0; send < effects::sends; ++send) {
         send_frame(std::to_array<uint8_t>(
                            {MIDI_SYSEX_OP_EFFECT_SELECT,
                             static_cast<uint8_t>(send + 1),
                             static_cast<uint8_t>(effects_get_effect(send))}),
-                   except);
+                   recipients);
         for (int param = 0; param < effects::param_count; ++param) {
             send_frame(std::to_array<uint8_t>(
                                {MIDI_SYSEX_OP_EFFECT_PARAM,
@@ -145,15 +146,15 @@ void midi_sysex_send_effects(uint8_t except) {
                                 static_cast<uint8_t>(param),
                                 static_cast<uint8_t>(
                                         effects_get_param(send, param))}),
-                       except);
+                       recipients);
         }
     }
 }
 
-void midi_sysex_send_test_tone(uint8_t except) {
+void midi_sysex_send_test_tone(midi_recipients_t recipients) {
     send_frame(std::to_array<uint8_t>(
                        {MIDI_SYSEX_OP_TEST_TONE,
                         static_cast<uint8_t>(
                                 engine_link_test_tone_is_on() ? 1 : 0)}),
-               except);
+               recipients);
 }

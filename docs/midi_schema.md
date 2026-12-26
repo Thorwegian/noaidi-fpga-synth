@@ -162,10 +162,13 @@ the way a hardware synth's panel does.
   performance, not state, and are never sent on (no THRU, and a surface
   never hears itself). What the wheel moves and by how much (CC 3, CC 9)
   is the preset's, and is sent.
-- **Where.** Every MIDI output the synth has: MIDI over BLE, the USB MIDI
-  port and each connection of the MIDI port over a WebSocket
+- **Where.** A change of state goes to every MIDI output the synth has but
+  the one it came through: MIDI over BLE, the USB MIDI port and each
+  connection of the MIDI port over a WebSocket
   (`firmware_architecture.md`); the wired MIDI OUT on a free UART's TX pin
-  when the board has it.
+  when the board has it. A reply goes to the output of the surface that
+  asked, alone: the answer to a state request is for the one that sent it,
+  and the others, which did not ask, hear nothing of it.
 - **What a value reads back as.** Each CC's law inverted: the knob value
   whose law lands nearest the field, the exact one where it exists (a
   7-bit knob into a 4-way switch reads back as the switch's position,
@@ -202,7 +205,7 @@ engine link can do, addressable from a sequencer):
 | 0x01 | partial, word, w32 | partial parameter write (rides the page swap) |
 | 0x02 | register, w32 | register or sink-word write (queued, applied at the swap) |
 | 0x03 | pc, w36 | CSP program word write (while the CSP is held) |
-| 0x10 | — | **state request** (implemented): the synth sends the whole preset as CCs to every output, the asker's included ("Parameter feedback" above), then the effects scene as `0x20` and `0x21` frames and the test tone as a `0x30` frame (they belong to no part, so no CC carries them); the O.S.C. runner sends it after it links, the panel's SYNC button too |
+| 0x10 | — | **state request** (implemented): the synth answers the surface that asked, on the output the request came through and no other, with every part's preset as CCs ("Parameter feedback" above), then the effects scene as `0x20` and `0x21` frames and the test tone as a `0x30` frame (they belong to no part, so no CC carries them); the O.S.C. runner sends it after it links, the panel's SYNC button too |
 | 0x20 | send (1..2), effect (0..3) | **effect select**: the send's slot runs the effect — 0 off, 1 delay, 2 reverb, 3 chorus; selecting loads the effect's defaults (Delay: 1/4 left, 1/8 right, feedback 0.35; Reverb: decay 1.50 s; Chorus: 0.60 Hz). There is one Reverb: a send that selects it takes it from the send that has it, whose slot goes off. The synth then sends the whole effects scene, both sends' `0x20` and `0x21` frames, to every surface, the asking one too: the defaults and the other send's slot are news to all of them |
 | 0x21 | send (1..2), param (0..7), value (0..127) | **effect parameter**: Delay 0 time left, 1 time right (division index 0..9), 2 feedback (0..127 → 0..0.95), 3 low-pass and 4 high-pass of its loop; Reverb 0 decay (0.3..2.0 s), 1 low-pass, 2 high-pass; a low-pass is 500 Hz..20 kHz and a high-pass 20 Hz..2 kHz, both logarithmic; Chorus 0 rate (0..127 → 0.05..2.0 Hz). The synth sends the frame on to every other surface |
 | 0x30 | on (0..1) | **test tone**: 1 puts the gateware's full-scale 1500 Hz sine on both outputs in place of everything the synth plays, 0 takes it off (64-sample period at 96 kHz — midband so coupling caps don't skew it; lands exactly on bin 32 of a 1024-pt FFT at 48 kHz). Test infrastructure, not a musical control. The synth sends the frame on to every other surface, and it is part of a state response |
