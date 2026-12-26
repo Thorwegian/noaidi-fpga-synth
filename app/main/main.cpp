@@ -31,13 +31,20 @@
 #include "usb_device.hpp"
 #include "usb_network.hpp"
 #include "http_server.hpp"
+#include "ram_ledger.hpp"
 #include "case_light.h"
 #include "tdm_link.h"
 
 extern "C" void app_main(void) {
+    // What each step below takes of the two kinds of RAM is kept, a mark a
+    // step, for the console's `mem start` (ram_ledger.hpp). The first is
+    // what the system's own tasks had taken before this function ran.
+    ram_ledger::mark("the system");
+
     // The serial console next: from here on stdout and ESP_LOG print
     // through it (console.h).
     console_init();
+    ram_ledger::mark("console");
 
     // Boot banner: WHICH build is running (NOAIDI_BUILD is the branch and
     // commit from app/CMakeLists.txt, date/time is the compile).
@@ -78,14 +85,20 @@ extern "C" void app_main(void) {
 
     // Preset storage: mount before anything loads a preset.
     storage_init();
+    ram_ledger::mark("storage");
 
     // Event bus first, then the consumers that subscribe to it; the outputs
     // (parameter feedback) before anything can ask them to send.
     event_bus_init();
+    ram_ledger::mark("event bus");
     midi_out_init();
+    ram_ledger::mark("MIDI out");
     midi_log_init();
+    ram_ledger::mark("MIDI log");
     midi_clock_init();
+    ram_ledger::mark("MIDI clock");
     effects_init();
+    ram_ledger::mark("effects");
 
     // The synth as a USB device on the socket marked USB (usb_device.hpp): a
     // MIDI port, a network adapter and a sound card. Its own channel, the
@@ -95,25 +108,33 @@ extern "C" void app_main(void) {
     // the network interface come first, since the host's first bytes go to
     // them; the sound card's streams carry nothing until the TDM bus runs.
     usb_midi_init();
+    ram_ledger::mark("USB MIDI");
     usb_network::init();
+    ram_ledger::mark("USB network");
     usb_audio::init();
+    ram_ledger::mark("USB audio");
     usb_device::init();
+    ram_ledger::mark("USB device");
 
     // The page a browser gets over that network (http_server.hpp).
     http_server::init();
+    ram_ledger::mark("HTTP server");
 
     // The light in the case, as soon as there is a console to register its
     // command with: it needs neither the FPGA nor the engine, and a synth
     // that is switched on should light up before it has finished booting.
     case_light_init();
+    ram_ledger::mark("case light");
 
     // The pins are the base board's (docs/pins.md in the KiCad repository).
 
     // din1, the first DIN input: UART1 RX on GPIO18.
     midi_din1_init(18);
+    ram_ledger::mark("DIN 1");
 
     // din2, the second DIN input: UART2 RX on GPIO1.
     midi_din2_init(1);
+    ram_ledger::mark("DIN 2");
 
     // SPI2 on its own IO_MUX pins. 10 MHz: at 1 MHz a note-on's
     // 32 dwords (~130 us each) would blow the engine's 1 ms tick.
@@ -127,6 +148,7 @@ extern "C" void app_main(void) {
     // The link in nines, checked as tb_spi_bus.sv checks the slave, so that
     // firmware and RTL agree on the same evidence.
     spi_link_boot_check();
+    ram_ledger::mark("SPI link");
 
     // ── The synth proper ────────────────────────────────────────────
     // voice_alloc makes the sound engine and starts the engine link with it,
@@ -135,13 +157,16 @@ extern "C" void app_main(void) {
     // parameters and notes.
     std::printf("=== voice concept: 32 voices x 8 partials, 16 parts ===\n");
     voice_alloc_init();
+    ram_ledger::mark("sound engine");
 
     // The TDM bus to the FPGA: the audio side, this chip the slave of the
     // FPGA's bit clock and word select (tdm_link.cpp). The console's `tdm`
     // shows what arrives.
     tdm_link_init();
+    ram_ledger::mark("audio link");
 
     midi_in_start(); // subscribers are registered: start publishing
+    ram_ledger::mark("MIDI in");
     // NVS holds the BLE bonds. A full or version-mismatched partition is
     // erased and reinitialized: it only ever holds settings.
     esp_err_t nvs = nvs_flash_init();
@@ -151,7 +176,9 @@ extern "C" void app_main(void) {
         nvs = nvs_flash_init();
     }
     ESP_ERROR_CHECK(nvs);
+    ram_ledger::mark("settings store");
     ble_midi_init(); // MIDI over BLE: advertise "Noaidi" (standard MIDI service)
+    ram_ledger::mark("Bluetooth");
 #if CONFIG_NOAIDI_STRESS_TEST
     stress_test_start(); // synthetic MIDI flood; off by default
 #endif
@@ -159,4 +186,5 @@ extern "C" void app_main(void) {
     // marker - keep the prefix if this line ever changes.
     std::printf("play the keyboard\n");
     cli_init(); // console commands and status bar
+    ram_ledger::mark("console commands");
 }

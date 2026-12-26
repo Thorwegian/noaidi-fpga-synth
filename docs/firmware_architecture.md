@@ -222,6 +222,41 @@ which queues it with the MIDI events, so a load lands between two
 events, never in the middle of one; `voice_alloc_get_preset()` copies the
 active preset out the same way.
 
+## The two kinds of RAM
+
+The ESP32-S3 has its own RAM and, on the module, 8 MB of PSRAM. They are one
+heap to `malloc()` and two to the firmware, because they run out apart:
+
+- **The chip's own RAM** is fast and scarce. Some things can come from
+  nowhere else: a task's stack (unless the task never touches the flash),
+  FreeRTOS's queues and semaphores, the Bluetooth controller, the USB
+  controller's buffers, lwIP's sockets. When it is gone the heap still shows
+  megabytes free and those are what fails: a connection is refused, a
+  Bluetooth packet finds no buffer.
+- **The PSRAM** is large and slower: every access goes through the cache.
+
+So the rule for what goes where is by how often a thing is touched, not by
+whose it is. Small data that a computation works on (state variables, the
+array a transform runs in) stays in the chip's own RAM. Large data that is
+read or written now and then, or from one end to the other (buffers, queues,
+histories, tables, a program's image), goes to the PSRAM. What is touched
+very rarely could go to the file system, and does not while the PSRAM has
+room.
+
+What tells the two apart on a running synth:
+
+- `mem` on the console prints them on a line each: what is free, the least
+  that has been free since boot, and the largest block left in one piece.
+- `mem start` prints what each step of the start took of each. `app_main()`
+  marks every step as it ends (`ram_ledger.hpp`; the ledger itself is
+  `ram_ledger_core.hpp`, tested on the host), and a mark prints and
+  allocates nothing.
+- `tasks` prints each task's stack: its size and how much of it has never
+  been used.
+- `tools/lab/ram_profile.py` reads all three and adds what happens after the
+  start and under use: the free RAM once a second, and after a page load,
+  open panels, a state request, a chord and a preset load.
+
 ## Console
 
 `console` owns the firmware's console channel: UART0 at 115200, the module's

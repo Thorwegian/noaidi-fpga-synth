@@ -36,8 +36,14 @@ working that hard.
 - **Banks:** `bank` lists the banks, `bank <n>` a bank's programs;
   `bank add|insert|rm|new|del|build` edit `banks.toml` (see
   [storage_format.md](storage_format.md) "Banks").
-- **System:** `info` (firmware, gateware, chip, MAC, reset reason), `mem` (heap),
-  `tasks` (FreeRTOS tasks: state, priority, stack headroom, CPU),
+- **System:** `info` (firmware, gateware, chip, MAC, reset reason), `mem`
+  (the RAM: the whole heap, then the chip's own RAM and the PSRAM apart,
+  each with what is free, the least that has been free since boot and the
+  largest block left in one piece), `mem start` (what each step of the
+  start took of the two, see
+  [firmware_architecture.md](firmware_architecture.md) "The two kinds of
+  RAM"), `tasks` (FreeRTOS tasks: state, priority, the stack that was never
+  used and the stack's size, CPU),
   `uptime`, `df` (storage space), `log <tag|*> <level>`, `reboot`,
   `ble`, `sync` (send the preset as CCs to the surfaces, as a Program
   Change does, and the effects scene as SysEx), `help`.

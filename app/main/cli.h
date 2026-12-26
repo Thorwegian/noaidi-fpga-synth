@@ -5,7 +5,7 @@
 //
 // The developers' shell on the console (console.h): files (cd, pwd, ls,
 // mkdir, rmdir, rm), presets (load, save, init, preset), ble and help in
-// cli.cpp; banks in cli_banks.cpp; system commands in cli_system.c. Paths are absolute from the
+// cli.cpp; banks in cli_banks.cpp; system commands in cli_system.cpp. Paths are absolute from the
 // storage root ("/Presets/User") or relative to the working folder,
 // which the prompt shows, and are taken literally: save writes any
 // file, since this shell is for developers, factory presets included.
@@ -21,7 +21,7 @@ extern "C" {
 // console_init(), storage_init() and voice_alloc_init().
 void cli_init(void);
 
-// The system commands (cli_system.c); cli_init() calls it.
+// The system commands (cli_system.cpp); cli_init() calls it.
 void cli_system_init(void);
 
 // The CSP's commands (cli_csp.cpp): peek and poke at its registers.
