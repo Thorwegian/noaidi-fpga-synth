@@ -111,6 +111,69 @@ button:hover:enabled {
     color: color-mix(in srgb, var(--text) 35%, transparent);
 }
 
+/* A menu's list. Where the browser lets the page draw it (appearance:
+   base-select) it is the panel's own: on the surface, the entry under the
+   pointer raised, the chosen one lit as a chosen page is. Elsewhere the
+   browser draws the list, on a ground of its own choosing that a select
+   without a ground does not set, so the entries carry the panel's ground
+   and text themselves. */
+option {
+    background-color: var(--surface);
+    color: var(--text);
+}
+
+@supports (appearance: base-select) {
+    select,
+    ::picker(select) {
+        appearance: base-select;
+    }
+
+    select {
+        align-items: center;
+    }
+
+    /* The arrow, drawn as the steppers' are: two strokes. */
+    select::picker-icon {
+        content: "";
+        width: 0.4rem;
+        height: 0.4rem;
+        margin: 0 0.125rem 0.2rem auto;
+        border: solid currentColor;
+        border-width: 0 0.125rem 0.125rem 0;
+        rotate: 45deg;
+    }
+
+    ::picker(select) {
+        margin: 0.25rem 0;
+        padding: 0.25rem;
+        border: 1px solid var(--line);
+        border-radius: 0.25rem;
+        background: var(--surface);
+        color: var(--text);
+        box-shadow: 0 0.5rem 1.5rem
+            color-mix(in srgb, var(--ground) 60%, transparent);
+    }
+
+    option {
+        padding: 0.375rem 0.5rem;
+        border-radius: 0.125rem;
+    }
+
+    option::checkmark {
+        display: none;
+    }
+
+    option:is(:hover, :focus-visible) {
+        background-color: var(--disc);
+        outline: none;
+    }
+
+    option:checked {
+        background-color: var(--lit);
+        color: var(--on-lit);
+    }
+}
+
 button:active {
     background: var(--lit);
     color: var(--on-lit);
