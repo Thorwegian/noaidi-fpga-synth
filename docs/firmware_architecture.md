@@ -687,7 +687,12 @@ the MSB one bit clock after the word select, a slot a word, a frame a
 for the driver's check and the division shortens the lag of the return line.
 
 One task reads a chunk of 16 frames (a DMA descriptor) from each line,
-builds the return chunk and writes it back. Which words go into the return's
+builds the return chunk and writes it back. The return's chunk goes straight
+into one of the driver's four DMA buffers, each handed to the task by the
+driver's interrupt as the bus leaves it, and not through
+`i2s_channel_write()`: the task has to know which buffer of the ring it
+fills ("The save sound" below), and the driver's write keeps that to itself.
+Which words go into the return's
 slots is plain arithmetic (`tdm_slots.hpp`), so `make fw-test` runs it on the
 host. For now the return is the echo the first bring-up needs: the send the
 console names (`tdm echo send1|send2|off`) goes back in the return's slots,
@@ -702,8 +707,9 @@ its core for longer than that loses chunks: the driver drops what was
 received and not read, and the return has nothing new to send. A chunk lost
 on a line is lost to the effects (the sends never arrive) and to the USB
 sound card; the DAC and the S/PDIF output carry the FPGA's own mix and lose
-only the effects' return. The driver reports each overflow in its interrupt,
-and `tdm` prints the three counts.
+only the effects' return. The driver reports a receive ring's overflow in
+its interrupt, the return's interrupt counts the times it had no room for
+another buffer to fill, and `tdm` prints the three counts.
 
 The driver's interrupt hands over one chunk, the last that finished. While
 the core's interrupts are off the DMA goes on round the ring, and the one
@@ -723,6 +729,54 @@ loses four chunks each time; `mem` for about 0.9 ms while ESP-IDF walks the
 heaps for their largest blocks, and loses one chunk on some of its runs.
 Both are tools for the bench and are left as they are; a test that records
 asks them before and after the take, not during it.
+
+### The save sound
+
+A write to the flash is the longest such time. No code that lives in the
+flash runs while it is written, on either core, and no interrupt that lives
+there: one file saved keeps the bus task still for about a tenth of a
+second, in two stretches of some 40 ms. With the effects on the return, the
+ring gone round by itself is a zip at 750 Hz, the ring's 64 frames again and
+again.
+
+A storage write is therefore given a sound of its own, made to be heard
+(`save_sound_core.hpp`). Whatever writes the storage holds a
+`save_sound::Hold` while it does (`save_sound.hpp`): a bank edit, a file
+that comes by File Dump, the console's `save`, `rm`, `mkdir` and `rmdir`.
+One deed is one hold, however many files it writes. While a hold lives:
+
+1. The return is cross-faded over 20 ms from what it carries (the effects'
+   wet and what a computer plays) to a soft tone, 36 dB under the output's
+   full scale.
+2. The effects' feed is closed over 5 ms and the effects stand still: they
+   are sent nothing and nothing is taken from them, so they take up where
+   they stopped, and what the bus loses during the write never reaches a
+   reverb's tail.
+3. The hold's maker is let through once every buffer of the return's ring
+   holds the tone at its level, and writes. It waits 50 ms at most: with the
+   bus not moving there is no tone, and the write goes ahead without it.
+
+When the last hold ends the same path is walked back: the feed opens, then
+the return is cross-faded to the effects. A hold taken before the bus is up
+asks for nothing, so what the synth writes while it starts has no sound.
+
+One cycle of the tone is the ring's 64 frames, and each buffer holds its own
+quarter of the cycle, by its place in the ring. The ring gone round by the
+hardware alone is then the tone going on, and whatever the task writes when
+it runs again is in step with what the ring holds, with no seam. The
+buffer's place is read off the interrupts (`RingOrder` in `tdm_slots.hpp`):
+the driver names a buffer by its address alone, and two interrupts a chunk
+apart are for two buffers that follow each other.
+
+The tone's cycle is a pulse of 6 frames summed over 8 frames twice, less its
+mean: a bump of three parabolas on a flat floor, whole numbers made by
+additions. It is above nought for 14 of its 64 frames, an asymmetric wave
+with strong even harmonics, chosen by ear. The tone is in the output, so
+the USB sound card records it like everything else; a recording over USB
+still loses the chunks of the write itself.
+
+`make fw-test` runs the wave, the path and a ring of four buffers through a
+write of every length on the host (`app/test/save_sound_test.cpp`).
 
 ## Sequencers / arpeggiators
 

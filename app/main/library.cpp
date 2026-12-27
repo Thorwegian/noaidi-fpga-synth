@@ -23,6 +23,7 @@
 #include "midi_out.h"
 #include "preset.h"
 #include "preset_file.h"
+#include "save_sound.hpp"
 #include "storage.h"
 #include "task_priority.h"
 #include "voice_alloc.h"
@@ -236,8 +237,13 @@ banks::Outcome edit(const banks::Edit &edit, int channel) {
         return {banks::Fault::storage, "the synth did not answer"};
     }
     xSemaphoreTake(s_editing, portMAX_DELAY);
-    const banks::Outcome outcome =
-            banks::apply(STORAGE_ROOT, edit, saving ? &sound : nullptr);
+    banks::Outcome outcome;
+    {
+        // An edit is one deed and one save sound, however many files it
+        // writes.
+        const save_sound::Hold writing;
+        outcome = banks::apply(STORAGE_ROOT, edit, saving ? &sound : nullptr);
+    }
     xSemaphoreGive(s_editing);
     if (!outcome) {
         return outcome;

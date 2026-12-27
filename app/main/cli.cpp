@@ -19,6 +19,7 @@
 #include "ble_midi.h"
 #include "preset.h"
 #include "preset_file.h"
+#include "save_sound.hpp"
 #include "storage.h"
 #include "voice_alloc.h"
 
@@ -196,7 +197,11 @@ int cmd_save(int argc, char **argv) {
         std::printf("save: the synth did not answer\n");
         return 1;
     }
-    if (!preset_file::save(fs, p, error)) {
+    const bool saved = [&] {
+        const save_sound::Hold writing;
+        return preset_file::save(fs, p, error);
+    }();
+    if (!saved) {
         std::printf("save: %s\n", error.c_str());
         return 1;
     }
@@ -211,6 +216,7 @@ int cmd_rm(int argc, char **argv) {
         return 1;
     }
     std::string abs = resolve(argv[1]), fs = fs_path(abs);
+    const save_sound::Hold writing;
     if (is_dir(fs) || std::remove(fs.c_str()) != 0) {
         std::printf("rm: no file %s\n", abs.c_str());
         return 1;
@@ -225,6 +231,7 @@ int cmd_mkdir(int argc, char **argv) {
         return 1;
     }
     std::string abs = resolve(argv[1]);
+    const save_sound::Hold writing;
     if (mkdir(fs_path(abs).c_str(), 0775) != 0) {
         std::printf("mkdir: cannot create %s\n", abs.c_str());
         return 1;
@@ -238,6 +245,7 @@ int cmd_rmdir(int argc, char **argv) {
         return 1;
     }
     std::string abs = resolve(argv[1]);
+    const save_sound::Hold writing;
     if (abs == g_cwd || rmdir(fs_path(abs).c_str()) != 0) {
         std::printf("rmdir: cannot remove %s (not empty, or in use)\n",
                     abs.c_str());

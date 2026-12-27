@@ -22,6 +22,13 @@
 // sound card plays, usb_audio.hpp) and writes it; the chunk's output pair
 // goes to the sound card on the way. The console's `tdm echo` puts a send,
 // the probe words or nothing on the return instead (tdm_slots.hpp).
+//
+// The return's chunks go straight into the I2S driver's DMA buffers, each
+// buffer taken from the driver's interrupt as the bus leaves it, and not
+// through i2s_channel_write(), which copies into the same buffers and
+// keeps to itself which one. The task has to know: over a storage write
+// the return carries the save sound (save_sound_core.hpp), and each buffer
+// of the ring holds its own part of that tone's cycle.
 
 #include "tdm_link.h"
 
@@ -32,6 +39,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <optional>
 
 #include "driver/i2s_tdm.h"
 #include "esp_attr.h"
@@ -46,6 +54,8 @@
 #include "console.h"
 #include "effects.h"
 #include "external_heap.hpp"
+#include "save_sound.hpp"
+#include "save_sound_core.hpp"
 #include "task_priority.h"
 #include "tdm_slots.hpp"
 #include "usb_audio.hpp"
@@ -64,9 +74,11 @@ constexpr uint32_t sample_rate_hz = 48000;
 
 // The DMA's grain: a descriptor carries this many frames, and a read or a
 // write takes one descriptor's worth (256 bytes). Four of them hold 64
-// frames, 1.3 ms of bus.
+// frames, 1.3 ms of bus, which is one cycle of the save sound.
 constexpr int dma_desc_num  = 4;
 constexpr int dma_frame_num = 16;
+static_assert(dma_desc_num * dma_frame_num == save_sound::ring_frames,
+              "the save sound's cycle is the return's ring");
 
 constexpr size_t chunk_words =
         static_cast<size_t>(tdm::slots_per_frame * dma_frame_num);
@@ -92,6 +104,17 @@ constexpr uint32_t frames_per_ms     = sample_rate_hz / 1000;
 i2s_chan_handle_t tx_handle  = nullptr;
 i2s_chan_handle_t rx0_handle = nullptr;
 i2s_chan_handle_t rx1_handle = nullptr;
+
+// A buffer of the return's ring that the bus has been through and the task
+// may fill again, and its place in the ring (tdm_slots.hpp, RingOrder).
+struct ReturnBuffer {
+    uint32_t *words;
+    std::optional<std::size_t> place;
+};
+
+// The buffers to fill, oldest first, from the return's interrupt to the
+// task. It holds one less than the ring: the bus is in the fourth.
+QueueHandle_t return_queue = nullptr;
 
 std::unique_ptr<tdm::DelayLine> delay_line;
 
@@ -129,7 +152,7 @@ uint32_t chunk_seq            = 0; // the TDM task's own count
 struct Status {
     std::atomic<uint32_t> frames{0};
     std::atomic<uint32_t> gaps{0};
-    // Counted by the I2S driver's interrupt, a chunk each: what the receive
+    // Counted in the I2S driver's interrupt, a chunk each: what the receive
     // ring of either line dropped because the task had not read it, and the
     // times the return's ring had nothing new to send.
     std::atomic<uint32_t> line0_lost{0};
@@ -179,14 +202,6 @@ i2s_tdm_config_t bus_config(gpio_num_t dout, gpio_num_t din) {
     return tdm;
 }
 
-// A partial write leaves the channel's write position mid-frame, so the
-// return would come out shifted from there on: restart it from its first
-// descriptor.
-void restart_return() {
-    i2s_channel_disable(tx_handle);
-    i2s_channel_enable(tx_handle);
-}
-
 // The effects task (core 1): one chunk's sends in, its wet pair out.
 void effects_task(void *) {
     SendChunk sc;
@@ -203,11 +218,10 @@ void effects_task(void *) {
     }
 }
 
-// The I2S driver's word that a ring overflowed, in its interrupt: a chunk
-// received that the task never read, or a chunk's time on the return with
-// nothing written for it. A ring holds four chunks, so it takes the task
-// being kept from its core for more than 1.3 ms; a chunk lost on a line is
-// lost to the effects and to the USB sound card alike.
+// The I2S driver's word that a receive ring overflowed, in its interrupt:
+// a chunk received that the task never read. A ring holds four chunks, so
+// it takes the task being kept from its core for more than 1.3 ms; a chunk
+// lost on a line is lost to the effects and to the USB sound card alike.
 bool IRAM_ATTR count_overflow(i2s_chan_handle_t, i2s_event_data_t *,
                               void *counter) {
     static_cast<std::atomic<uint32_t> *>(counter)->fetch_add(
@@ -223,13 +237,15 @@ struct InterruptWatch {
     std::atomic<uint32_t> missed{0};
     std::atomic<uint32_t> longest_gap_us{0};
 
-    void interrupt() {
-        const auto gap_us =
-                static_cast<uint32_t>(grid.interrupt(esp_timer_get_time()));
+    // An interrupt. True when it came a chunk's time after the one before.
+    bool interrupt() {
+        const int64_t gap_us = grid.interrupt(esp_timer_get_time());
         missed.store(grid.missed(), std::memory_order_relaxed);
         if (gap_us > longest_gap_us.load(std::memory_order_relaxed)) {
-            longest_gap_us.store(gap_us, std::memory_order_relaxed);
+            longest_gap_us.store(static_cast<uint32_t>(gap_us),
+                                 std::memory_order_relaxed);
         }
+        return grid.on_time(gap_us);
     }
 };
 
@@ -244,15 +260,36 @@ bool note_line0(i2s_chan_handle_t, i2s_event_data_t *, void *) {
     return false;
 }
 
-bool note_return(i2s_chan_handle_t, i2s_event_data_t *, void *) {
-    return_watch.interrupt();
-    return false;
+// The places of the return's buffers in its ring, read off its interrupts.
+tdm::RingOrder<dma_desc_num> return_order;
+
+// The return's interrupt: the bus has left a buffer, which goes to the task
+// to be filled again, with its place in the ring. A queue that is full
+// means three buffers wait unfilled: the oldest is the one the bus is
+// entering now, and it goes round as it was.
+//
+// The driver queues the same buffers for i2s_channel_write(), which nothing
+// calls; its queue stays full and it drops the oldest at each interrupt.
+bool note_return(i2s_chan_handle_t, i2s_event_data_t *event, void *) {
+    const bool follows = return_watch.interrupt();
+    const ReturnBuffer buffer{static_cast<uint32_t *>(event->dma_buf),
+                              return_order.sent(event->dma_buf, follows)};
+    BaseType_t woken = pdFALSE;
+    if (xQueueIsQueueFullFromISR(return_queue)) {
+        ReturnBuffer oldest;
+        xQueueReceiveFromISR(return_queue, &oldest, &woken);
+        status.return_dry.fetch_add(1, std::memory_order_relaxed);
+    }
+    xQueueSendFromISR(return_queue, &buffer, &woken);
+    return woken == pdTRUE;
 }
 
 void tdm_task(void *) {
     Chunk line0 = {};
     Chunk line1 = {};
     Chunk back  = {};
+    save_sound::Crossfade crossfade{dma_desc_num};
+    bool standing = false;
 
     for (;;) {
         size_t got0           = 0;
@@ -281,22 +318,34 @@ void tdm_task(void *) {
             return_ready[slot] = true;
         }
 
-        // The chunk's sends to the effects task on core 1.
-        SendChunk sc;
-        sc.seq = chunk_seq;
-        for (int i = 0; i < dma_frame_num; i++) {
-            const size_t frame = static_cast<size_t>(i) * tdm::slots_per_frame;
-            sc.left[0][i] =
-                    static_cast<int32_t>(line0[frame + tdm::send1_left]);
-            sc.right[0][i] =
-                    static_cast<int32_t>(line0[frame + tdm::send1_right]);
-            sc.left[1][i] =
-                    static_cast<int32_t>(line1[frame + tdm::send2_left]);
-            sc.right[1][i] =
-                    static_cast<int32_t>(line1[frame + tdm::send2_right]);
-        }
-        if (xQueueSend(send_queue, &sc, 0) != pdTRUE) {
-            status.sends_dropped.fetch_add(1, std::memory_order_relaxed);
+        // Where this chunk is between the effects and the save sound. The
+        // effects stand still while the tone stands: they are sent nothing,
+        // nothing is taken from them, and their chunks are not counted, so
+        // that they take up where they stopped.
+        const save_sound::Crossfade::Chunk fade =
+                crossfade.next(save_sound::wanted(), dma_frame_num);
+        const bool fed = fade.feeds();
+
+        // The chunk's sends to the effects task on core 1, through the gain
+        // that closes their feed ahead of a storage write.
+        if (fed) {
+            SendChunk sc;
+            sc.seq = chunk_seq;
+            for (int i = 0; i < dma_frame_num; i++) {
+                const size_t frame =
+                        static_cast<size_t>(i) * tdm::slots_per_frame;
+                const int32_t feed = save_sound::feed_gain(fade.position(i));
+                const auto send    = [feed](uint32_t word) {
+                    return save_sound::scaled(static_cast<int32_t>(word), feed);
+                };
+                sc.left[0][i]  = send(line0[frame + tdm::send1_left]);
+                sc.right[0][i] = send(line0[frame + tdm::send1_right]);
+                sc.left[1][i]  = send(line1[frame + tdm::send2_left]);
+                sc.right[1][i] = send(line1[frame + tdm::send2_right]);
+            }
+            if (xQueueSend(send_queue, &sc, 0) != pdTRUE) {
+                status.sends_dropped.fetch_add(1, std::memory_order_relaxed);
+            }
         }
 
         // The USB sound card (usb_audio.hpp): the chunk's output pair to
@@ -320,11 +369,11 @@ void tdm_task(void *) {
         tdm::build_return(line0, line1, back, source);
         // A wet chunk sent with sequence s is due return_lag chunks later.
         const size_t due    = chunk_seq % return_lag;
-        const bool have_wet = chunk_seq >= return_lag && return_ready[due]
+        const bool have_wet = fed && chunk_seq >= return_lag
+                              && return_ready[due]
                               && return_ring[due].seq == chunk_seq - return_lag;
-        return_ready[due] = false;
         if (source == tdm::ReturnSource::effects) {
-            if (!have_wet) {
+            if (fed && !have_wet) {
                 status.wet_misses.fetch_add(1, std::memory_order_relaxed);
             }
             for (int i = 0; i < dma_frame_num; i++) {
@@ -346,15 +395,38 @@ void tdm_task(void *) {
         } else {
             tdm::delay_return(back, *delay_line);
         }
-        chunk_seq++;
+        if (fed) {
+            return_ready[due] = false;
+            chunk_seq++;
+        }
 
-        size_t written        = 0;
-        const esp_err_t wrote = i2s_channel_write(
-                tx_handle, back.data(), chunk_bytes, &written, io_timeout_ms);
-        if (wrote != ESP_OK || written != chunk_bytes) {
+        ReturnBuffer buffer;
+        if (xQueueReceive(return_queue, &buffer, pdMS_TO_TICKS(io_timeout_ms))
+            != pdTRUE) {
             status.gaps.fetch_add(1, std::memory_order_relaxed);
-            restart_return();
             continue;
+        }
+        // The return and the save sound, each at its gain. The tone's frame
+        // is the buffer's place in the ring and the frame's in the buffer.
+        for (int i = 0; i < dma_frame_num; i++) {
+            const size_t frame = static_cast<size_t>(i) * tdm::slots_per_frame;
+            const int position = fade.position(i);
+            const int32_t tone =
+                    buffer.place
+                            ? save_sound::wave[*buffer.place * dma_frame_num
+                                               + static_cast<size_t>(i)]
+                            : 0;
+            for (const int slot : {tdm::return_left, tdm::return_right}) {
+                back[frame + slot] = static_cast<uint32_t>(save_sound::crossed(
+                        static_cast<int32_t>(back[frame + slot]), tone,
+                        position));
+            }
+        }
+        std::memcpy(buffer.words, back.data(), chunk_bytes);
+        crossfade.wrote(buffer.place);
+        if (crossfade.standing() != standing) {
+            standing = crossfade.standing();
+            save_sound::stands(standing);
         }
 
         // The last frame of the chunk is the one the console shows.
@@ -519,17 +591,16 @@ void tdm_link_init(void) {
     receive_overflow.on_recv = note_line0;
     ESP_ERROR_CHECK(i2s_channel_register_event_callback(
             rx0_handle, &receive_overflow, &status.line0_lost));
-    i2s_event_callbacks_t send_overflow = {};
-    send_overflow.on_send_q_ovf         = count_overflow;
-    send_overflow.on_sent               = note_return;
-    ESP_ERROR_CHECK(i2s_channel_register_event_callback(
-            tx_handle, &send_overflow, &status.return_dry));
+    return_queue = xQueueCreate(dma_desc_num - 1, sizeof(ReturnBuffer));
+    if (return_queue == nullptr) {
+        ESP_ERROR_CHECK(ESP_ERR_NO_MEM);
+    }
+    i2s_event_callbacks_t sent = {};
+    sent.on_sent               = note_return;
+    ESP_ERROR_CHECK(
+            i2s_channel_register_event_callback(tx_handle, &sent, nullptr));
 
-    // The return starts as silence until the first chunk comes back.
-    Chunk silence = {};
-    size_t loaded = 0;
-    ESP_ERROR_CHECK(i2s_channel_preload_data(tx_handle, silence.data(),
-                                             chunk_bytes, &loaded));
+    // The return starts as silence: the driver's buffers are made zeroed.
     ESP_ERROR_CHECK(i2s_channel_enable(tx_handle));
     ESP_ERROR_CHECK(i2s_channel_enable(rx0_handle));
     ESP_ERROR_CHECK(i2s_channel_enable(rx1_handle));
@@ -558,4 +629,5 @@ void tdm_link_init(void) {
         != pdPASS) {
         ESP_ERROR_CHECK(ESP_ERR_NO_MEM);
     }
+    save_sound::listen();
 }

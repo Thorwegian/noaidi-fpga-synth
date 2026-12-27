@@ -39,7 +39,9 @@
 #                   USB sound card (app/main/usb_audio_core.hpp) turns the
 #                   bus's words into samples and back, and paces the
 #                   playback inside its window when the computer's clock
-#                   is the faster and when it is the slower
+#                   is the faster and when it is the slower; and the save
+#                   sound (app/main/save_sound_core.hpp) is the wave it is
+#                   said to be and goes on unbroken through a storage write
 #   make csp        build tools/csp: the CSP assembler and simulator
 #                   (app/build/host/csp asm|sim|image program.s; `image`
 #                   writes the rows and the ROM as hex for a bench, which
@@ -134,6 +136,8 @@ WEBSOCKET_MIDI_TEST = $(HOST_DIR)/websocket_midi_test
 WEBSOCKET_MIDI_TEST_CXX = app/test/websocket_midi_test.cpp
 LIMITER_METER_TEST = $(HOST_DIR)/limiter_meter_test
 LIMITER_METER_TEST_CXX = app/test/limiter_meter_test.cpp
+SAVE_SOUND_TEST = $(HOST_DIR)/save_sound_test
+SAVE_SOUND_TEST_CXX = app/test/save_sound_test.cpp
 WEB_FILES_TEST = $(HOST_DIR)/web_files_test
 WEB_FILES_TEST_CXX = app/test/web_files_test.cpp
 RAM_LEDGER_TEST = $(HOST_DIR)/ram_ledger_test
@@ -272,6 +276,8 @@ fw-test: format-check $(FW_TEST_C) $(FW_TEST_CXX) $(LITTLEFS_C)
 	$(WEBSOCKET_MIDI_TEST)
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(LIMITER_METER_TEST) $(LIMITER_METER_TEST_CXX)
 	$(LIMITER_METER_TEST)
+	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(SAVE_SOUND_TEST) $(SAVE_SOUND_TEST_CXX)
+	$(SAVE_SOUND_TEST)
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(WEB_FILES_TEST) $(WEB_FILES_TEST_CXX)
 	$(WEB_FILES_TEST)
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(RAM_LEDGER_TEST) $(RAM_LEDGER_TEST_CXX)

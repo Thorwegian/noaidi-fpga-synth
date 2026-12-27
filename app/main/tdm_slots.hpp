@@ -9,13 +9,15 @@
 // effects return, one stereo pair in slots 0 and 2. tdm_link.cpp hands the
 // I2S driver's buffers to these functions and app/test/tdm_slots_test.cpp
 // runs them on the host. The count of the chunks a late interrupt never
-// handed over is here too, as it is arithmetic on times alone.
+// handed over is here too, as it is arithmetic on times alone, and so is
+// the order of a DMA ring's buffers, which is arithmetic on their addresses.
 
 #pragma once
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace tdm {
@@ -180,6 +182,14 @@ public:
         return missed_;
     }
 
+    // Whether two interrupts `gap_us` apart are a chunk's time apart: the
+    // second is then for the chunk after the first's, with none between.
+    constexpr bool on_time(int64_t gap_us) const {
+        const int64_t error = gap_us * chunks_per_second_ - chunk_microseconds_;
+        return error <= tolerance_us * chunks_per_second_
+               && error >= -tolerance_us * chunks_per_second_;
+    }
+
 private:
     // An interrupt runs a little after its chunk finished, never before:
     // the slack keeps one that is on time from being counted a chunk short.
@@ -187,12 +197,6 @@ private:
     // How far from a chunk's time two interrupts may be apart and still be
     // taken as both on time.
     static constexpr int64_t tolerance_us = 20;
-
-    constexpr bool on_time(int64_t gap_us) const {
-        const int64_t error = gap_us * chunks_per_second_ - chunk_microseconds_;
-        return error <= tolerance_us * chunks_per_second_
-               && error >= -tolerance_us * chunks_per_second_;
-    }
 
     constexpr void lay_grid(int64_t now_us) {
         grid_us_    = now_us;
@@ -207,6 +211,62 @@ private:
     int64_t interrupts_  = 0; // since the grid was laid
     int64_t settled_     = 0; // missed before the grid was laid
     uint32_t missed_     = 0;
+};
+
+// The places of a DMA ring's buffers, in the order the bus goes round them.
+//
+// The I2S driver names a buffer by its address alone (i2s_event_data_t,
+// dma_buf) and keeps the ring's order to itself. The order is read off
+// the interrupts instead: two that are a chunk's time apart are for two
+// buffers that follow each other in the ring, so N of them in a row give
+// the N buffers in order. A buffer's place is then its number in that
+// order, 0 to N - 1, and stays its place for as long as the ring lives.
+// The place a ring starts counting at is whichever buffer was seen first.
+//
+// An order that two interrupts a chunk apart contradict was read wrong (an
+// interrupt held up for just under two chunks can pass for one on time):
+// it is dropped and read anew.
+template <std::size_t N>
+class RingOrder {
+public:
+    // A buffer the bus has just been through. `follows` says its interrupt
+    // came a chunk's time after the one before. Returns the buffer's
+    // place, or nothing while the order is not known.
+    constexpr std::optional<std::size_t> sent(const void *buffer,
+                                              bool follows) {
+        if (known_ == N) {
+            const std::optional<std::size_t> place = place_of(buffer);
+            if (place && (!follows || *place == (last_ + 1) % N)) {
+                last_ = *place;
+                return place;
+            }
+            follows = false;
+        }
+        if (!follows) {
+            known_ = 0;
+        }
+        last_           = known_;
+        buffers_[last_] = buffer;
+        ++known_;
+        if (known_ < N) {
+            return std::nullopt;
+        }
+        return last_;
+    }
+
+private:
+    constexpr std::optional<std::size_t> place_of(const void *buffer) const {
+        for (std::size_t place = 0; place < N; ++place) {
+            if (buffers_[place] == buffer) {
+                return place;
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::array<const void *, N> buffers_{};
+    std::size_t known_ = 0; // buffers whose place is read, in a row
+    std::size_t last_  = 0; // the place of the buffer seen last
 };
 
 } // namespace tdm

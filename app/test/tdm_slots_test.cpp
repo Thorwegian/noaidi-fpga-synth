@@ -240,6 +240,53 @@ int main() {
               "missed chunks: two holds back to back, one chunk each");
     }
 
+    // The order of a ring of four buffers, read off its interrupts. The
+    // buffers' addresses say nothing of their order.
+    {
+        const std::array<int, 4> storage{};
+        const void *const first  = &storage[2];
+        const void *const second = &storage[0];
+        const void *const third  = &storage[3];
+        const void *const fourth = &storage[1];
+
+        tdm::RingOrder<4> order;
+        check(!order.sent(first, false) && !order.sent(second, true)
+                      && !order.sent(third, true),
+              "ring order: not known before four buffers in a row");
+        check(order.sent(fourth, true) == 3u && order.sent(first, true) == 0u
+                      && order.sent(second, true) == 1u
+                      && order.sent(third, true) == 2u,
+              "ring order: a buffer's place is its number in the row");
+        check(order.sent(second, false) == 1u && order.sent(third, true) == 2u
+                      && order.sent(first, false) == 0u,
+              "ring order: a place stays a buffer's own after interrupts "
+              "were missed");
+
+        tdm::RingOrder<4> broken;
+        broken.sent(first, false);
+        broken.sent(second, true);
+        broken.sent(fourth, false);
+        check(!broken.sent(first, true) && !broken.sent(second, true)
+                      && broken.sent(third, true) == 3u
+                      && broken.sent(fourth, true) == 0u,
+              "ring order: a row that is broken starts again");
+
+        // An interrupt that only seemed on time: the third buffer is read
+        // as following the first.
+        tdm::RingOrder<4> wrong;
+        wrong.sent(first, false);
+        wrong.sent(third, true);
+        wrong.sent(fourth, true);
+        check(wrong.sent(first, true) == 3u && wrong.sent(second, true) != 0u,
+              "ring order: an order read wrong is dropped when two "
+              "interrupts a chunk apart contradict it");
+        wrong.sent(third, true);
+        wrong.sent(fourth, true);
+        check(wrong.sent(first, true) == 3u && wrong.sent(second, true) == 0u
+                      && wrong.sent(third, true) == 1u,
+              "ring order: and is read anew");
+    }
+
     if (g_failures == 0) {
         std::printf("tdm slots: ALL PASS\n");
         return 0;

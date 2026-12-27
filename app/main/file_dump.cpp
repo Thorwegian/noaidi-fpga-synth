@@ -28,6 +28,7 @@
 #include "file_dump_core.hpp"
 #include "midi_out.h"
 #include "safe_file.hpp"
+#include "save_sound.hpp"
 #include "storage.h"
 #include "task_priority.h"
 
@@ -119,6 +120,7 @@ std::string on_storage(std::string_view path) {
 // A file to its place on the storage, whose folders are made when they are
 // not there. False, and the reason logged, when it is not stored.
 bool store(const std::string &path, const File &file) {
+    const save_sound::Hold writing;
     for (std::size_t end = path.find('/'); end != std::string::npos;
          end             = path.find('/', end + 1)) {
         // One that is there already stays as it is.

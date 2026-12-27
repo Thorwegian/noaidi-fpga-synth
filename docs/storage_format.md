@@ -689,6 +689,10 @@ and in the middle of every flash operation of several hundred saves.
 What a power loss can leave is a `Name.toml.new`. The next mount removes
 it.
 
+A save is heard: while the storage is written, the effects stand still
+and a soft tone takes their place
+([firmware_architecture.md](firmware_architecture.md), "The save sound").
+
 The preset is not written straight to `Name.toml`: a new file gets its
 entry in the folder when it is created, so a power loss during the first
 save of a name would leave an empty preset under it.

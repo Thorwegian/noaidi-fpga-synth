@@ -474,7 +474,11 @@ subtract = linear scaling) and just gains a sensitivity amount.
   controllers as slaves of these clocks: I2S0 full duplex (line 0 in, the
   return out) and I2S1 receiving line 1, four 32-bit slots in Philips TDM.
   The return carries the effects' wet sum (`effects.cpp`): the two sends
-  through the scene's effects at 48 kHz, the bus's own rate. The Reverb is an impulse convolution: uniform
+  through the scene's effects at 48 kHz, the bus's own rate. Over a write
+  to the storage it carries the save sound instead, a soft 750 Hz tone
+  36 dB under full scale, cross-faded in and out, while the effects stand
+  still ([firmware_architecture.md](firmware_architecture.md), "The save
+  sound"). The Reverb is an impulse convolution: uniform
   partitioned overlap-add FFT (esp-dsp), blocks of 1024, the partitions'
   spectra stored 16-bit in the PSRAM (one response table, one history a
   channel), the products of all partitions but the first summed in slices

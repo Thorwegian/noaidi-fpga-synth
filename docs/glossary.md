@@ -102,6 +102,9 @@ a bit count follows only where a reader needs it.
   replaced the resonance-indexed attenuation table.
 - **limiter** — the master limiter on the mix (`master_limiter.sv`); the control
   panel's meter shows how hard it works.
+- **save sound** — the soft tone the effects return carries while the
+  storage is written, with the effects standing still under it
+  (`save_sound_core.hpp`); one cycle of it is the return's ring of 64 frames.
 
 ## The CSP
 
