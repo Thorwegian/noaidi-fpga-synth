@@ -75,6 +75,9 @@ void ble_store_config_init(void);
 // Largest possible packet: the negotiated ATT MTU (we prefer 517).
 #define BLE_MIDI_MAX_PKT 517
 
+// 1022.5 ms, in the advertising interval's units of 0.625 ms.
+#define ADVERTISING_INTERVAL 1636
+
 static const ble_uuid128_t gatt_svr_svc_midi_uuid    = MIDI_SVC_UUID;
 static const ble_uuid128_t gatt_svr_chr_midi_io_uuid = MIDI_IO_UUID;
 static uint16_t gatt_svr_chr_midi_io_handle;
@@ -299,6 +302,13 @@ static void ble_midi_advertise(void) {
     memset(&adv_params, 0, sizeof adv_params);
     adv_params.conn_mode = BLE_GAP_CONN_MODE_UND;
     adv_params.disc_mode = BLE_GAP_DISC_MODE_GEN;
+    // An advertisement about once a second, not NimBLE's 30 to 60 ms. Each
+    // one is a burst from the radio, and the base board's line output
+    // carries a burst as a tick. The price is a phone that takes longer to
+    // find the synth; 1022.5 ms is one of the slow intervals Apple's
+    // devices look for (Apple Technical Q&A QA1931).
+    adv_params.itvl_min = ADVERTISING_INTERVAL;
+    adv_params.itvl_max = ADVERTISING_INTERVAL;
     rc = ble_gap_adv_start(BLE_OWN_ADDR_PUBLIC, NULL, BLE_HS_FOREVER,
                            &adv_params, ble_midi_gap_event, NULL);
     if (rc != 0) {
