@@ -15,15 +15,19 @@
 //
 // <bank>, <programs> and <banks> are 14-bit numbers as two septets, the
 // higher first; <first> is the number of the frame's first program. <name>
-// is UTF-8, and <names> one entry after the other for the programs from
-// <first> on, each a byte of flags (bit 0: the preset is the user's, under
-// Presets/User), the name in UTF-8 and a zero byte. Both are packed seven
-// bytes into eight, as File Dump packs a file's data (file_dump_core.hpp).
+// is UTF-8, a bank's with its section's before it ("Factory/Pads"), and
+// <names> one entry after the other for the bank's rows from <first> on,
+// each a byte of flags (bit 0: the preset is the user's, under
+// Presets/User), the name in UTF-8 and a zero byte. A row with no name is
+// empty. Both are packed seven bytes into eight, as File Dump packs a
+// file's data (file_dump_core.hpp).
 //
 // A banks request is answered with a bank frame for each bank, in the order
 // of their numbers, and a banks end. A programs request is answered with
-// the bank's frame and then its programs, as many to a frame as it holds;
-// a bank that is not there answers with no programs and no name.
+// the bank's frame and then its rows up to the last that holds a preset, as
+// many to a frame as it holds; a bank that is not there answers with no
+// programs and no name. <programs> is how many presets the bank holds, the
+// empty rows not counted.
 //
 // A name that no frame has room for is cut at a character's boundary.
 //
@@ -59,13 +63,11 @@ inline constexpr std::size_t payload_max = 255;
 
 inline constexpr uint8_t flag_users = 0x01;
 
-inline constexpr std::string_view users_presets = "Presets/User/";
-inline constexpr std::string_view preset_suffix = ".toml";
-
 // A whole frame, F0 to F7.
 using Frame = std::vector<uint8_t>;
 
-// One program of a bank, as the surface is told of it.
+// One row of a bank, as the surface is told of it: no name where it is
+// empty.
 struct Program {
     std::string_view name;
     bool users;
@@ -76,16 +78,6 @@ struct Request {
     enum class Kind { banks, programs } kind;
     int bank; // of a programs request
 };
-
-// A program's name and whose it is, from its path in banks.toml: the
-// preset's name is its file's without the suffix.
-constexpr Program program_of(std::string_view path) {
-    std::string_view name = path.substr(path.rfind('/') + 1);
-    if (name.ends_with(preset_suffix)) {
-        name.remove_suffix(preset_suffix.size());
-    }
-    return {name, path.starts_with(users_presets)};
-}
 
 // The longest head of text, of at most `bytes` bytes, that ends where a
 // UTF-8 character does.
@@ -154,7 +146,7 @@ inline Frame bank_frame(int bank, int programs, std::string_view name) {
     return frame;
 }
 
-// A bank's programs, from program 0 on, in as few frames as hold them.
+// A bank's rows, from row 0 on, in as few frames as hold them.
 inline std::vector<Frame> programs_frames(int bank,
                                           std::span<const Program> programs) {
     std::vector<Frame> frames;

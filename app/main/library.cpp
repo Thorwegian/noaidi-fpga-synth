@@ -14,6 +14,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
+#include "bank_edit.hpp"
 #include "banks.hpp"
 #include "library_core.hpp"
 #include "midi_out.h"
@@ -63,18 +64,19 @@ std::optional<banks::BankMap> read_banks() {
 
 void load_program(const Work &work) {
     const std::optional<banks::BankMap> map = read_banks();
-    const std::optional<std::string> relative =
-            map ? banks::program_path(*map, work.bank, work.program)
-                : std::nullopt;
-    if (!relative) {
-        ESP_LOGW(tag, "bank %d program %d: no such program", work.bank,
-                 work.program);
+    if (!map) {
         return;
     }
+    // A row that holds no preset is the init sound: of a bank, and of a
+    // section, where no bank is.
+    const std::optional<std::string> relative =
+            banks::program_path(*map, work.bank, work.program);
     preset_t p;
     std::string error;
-    if (!preset_file::read(std::string(STORAGE_ROOT "/") + *relative, p,
-                           error)) {
+    if (!relative) {
+        preset_init(&p);
+    } else if (!preset_file::read(std::string(STORAGE_ROOT "/") + *relative, p,
+                                  error)) {
         ESP_LOGW(tag, "bank %d program %d: %s", work.bank, work.program,
                  error.c_str());
         return;
@@ -87,9 +89,10 @@ void load_program(const Work &work) {
         return;
     }
     ESP_LOGI(tag, "channel %d, bank %d program %d: %s", work.channel + 1,
-             work.bank, work.program, relative->c_str());
+             work.bank, work.program,
+             relative ? relative->c_str() : "an empty row, the init sound");
     if (s_preset_listener) {
-        s_preset_listener(relative->c_str());
+        s_preset_listener(relative ? relative->c_str() : nullptr);
     }
 }
 
@@ -101,7 +104,7 @@ void answer_banks(uint8_t source) {
     const banks::BankMap map = read_banks().value_or(banks::BankMap{});
     for (const auto &[number, bank] : map) {
         send(bank_frame(number, static_cast<int>(bank.programs.size()),
-                        bank.name),
+                        banks::title(number, bank)),
              source);
     }
     send(banks_end_frame(static_cast<int>(map.size())), source);
@@ -115,19 +118,41 @@ void answer_programs(int number, uint8_t source) {
         return;
     }
     const banks::Bank &bank = found->second;
-    send(bank_frame(number, static_cast<int>(bank.programs.size()), bank.name),
+    send(bank_frame(number, static_cast<int>(bank.programs.size()),
+                    banks::title(number, bank)),
          source);
-    std::vector<Program> programs;
-    programs.reserve(bank.programs.size());
-    for (const std::string &path : bank.programs) {
-        programs.push_back(program_of(path));
+    // Every row up to the last that holds a preset, an empty one with no
+    // name.
+    const bool users = banks::section_of(number) == banks::users_section;
+    std::vector<Program> programs(
+            bank.programs.empty() ? 0 : bank.programs.rbegin()->first + 1,
+            Program{{}, users});
+    for (const auto &[row, preset] : bank.programs) {
+        programs[static_cast<std::size_t>(row)].name = preset;
     }
     for (const Frame &frame : programs_frames(number, programs)) {
         send(frame, source);
     }
 }
 
+// What was changed in the storage by hand since the table was written: a
+// preset file put in a bank's folder, a folder made, a file deleted.
+void take_in_by_hand() {
+    banks::Taken taken;
+    if (const banks::Outcome outcome = banks::scan(STORAGE_ROOT, taken);
+        !outcome) {
+        ESP_LOGW(tag, "%s", outcome.words.c_str());
+    } else if (taken.banks + taken.presets + taken.cleared + taken.left_over
+               != 0) {
+        ESP_LOGI(tag,
+                 "took in %d banks and %d presets, emptied %d rows; %d found "
+                 "no empty row",
+                 taken.banks, taken.presets, taken.cleared, taken.left_over);
+    }
+}
+
 void library_task(void *) {
+    take_in_by_hand();
     Work work{};
     while (true) {
         if (xQueueReceive(s_queue, &work, portMAX_DELAY) != pdTRUE) {

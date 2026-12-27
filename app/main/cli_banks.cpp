@@ -3,270 +3,267 @@
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-// bank                               list the banks
-// bank <n>                           list bank n's programs
-// bank add <n> <file>                append a preset to bank n
-// bank insert <n> <program> <file>   insert at program; later ones move up
-// bank rm <n> <program>              delete program; later ones move down
-// bank new <n> <name>                create bank n
-// bank del <n>                       delete bank n
-// bank build <n> <folder>            a new bank from the .toml files in a
-//                                    folder and its subfolders, in path
-//                                    order
+// bank                              list the banks
+// bank <bank>                       list a bank's presets
+// bank new <bank> <name>            an empty bank at the row
+// bank save <row> <name>            the part's sound to the row, under the
+//                                   name; what was at the row is replaced
+// bank clear <bank>|<row>           empty the row: the preset's file, or
+//                                   the bank's folder, is deleted
+// bank rename <bank>|<row> <name>
+// bank move <from> <to> [insert]    a preset or a bank to another row
+// bank copy <from> <to> [insert]    a preset to another row
+// bank scan                         take in what was changed in the file
+//                                   system by hand
 //
-// Every change reads banks.toml, edits it and saves it the safe way.
-// Preset paths are typed like any other path and stored from the storage
-// root.
+// <bank> is a section and a row of it, the two halves of Bank Select: 1/8.
+// <row> is a bank and a program of it: 1/8/3. A move or a copy replaces
+// what is at <to>, and with "insert" pushes it on instead.
+//
+// The edits themselves are bank_edit.hpp's, which the SysEx messages use
+// too: here they are typed and their outcome printed.
 
 #include "cli_shell.hpp"
 
-#include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstdio>
 #include <cstring>
-#include <dirent.h>
 #include <optional>
-#include <strings.h>
+#include <string>
+#include <string_view>
 
+#include "bank_edit.hpp"
 #include "banks.hpp"
-#include "preset_file.h"
+#include "preset.h"
 #include "storage.h"
+#include "voice_alloc.h"
 
 namespace cli {
 
 namespace {
 
-const std::string banks_file = std::string(STORAGE_ROOT) + "/banks.toml";
+const std::string root = STORAGE_ROOT;
 
-std::optional<int> number(const char *text, int max) {
-    int n           = 0;
-    const char *end = text + std::strlen(text);
-    auto [ptr, ec]  = std::from_chars(text, end, n);
-    if (ec != std::errc() || ptr != end || n < 0 || n > max) {
+// What an argument names: a bank, or with a program a row of it.
+struct Place {
+    int bank;
+    std::optional<int> program;
+
+    banks::Row row() const {
+        return {bank, program.value_or(0)};
+    }
+};
+
+// "1/8" or "1/8/3": two or three numbers of 0 … 127 with strokes between.
+std::optional<Place> place_of(std::string_view text) {
+    std::array<int, 3> numbers = {};
+    std::size_t count          = 0;
+    while (true) {
+        const std::size_t stroke    = text.find('/');
+        const std::string_view part = text.substr(0, stroke);
+        int number                  = 0;
+        const auto [end, fault] =
+                std::from_chars(part.data(), part.data() + part.size(), number);
+        if (count == numbers.size() || fault != std::errc()
+            || end != part.data() + part.size() || number < 0
+            || number >= banks::rows) {
+            return std::nullopt;
+        }
+        numbers[count++] = number;
+        if (stroke == std::string_view::npos) {
+            break;
+        }
+        text.remove_prefix(stroke + 1);
+    }
+    if (count < 2) {
         return std::nullopt;
     }
-    return n;
+    return Place{banks::bank_number(numbers[0], numbers[1]),
+                 count == 3 ? std::optional(numbers[2]) : std::nullopt};
 }
 
-// A preset argument as stored in banks.toml: resolved, without the
-// leading "/". Empty if it is not a readable preset file.
-std::string preset_entry(const char *arg) {
-    std::string abs = resolve(arg), error;
-    preset_t p;
-    if (!preset_file::read(fs_path(abs), p, error)) {
-        std::printf("bank: %s: %s\n", abs.c_str(), error.c_str());
-        return {};
-    }
-    return abs.substr(1);
+std::string label(int bank) {
+    return std::to_string(banks::section_of(bank)) + "/"
+           + std::to_string(banks::row_of(bank));
 }
 
-bool load(banks::BankMap &banks) {
+bool load(banks::BankMap &map) {
     std::string error;
-    if (!banks::read(banks_file, banks, error)) {
+    if (!banks::read(root + "/banks.toml", map, error)) {
         std::printf("bank: banks.toml: %s\n", error.c_str());
         return false;
     }
     return true;
 }
 
-bool store(const banks::BankMap &banks) {
-    std::string error;
-    if (!banks::save(banks_file, banks, error)) {
-        std::printf("bank: %s\n", error.c_str());
-        return false;
-    }
-    return true;
-}
-
-void list_banks(const banks::BankMap &banks) {
-    if (banks.empty()) {
+void list_banks(const banks::BankMap &map) {
+    if (map.empty()) {
         std::printf("  no banks\n");
     }
-    for (const auto &[n, bank] : banks) {
-        std::printf("  %5d  %-24s %3zu program%s\n", n, bank.name.c_str(),
-                    bank.programs.size(), bank.programs.size() == 1 ? "" : "s");
+    for (const auto &[number, bank] : map) {
+        std::printf("  %-8s %-28s %3zu preset%s\n", label(number).c_str(),
+                    banks::title(number, bank).c_str(), bank.programs.size(),
+                    bank.programs.size() == 1 ? "" : "s");
     }
 }
 
-void list_programs(const banks::Bank &bank) {
-    std::printf("  %s\n", bank.name.c_str());
+void list_presets(int number, const banks::Bank &bank) {
+    std::printf("  %s  %s\n", label(number).c_str(),
+                banks::title(number, bank).c_str());
     if (bank.programs.empty()) {
         std::printf("  (empty)\n");
     }
-    for (size_t p = 0; p < bank.programs.size(); p++) {
-        std::printf("  %3zu  %s\n", p, bank.programs[p].c_str());
+    for (const auto &[row, preset] : bank.programs) {
+        std::printf("  %3d  %s\n", row, preset.c_str());
     }
 }
 
-// The .toml files in a folder and its subfolders, as stored in
-// banks.toml (from the storage root), in path order (case-insensitive).
-void collect_presets(const std::string &abs, std::vector<std::string> &out) {
-    DIR *d = opendir(fs_path(abs).c_str());
-    if (!d) {
-        return;
-    }
-    const std::string prefix = abs == "/" ? std::string() : abs.substr(1) + "/";
-    while (dirent *e = readdir(d)) {
-        if (e->d_name[0] == '.') {
-            continue;
-        }
-        size_t len = std::strlen(e->d_name);
-        if (e->d_type == DT_DIR) {
-            collect_presets((abs == "/" ? "" : abs) + "/" + e->d_name, out);
-        } else if (len > 5 && strcasecmp(e->d_name + len - 5, ".toml") == 0) {
-            out.push_back(prefix + e->d_name);
-        }
-    }
-    closedir(d);
-}
-
-std::vector<std::string> folder_presets(const char *arg) {
-    std::vector<std::string> paths;
-    collect_presets(resolve(arg), paths);
-    std::sort(paths.begin(), paths.end(),
-              [](const std::string &a, const std::string &b) {
-                  return strcasecmp(a.c_str(), b.c_str()) < 0;
-              });
-    return paths;
-}
-
-int usage() {
-    std::printf(
-            "usage: bank [<n> | add <n> <file> | insert <n> <program> <file> |\n"
-            "             rm <n> <program> | new <n> <name> | del <n> | build <n> <folder>]\n");
-    return 1;
-}
-
-int cmd_bank(int argc, char **argv) {
-    banks::BankMap banks;
-    if (!load(banks)) {
+// An edit's outcome: its fault, or the bank it changed as it is now, or
+// the banks where it changed those.
+int show(const banks::Outcome &outcome, std::optional<int> bank) {
+    if (!outcome) {
+        std::printf("bank: %s\n", outcome.words.c_str());
         return 1;
     }
-    if (argc == 1) {
-        list_banks(banks);
-        return 0;
-    }
-    if (auto n = number(argv[1], banks::max_bank); n && argc == 2) {
-        auto it = banks.find(*n);
-        if (it == banks.end()) {
-            std::printf("bank: no bank %d\n", *n);
-            return 1;
-        }
-        list_programs(it->second);
-        return 0;
-    }
-    const std::string op = argv[1];
-    auto n = argc > 2 ? number(argv[2], banks::max_bank) : std::nullopt;
-    if (!n) {
-        return usage();
-    }
-    auto it     = banks.find(*n);
-    bool exists = it != banks.end();
-
-    if (op == "new" && argc == 4) {
-        if (exists) {
-            std::printf("bank: bank %d exists\n", *n);
-            return 1;
-        }
-        banks[*n].name = argv[3];
-    } else if (op == "del" && argc == 3) {
-        if (!exists) {
-            std::printf("bank: no bank %d\n", *n);
-            return 1;
-        }
-        banks.erase(it);
-    } else if (op == "build" && argc == 4) {
-        if (exists && !it->second.programs.empty()) {
-            std::printf("bank: bank %d is not empty; bank del %d first\n", *n,
-                        *n);
-            return 1;
-        }
-        std::vector<std::string> presets = folder_presets(argv[3]);
-        if (presets.empty()) {
-            std::printf("bank: no .toml files in %s or below\n", argv[3]);
-            return 1;
-        }
-        if (presets.size() > banks::max_programs) {
-            presets.resize(banks::max_programs);
-        }
-        banks::Bank &bank = banks[*n];
-        if (bank.name.empty()) {
-            std::string folder = resolve(argv[3]);
-            bank.name          = folder.substr(folder.rfind('/') + 1);
-        }
-        bank.programs = std::move(presets);
-    } else if ((op == "add" && argc == 4) || (op == "insert" && argc == 5)) {
-        if (!exists) {
-            std::printf("bank: no bank %d; bank new %d <name> first\n", *n, *n);
-            return 1;
-        }
-        auto &programs = it->second.programs;
-        if (programs.size() >= banks::max_programs) {
-            std::printf("bank: bank %d is full\n", *n);
-            return 1;
-        }
-        std::optional<int> at = static_cast<int>(programs.size());
-        if (op == "insert") {
-            at = number(argv[3], static_cast<int>(programs.size()));
-        }
-        if (!at) {
-            std::printf("bank: program out of range\n");
-            return 1;
-        }
-        std::string entry = preset_entry(argv[op == "insert" ? 4 : 3]);
-        if (entry.empty()) {
-            return 1;
-        }
-        programs.insert(programs.begin() + *at, entry);
-    } else if (op == "rm" && argc == 4) {
-        if (!exists) {
-            std::printf("bank: no bank %d\n", *n);
-            return 1;
-        }
-        auto &programs = it->second.programs;
-        auto p         = number(argv[3], static_cast<int>(programs.size()) - 1);
-        if (!p) {
-            std::printf("bank: no program %s in bank %d\n", argv[3], *n);
-            return 1;
-        }
-        programs.erase(programs.begin() + *p);
-    } else {
-        return usage();
-    }
-
-    if (!store(banks)) {
+    banks::BankMap map;
+    if (!load(map)) {
         return 1;
     }
-    if (op == "del") {
-        std::printf("deleted bank %d\n", *n);
+    if (bank && map.contains(*bank)) {
+        list_presets(*bank, map.at(*bank));
     } else {
-        list_programs(banks[*n]);
+        list_banks(map);
     }
     return 0;
 }
 
-// Completion: the subcommands, then paths where a path goes.
-void complete_bank(int argi, const char *prefix, void (*add)(const char *)) {
-    static const char *const ops[] = {"add", "insert", "rm",
-                                      "new", "del",    "build"};
-    if (argi == 1) {
-        for (const char *op : ops) {
-            if (std::strncmp(op, prefix, std::strlen(prefix)) == 0) {
-                add(op);
-            }
+int usage() {
+    std::printf(
+            "usage: bank [<bank> | new <bank> <name> | save <row> <name> |\n"
+            "             clear <bank>|<row> | rename <bank>|<row> <name> |\n"
+            "             move <from> <to> [insert] |\n"
+            "             copy <from> <to> [insert] | scan]\n"
+            "       <bank> is section/row, 1/8; <row> is "
+            "section/row/program, 1/8/3\n");
+    return 1;
+}
+
+int save(const Place &at, const char *name) {
+    preset_t preset;
+    if (!voice_alloc_get_preset(part(), &preset)) {
+        std::printf("bank: the synth did not answer\n");
+        return 1;
+    }
+    const banks::Outcome outcome = banks::save(root, at.row(), name, preset);
+    if (outcome) {
+        banks::BankMap map;
+        if (load(map)) {
+            set_current("/"
+                        + banks::program_path(map, at.bank, *at.program)
+                                  .value_or(name));
         }
+    }
+    return show(outcome, at.bank);
+}
+
+int scan() {
+    banks::Taken taken;
+    if (const banks::Outcome outcome = banks::scan(root, taken); !outcome) {
+        return show(outcome, std::nullopt);
+    }
+    std::printf("took in %d bank%s and %d preset%s, emptied %d row%s\n",
+                taken.banks, taken.banks == 1 ? "" : "s", taken.presets,
+                taken.presets == 1 ? "" : "s", taken.cleared,
+                taken.cleared == 1 ? "" : "s");
+    if (taken.left_over != 0) {
+        std::printf("%d found no empty row\n", taken.left_over);
+    }
+    return 0;
+}
+
+int cmd_bank(int argc, char **argv) {
+    if (argc == 1) {
+        return show({}, std::nullopt);
+    }
+    const std::string_view op = argv[1];
+    if (op == "scan" && argc == 2) {
+        return scan();
+    }
+    const std::optional<Place> first = place_of(argv[argc == 2 ? 1 : 2]);
+    if (!first) {
+        return usage();
+    }
+    if (argc == 2 && !first->program) {
+        banks::BankMap map;
+        if (!load(map)) {
+            return 1;
+        }
+        if (!map.contains(first->bank)) {
+            std::printf("bank: no bank is at %s\n", argv[1]);
+            return 1;
+        }
+        list_presets(first->bank, map.at(first->bank));
+        return 0;
+    }
+    if (op == "new" && argc == 4 && !first->program) {
+        return show(banks::new_bank(root, first->bank, argv[3]), std::nullopt);
+    }
+    if (op == "save" && argc == 4 && first->program) {
+        return save(*first, argv[3]);
+    }
+    if (op == "clear" && argc == 3) {
+        return first->program
+                       ? show(banks::clear(root, first->row()), first->bank)
+                       : show(banks::clear_bank(root, first->bank),
+                              std::nullopt);
+    }
+    if (op == "rename" && argc == 4) {
+        return first->program
+                       ? show(banks::rename(root, first->row(), argv[3]),
+                              first->bank)
+                       : show(banks::rename_bank(root, first->bank, argv[3]),
+                              std::nullopt);
+    }
+    const bool copy = op == "copy";
+    if ((op == "move" || copy)
+        && (argc == 4
+            || (argc == 5 && std::string_view(argv[4]) == "insert"))) {
+        const std::optional<Place> second = place_of(argv[3]);
+        const banks::Landing landing =
+                argc == 5 ? banks::Landing::insert : banks::Landing::replace;
+        if (!second || first->program.has_value() != second->program.has_value()
+            || (copy && !first->program)) {
+            return usage();
+        }
+        if (!first->program) {
+            return show(
+                    banks::move_bank(root, first->bank, second->bank, landing),
+                    std::nullopt);
+        }
+        return show(
+                copy ? banks::copy(root, first->row(), second->row(), landing)
+                     : banks::move(root, first->row(), second->row(), landing),
+                second->bank);
+    }
+    return usage();
+}
+
+void complete_bank(int argi, const char *prefix, void (*add)(const char *)) {
+    static constexpr std::array<std::string_view, 7> ops = {
+            "new", "save", "clear", "rename", "move", "copy", "scan"};
+    if (argi != 1) {
         return;
     }
-    // bank add <n> <file> / bank build <n> <folder>: argument 3;
-    // bank insert <n> <program> <file>: argument 4. The command line is
-    // not available here, so offer paths at both.
-    if (argi == 3 || argi == 4) {
-        complete_path(1, prefix, add);
+    for (const std::string_view op : ops) {
+        if (op.starts_with(prefix)) {
+            add(op.data());
+        }
     }
 }
 
 const console_cmd_t commands[] = {
-        {"bank", "[<n> | <op> ...]", "list and edit the banks (banks.toml)",
+        {"bank", "[<bank> | <op> ...]", "list and edit the banks (banks.toml)",
          cmd_bank, complete_bank},
 };
 

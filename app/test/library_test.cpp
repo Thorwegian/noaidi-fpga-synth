@@ -109,17 +109,6 @@ library::Frame payload_as_frame(std::initializer_list<uint8_t> payload) {
 }
 
 void check_names() {
-    const library::Program factory =
-            library::program_of("Presets/Factory/Keys/Polysynth.toml");
-    check(factory.name == "Polysynth" && !factory.users,
-          "a factory preset's name, and that it is not the user's");
-    const library::Program users =
-            library::program_of("Presets/User/Pads/Blå is 100%.toml");
-    check(users.name == "Blå is 100%" && users.users,
-          "a user's preset's name, outside ASCII, and that it is the user's");
-    check(library::program_of("odd").name == "odd",
-          "a path with no folder and no suffix is its own name");
-
     check(library::fitting("abc", 3) == "abc"
                   && library::fitting("abc", 2) == "ab",
           "a text is cut to the bytes there are");
@@ -152,18 +141,18 @@ void check_requests() {
     }
 }
 
-// A bank's programs through the frames and back.
+// A bank's rows through the frames and back. A row with no name is empty.
 void check_bank(int number, const std::string &name,
-                const std::vector<std::string> &paths) {
+                const std::vector<std::string> &names, bool users = false) {
     const std::string what = "bank " + std::to_string(number) + " ("
-                             + std::to_string(paths.size()) + " programs)";
+                             + std::to_string(names.size()) + " rows)";
     std::vector<library::Program> programs;
-    for (const std::string &path : paths) {
-        programs.push_back(library::program_of(path));
+    for (const std::string &row : names) {
+        programs.push_back({row, users});
     }
     Reader reader;
     reader.read(
-            library::bank_frame(number, static_cast<int>(paths.size()), name));
+            library::bank_frame(number, static_cast<int>(names.size()), name));
     const std::vector<library::Frame> frames =
             library::programs_frames(number, programs);
     for (const library::Frame &frame : frames) {
@@ -176,10 +165,10 @@ void check_bank(int number, const std::string &name,
     const ReadBank &bank = reader.banks[number];
     check(bank.name == library::fitting(name, library::bank_name_max),
           what + ": its name");
-    check(bank.programs == static_cast<int>(paths.size()),
+    check(bank.programs == static_cast<int>(names.size()),
           what + ": its count of programs");
-    check(bank.listed.size() == paths.size(), what + ": every program listed");
-    for (std::size_t program = 0; program < paths.size(); program++) {
+    check(bank.listed.size() == names.size(), what + ": every row listed");
+    for (std::size_t program = 0; program < names.size(); program++) {
         const library::Program &sent = programs[program];
         const ReadProgram expected   = {
                 std::string(
@@ -187,7 +176,7 @@ void check_bank(int number, const std::string &name,
                 sent.users};
         check(bank.listed.contains(static_cast<int>(program))
                       && bank.listed.at(static_cast<int>(program)) == expected,
-              what + ": program " + std::to_string(program));
+              what + ": row " + std::to_string(program));
     }
     check(reader.ended_with == 1, what + ": the end says how many banks");
     std::printf("%s: %zu frames\n", what.c_str(), frames.size() + 2);
@@ -199,14 +188,16 @@ int main() {
     check_names();
     check_requests();
 
-    check_bank(0, "General MIDI", {});
-    check_bank(1, "Factory",
-               {"Presets/Factory/Pads/Supersaw.toml",
-                "Presets/Factory/Keys/Polysynth.toml",
-                "Presets/Factory/Basses/PowerBass.toml"});
-    check_bank(16383, "Blå timen, natt til søndag",
-               {"Presets/User/Pads/Blå is 100%.toml", "Presets/User/FX/雨.toml",
-                "Presets/Factory/Leads/a.toml"});
+    check_bank(0, "GM/Melodic", {});
+    check_bank(136, "Factory/Pads", {"Supersaw", "Polysynth", "PowerBass"});
+    check_bank(16383, "Blå timen, natt til søndag", {"Blå is 100%", "雨", "a"},
+               true);
+
+    // A bank with gaps: the empty rows come with no name, at their numbers.
+    std::vector<std::string> sparse(61);
+    sparse[0]  = "Grand Piano";
+    sparse[60] = "FrenchHorn";
+    check_bank(1, "GM/Melodic", sparse);
 
     // A full bank of the longest names the storage takes, 64 characters of
     // three bytes: a name to a frame, and none lost.
@@ -216,23 +207,19 @@ int main() {
         while (name.size() < 64 * 3) {
             name += "雨";
         }
-        longest.push_back("Presets/User/Pads/" + name.substr(0, 64 * 3)
-                          + ".toml");
+        longest.push_back(name.substr(0, 64 * 3));
     }
-    check_bank(2, std::string(300, 'n'), longest);
+    check_bank(2, std::string(300, 'n'), longest, true);
 
     // A full bank of ordinary names: a dozen to a frame.
     std::vector<std::string> ordinary;
     for (int program = 0; program < 128; program++) {
-        ordinary.push_back("Presets/User/Keys/A Preset Of Mine "
-                           + std::to_string(program) + ".toml");
+        ordinary.push_back("A Preset Of Mine " + std::to_string(program));
     }
-    check_bank(3, "User", ordinary);
+    check_bank(3, "User/Keys", ordinary, true);
 
     // Names longer than a frame has room for are cut, not dropped.
-    check_bank(4, "Long",
-               {"Presets/User/Keys/" + std::string(400, 'x') + ".toml",
-                "Presets/User/Keys/after.toml"});
+    check_bank(4, "Long", {std::string(400, 'x'), "after"});
 
     std::printf("library: %s (%d failures)\n", failures ? "FAIL" : "ALL PASS",
                 failures);

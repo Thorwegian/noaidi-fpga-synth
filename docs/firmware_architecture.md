@@ -227,8 +227,9 @@ different facts:
 `system.toml`'s startup preset at boot; `preset_file` and `preset_units`
 read, write and save preset files ([storage_format.md](storage_format.md)).
 `banks` maps Bank Select and Program Change onto preset files through
-`banks.toml`; `voice_alloc` keeps each channel's bank and the program it
-holds. Whatever reads `banks.toml` runs on the **library** task
+`banks.toml`, and `bank_edit` is what is done to that table (a save, a
+clear, a move), which the console's `bank` command calls; `voice_alloc`
+keeps each channel's bank and the program it holds. Whatever reads `banks.toml` runs on the **library** task
 (`library.cpp`), not the voice task. At a Program Change the voice task
 posts `{bank, program}` to a short queue and goes on to the next event; the
 library reads banks.toml and the preset file (tens of milliseconds from
@@ -457,20 +458,23 @@ A channel's program is a bank menu and a preset menu in the header, each
 with a pair of arrows beside it, the two joined as one two-sided button, as
 a synth has its bank and program buttons.
 The menus are filled from the library's messages (`midi_schema.md`, "The
-library"): the banks when the port opens, a bank's program names when the
-bank is first shown. Whatever is chosen is sent as Bank Select and a Program
-Change:
+library"): the banks when the port opens, and each bank's rows as soon as
+the bank is heard of. Whatever is chosen is sent as Bank Select and a
+Program Change:
 
 - A preset from the menu is that program.
-- A bank, from the menu or by its arrows, is that bank's first program. The
+- A bank, from the menu or by its arrows, is that bank's first preset. The
   bank arrows go round from the last bank to the first.
-- The preset arrows step to the next and the previous program, and past a
-  bank's last or first program to the first program of the bank after or
+- The preset arrows step to the next and the previous preset, and past a
+  bank's last or first preset to the first preset of the bank after or
   the last of the bank before, round the ends.
 
-A bank is a category folder (`storage_format.md`, "Banks"), printed as its
-Bank Select's two halves and its name, `1/8 Factory/Pads`. A bank without
-programs is not offered: there is nothing in it to choose. The menus show
+A bank is a folder of its section's (`storage_format.md`, "Banks"), printed
+as its Bank Select's two halves and its name, `1/8 Factory/Pads`. Its rows
+may be empty: the menu lists the rows that hold a preset and the arrows
+pass over the others. A bank without presets is not offered: there is
+nothing in it to choose. Nor are the banks of the Tests section, which is
+the lab's. The menus show
 the program the synth says the channel holds, which another surface may
 have chosen, and "no bank" and "no program" for a channel whose preset came
 another way.

@@ -3,7 +3,7 @@
 # License: CERN-OHL-S v2
 """The lab's baselines: the presets the acceptance plays, and where each is.
 
-A baseline is a preset of the storage's Presets/Factory/Tests folder, played
+A baseline is a preset of the storage's Presets/Tests/Lab folder, played
 through the fixed sequence (baseline_recording.py) and judged against its
 benchmark (tools/lab/benchmark/). The folder holds presets kept for the lab:
 the presets a player voices live elsewhere and move, these do not, so a
@@ -13,9 +13,9 @@ sounding (the 1+1 structure, the mix at oscillator 1): nothing beats in it,
 and five takes of it agreed within a tenth of a dB on every note's level,
 where takes of the unison bass differed by up to 5.5 dB.
 
-The presets are the programs of a bank of their own, the highest bank number
-there is (app/storage/banks.toml), and the acceptance loads them the way a
-player's controller would: Bank Select, then Program Change.
+The presets are the programs of a bank of their own, Tests/Lab, the highest
+bank number there is (app/storage/banks.toml), and the acceptance loads them
+the way a player's controller would: Bank Select, then Program Change.
 """
 from collections import namedtuple
 
@@ -31,9 +31,9 @@ PADS_BANK = 1 << 7 | 8                            # Bank Select MSB 1, LSB 8
 Baseline = namedtuple("Baseline", "program preset transpose benchmark")
 
 BASELINES = {
-    "galaxy": Baseline(0, "Presets/Factory/Tests/Galaxy.toml", 0, "baseline_galaxy_2b0e591"),
+    "galaxy": Baseline(0, "Presets/Tests/Lab/Galaxy.toml", 0, "baseline_galaxy_2b0e591"),
     # a bass, so two octaves down: C3 … C4, and the triad C2 E2 G2
-    "sawbass": Baseline(1, "Presets/Factory/Tests/SawBass.toml", -24, "baseline_sawbass_b158923"),
+    "sawbass": Baseline(1, "Presets/Tests/Lab/SawBass.toml", -24, "baseline_sawbass_b158923"),
 }
 
 

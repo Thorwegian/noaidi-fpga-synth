@@ -12,11 +12,13 @@
 // note on a preset change under held keys.
 //
 //   - A Program Change loads the preset that the channel's bank has at that
-//     program, and hands it to the voice task (voice_alloc.h), which
-//     applies it between two MIDI events. Of a storm of changes only the
-//     last is loaded.
+//     program, or the init sound where the row is empty, and hands it to
+//     the voice task (voice_alloc.h), which applies it between two MIDI
+//     events. Of a storm of changes only the last is loaded.
 //   - A surface's banks request and programs request (library_core.hpp) are
 //     answered to that surface alone.
+//   - When it starts, the task takes in what was changed in the storage by
+//     hand (bank_edit.hpp, scan).
 
 #pragma once
 
@@ -37,8 +39,9 @@ void program_change(int bank, uint8_t program, uint8_t channel, uint8_t source);
 // Never blocks.
 bool received(std::span<const uint8_t> payload, uint8_t source);
 
-// listener, if set, is called from the library's task with the preset's
-// path after each Program Change that loads one.
+// listener, if set, is called from the library's task after each Program
+// Change that loads a sound: with the preset's path, or with nullptr where
+// the row was empty and the init sound was loaded.
 void set_preset_listener(void (*listener)(const char *path));
 
 } // namespace library

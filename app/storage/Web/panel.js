@@ -554,7 +554,8 @@ testTone.addEventListener("click", () => {
 // ---- the program -----------------------------------------------------------
 
 // The synth's banks by number, as it names them: a bank's name, how many
-// programs it has, and the names of those asked for so far, by number.
+// presets it holds, and its rows' names by number. A row with no name is
+// empty.
 const banks = new Map();
 
 // The program each channel holds, as {bank, program}: none when its preset
@@ -565,18 +566,30 @@ const programs = new Array(CHANNELS);
 // applies.
 const bankSelect = Array.from({length: CHANNELS}, () => [0, 0]);
 
-// The banks that have programs, in the order of their numbers. A bank
-// without programs is a category nothing is saved in yet: there is nothing
-// in it to choose, so it is not offered.
-const offered = () => [...banks.keys()]
-                              .filter((number) => banks.get(number).count)
-                              .sort((one, other) => one - other);
+// A bank's number is its section's and its row in the section, the two
+// halves of its Bank Select (docs/storage_format.md, "Banks"). The Tests
+// section is the lab's: its scripts choose it by number, and the panel
+// does not show it.
+const sectionOf = (number) => number >> 7;
+const TESTS_SECTION = 127;
+
+// The banks that hold presets, in the order of their numbers. A bank
+// without any has nothing in it to choose, so it is not offered.
+const offered = () =>
+        [...banks.keys()]
+                .filter((number) => sectionOf(number) !== TESTS_SECTION &&
+                                    banks.get(number).count)
+                .sort((one, other) => one - other);
+
+// The rows of a bank that hold a preset, in their order.
+const rowsOf = (number) => (banks.get(number)?.presets ?? [])
+                                   .flatMap((name, row) => name ? [row] : []);
 
 // The bank the menus show: that of the channel's own program, and none when
-// the channel holds no program.
+// the channel holds no program of a bank they offer.
 function shownBank() {
     const own = programs[channel]?.bank;
-    return banks.get(own)?.count ? own : undefined;
+    return offered().includes(own) ? own : undefined;
 }
 
 const {
@@ -594,8 +607,14 @@ function library(op, payload) {
         const bank = banks.get(number) ?? {presets: []};
         bank.name = text.decode(unpack(payload.subarray(4)));
         bank.count = number14(payload, 2);
-        bank.presets.length = Math.min(bank.presets.length, bank.count);
         banks.set(number, bank);
+        // A bank's names are asked for when the bank is first heard of: the
+        // arrows step by the rows that hold a preset.
+        if (bank.count && !bank.asked &&
+            sectionOf(number) !== TESTS_SECTION) {
+            bank.asked = true;
+            send([...SYSEX, PROGRAMS_REQUEST, ...septets(number), 0xF7]);
+        }
     } else if (op === PROGRAMS) {
         const bank = banks.get(number14(payload, 0));
         const entries = unpack(payload.subarray(3));
@@ -636,11 +655,7 @@ function showProgram() {
     const own = programs[channel];
     const shown = shownBank();
     const bank = banks.get(shown);
-    // A bank's names are asked for when it is first shown.
-    if (bank && !bank.asked) {
-        bank.asked = true;
-        send([...SYSEX, PROGRAMS_REQUEST, ...septets(shown), 0xF7]);
-    }
+    const rows = rowsOf(shown);
     // A bank's number is printed as its Bank Select's two halves.
     fill(bankMenu, [
         ["no bank", ""],
@@ -652,14 +667,13 @@ function showProgram() {
     bankMenu.value = shown ?? "";
     fill(presetMenu, [
         ["no program", ""],
-        ...Array.from({length: bank?.count ?? 0},
-                      (_, number) => [
-                          `${String(number).padStart(3, "\u2007")}  ${
-                                  bank.presets[number] ?? ""}`,
-                          number
-                      ]),
+        ...rows.map((row) => [
+            `${String(row).padStart(3, "\u2007")}  ${bank.presets[row]}`,
+            row
+        ]),
     ]);
-    presetMenu.value = bank ? own.program : "";
+    // A channel on an empty row has the init sound and no preset.
+    presetMenu.value = rows.includes(own?.program) ? own.program : "";
     const none = offered().length === 0;
     bankMenu.disabled = previousBank.disabled = nextBank.disabled = none;
     presetMenu.disabled = !bank;
@@ -693,24 +707,28 @@ function steppedBank(direction) {
                   : numbers.at((at + direction) % numbers.length);
 }
 
-// The program a step on or back from the channel's own: its neighbour in
-// the bank, and past the bank's first or last program the last program of
-// the bank before or the first of the bank after.
+// The program a step on or back from the channel's own: the next row of
+// the bank that holds a preset, and past the bank's first or last preset
+// the last preset of the bank before or the first of the bank after.
 function steppedPreset(direction) {
     const shown = shownBank();
     if (shown !== undefined) {
-        const program = programs[channel].program + direction;
-        if (program >= 0 && program < banks.get(shown).count) {
+        const own = programs[channel].program;
+        const program =
+                direction > 0 ? rowsOf(shown).find((row) => row > own)
+                              : rowsOf(shown).findLast((row) => row < own);
+        if (program !== undefined) {
             return {bank: shown, program};
         }
     }
     const bank = steppedBank(direction);
-    return {bank, program: direction > 0 ? 0 : banks.get(bank).count - 1};
+    return {bank, program: rowsOf(bank).at(direction > 0 ? 0 : -1) ?? 0};
 }
 
-// A bank is turned to, as with a synth's bank buttons: its first program
+// A bank is turned to, as with a synth's bank buttons: its first preset
 // becomes the channel's.
-const turnToBank = (number) => choose({bank: number, program: 0});
+const turnToBank = (number) =>
+        choose({bank: number, program: rowsOf(number)[0] ?? 0});
 
 bankMenu.addEventListener("change",
                           () => turnToBank(Number(bankMenu.value)));

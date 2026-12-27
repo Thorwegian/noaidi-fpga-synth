@@ -159,25 +159,12 @@ bool parse(std::string_view text, preset_t &p, std::string &error) {
 }
 
 bool read(const std::string &path, preset_t &p, std::string &error) {
-    FILE *in = std::fopen(path.c_str(), "rb");
-    if (!in) {
-        error = "cannot open " + path;
-        return false;
-    }
-    // Straight into a heap string: these run on tasks with small stacks.
-    std::fseek(in, 0, SEEK_END);
-    long size = std::ftell(in);
-    std::fseek(in, 0, SEEK_SET);
-    std::string text(size > 0 ? static_cast<size_t>(size) : 0, '\0');
-    bool read_ok =
-            size >= 0
-            && std::fread(text.data(), 1, text.size(), in) == text.size();
-    std::fclose(in);
-    if (!read_ok) {
+    const std::optional<std::string> text = safe_file::read(path);
+    if (!text) {
         error = "cannot read " + path;
         return false;
     }
-    return parse(text, p, error);
+    return parse(*text, p, error);
 }
 
 std::string to_text(const preset_t &p) {
@@ -195,7 +182,8 @@ std::string to_text(const preset_t &p) {
 }
 
 bool factory_path(const std::string &path) {
-    return path.find("/Presets/Factory/") != std::string::npos;
+    return path.find("/Presets/") != std::string::npos
+           && path.find("/Presets/User/") == std::string::npos;
 }
 
 bool save(const std::string &path, const preset_t &p, std::string &error) {

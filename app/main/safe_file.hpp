@@ -10,9 +10,13 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 
 namespace safe_file {
+
+// A file's text, whole. Nothing if it does not open or does not read.
+std::optional<std::string> read(const std::string &path);
 
 // Save text to path the safe way. False, with the reason in error,
 // if it could not be written.

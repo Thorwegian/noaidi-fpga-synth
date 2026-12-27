@@ -59,6 +59,26 @@ struct PosixFiles {
 
 } // namespace
 
+std::optional<std::string> read(const std::string &path) {
+    FILE *in = std::fopen(path.c_str(), "rb");
+    if (in == nullptr) {
+        return std::nullopt;
+    }
+    // Straight into a heap string: this runs on tasks with small stacks.
+    std::fseek(in, 0, SEEK_END);
+    const long size = std::ftell(in);
+    std::fseek(in, 0, SEEK_SET);
+    std::string text(size > 0 ? static_cast<std::size_t>(size) : 0, '\0');
+    const bool whole =
+            size >= 0
+            && std::fread(text.data(), 1, text.size(), in) == text.size();
+    std::fclose(in);
+    if (!whole) {
+        return std::nullopt;
+    }
+    return text;
+}
+
 bool save(const std::string &path, const std::string &text,
           std::string &error) {
     PosixFiles files;

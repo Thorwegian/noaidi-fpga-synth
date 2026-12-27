@@ -8,7 +8,7 @@ a recording of the baseline's preset playing the fixed sequence, kept here
 as the WAV and its measurements, `baseline_<preset>_<commit>.*`, the commit
 being the firmware's that played it. Each section says when its recording
 was approved as the benchmark. The presets are the
-files of `app/storage/Presets/Factory/Tests`, kept for the lab, and a
+files of `app/storage/Presets/Tests/Lab`, kept for the lab, and a
 benchmark is valid for its file as it is there: after a change to one of
 those files, re-record its benchmark in the same commit.
 
@@ -26,9 +26,9 @@ quarter notes, the C6 held a full bar, a bar of silence, C4 E4 G4 held
 four beats and released, the release recorded to its end, from the S/PDIF
 output through the 48 kHz lab path, 48 kHz, 16-bit, stereo, 45 s.
 
-Its file is `app/storage/Presets/Factory/Tests/Galaxy.toml`, git blob
+Its file is `app/storage/Presets/Tests/Lab/Galaxy.toml`, git blob
 `6ef7631fa19d7ac10743991b06af992a1474b6fb`
-(`git rev-parse HEAD:app/storage/Presets/Factory/Tests/Galaxy.toml` shows
+(`git rev-parse HEAD:app/storage/Presets/Tests/Lab/Galaxy.toml` shows
 today's): takes of that file pass every row against this benchmark.
 
 The first benchmark, `main@7c959b4` of 2026-10-17 (the synth before the
@@ -107,7 +107,7 @@ and released. The preset was loaded from the Tests bank by Bank Select
 `--port 16:0`), the recording is from the S/PDIF output, 48 kHz, 16-bit,
 stereo, 29 s. The sound was chosen by ear.
 
-Its file is `app/storage/Presets/Factory/Tests/SawBass.toml`, git blob
+Its file is `app/storage/Presets/Tests/Lab/SawBass.toml`, git blob
 `cd8957647a3c676abca2e75a9650a0ff532f7e80`: a take of that file on `main`
 at `2b0e591` passes every row against this benchmark.
 

@@ -57,6 +57,14 @@ a bit count follows only where a reader needs it.
 - **preset** — a sound: the active one (`preset_t`) or a stored file
   ([storage_format.md](storage_format.md)). Not the parameter values in the
   FPGA, which are all live.
+- **section**, **bank**, **program**, **row** — where a stored preset is,
+  as MIDI numbers it: a section (`Factory`, `User`) is the higher half of
+  Bank Select and a folder of `Presets`, a bank (`Factory/Pads`) the lower
+  half and a folder of its section's, a program a Program Change and a
+  preset file of its bank's. A section's banks and a bank's programs are at
+  rows 0 … 127, and a row may be empty
+  ([storage_format.md](storage_format.md), "Banks"). A "bank" of the CSP's
+  memory files is another thing.
 - **patch** — a change to code or a tool, never a sound. "Patch
   panel" survives only as the CV-routing metaphor.
 - **house sound** — the design goal: a characteristic, identifiable
@@ -248,7 +256,7 @@ control signal once a pass. The instruction set is
   another: the self-test, `csp verify`, and the **baseline take**, run as
   one command by `tools/lab/acceptance.py`.
 - **baseline take** — the fixed sequence played on one of the lab's presets
-  (`Presets/Factory/Tests`: Galaxy, and SawBass two octaves down), recorded
+  (`Presets/Tests/Lab`: Galaxy, and SawBass two octaves down), recorded
   through the half-band
   tap and compared with that preset's benchmark in `tools/lab/benchmark` (envelope,
   pitch classes, centroid, partials, **valley floor**: the silence between

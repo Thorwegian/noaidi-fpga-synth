@@ -53,13 +53,14 @@ const char *preset_name_refusal(const char *folder, const char *name);
 namespace preset_file {
 
 // The notice every source file carries (AGENTS.md). save() starts a
-// Factory preset with it, so a preset saved on the board and committed to
-// the repo keeps it; the loader ignores it, like any comment.
+// preset of the maker's with it, so a preset saved on the board and
+// committed to the repo keeps it; the loader ignores it, like any comment.
 inline constexpr std::string_view factory_notice =
         "# Copyright © 2026 Thor H. Linløkken <thj@thj.no>\n"
         "# License: CERN-OHL-S v2\n";
 
-// Whether path lies under Presets/Factory/.
+// Whether path is a preset of the maker's: under Presets, and not under
+// Presets/User/.
 bool factory_path(const std::string &path);
 
 // Read a preset from text already in memory, or from a file. On failure p
@@ -70,8 +71,8 @@ bool read(const std::string &path, preset_t &p, std::string &error);
 // p as a preset file's text: the values alone, no notice.
 std::string to_text(const preset_t &p);
 
-// Save p to path safely. A file under Presets/Factory/ starts with the
-// copyright notice: Factory presets are source files.
+// Save p to path safely. A preset of the maker's starts with the
+// copyright notice: it is a source file.
 bool save(const std::string &path, const preset_t &p, std::string &error);
 
 } // namespace preset_file

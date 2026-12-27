@@ -30,12 +30,26 @@ working that hard.
 - **Files:** `cd [folder]`, `pwd`, `ls [folder]`, `mkdir`, `rmdir`,
   `rm <file>`.
 - **Presets:** `load <file>`, `save <file>` (anywhere: this is a
-  developer's shell; a save under `Presets/Factory` starts with the
-  copyright notice), `init` (the init preset), `preset` (print the active
-  preset as a file).
-- **Banks:** `bank` lists the banks, `bank <n>` a bank's programs;
-  `bank add|insert|rm|new|del|build` edit `banks.toml` (see
-  [storage_format.md](storage_format.md) "Banks").
+  developer's shell; a save under `Presets`, outside `Presets/User`,
+  starts with the copyright notice), `init` (the init preset), `preset`
+  (print the active preset as a file).
+- **Banks:** `bank` lists the banks and `bank <bank>` a bank's presets. A
+  bank is written as its section and its row, the two halves of its Bank
+  Select, and a preset's row as the bank and the program: `1/8` is
+  `Factory/Pads`, and `1/8/3` its program 3. The edits are those of
+  [storage_format.md](storage_format.md), "Editing the banks":
+  - `bank new <bank> <name>`: an empty bank at the row.
+  - `bank save <row> <name>`: the part's sound to the row, under the name.
+    What was at the row is replaced.
+  - `bank clear <bank>|<row>`: the row is emptied. The preset's file, or
+    the bank's folder with its presets, is deleted.
+  - `bank rename <bank>|<row> <name>`.
+  - `bank move <from> <to> [insert]`: a preset or a bank to another row.
+  - `bank copy <from> <to> [insert]`: a preset to another row.
+  - `bank scan`: takes in what was changed in the file system by hand.
+
+  A move or a copy replaces what is at `<to>`; with `insert` it pushes it
+  on instead.
 - **System:** `info` (firmware, gateware, chip, MAC, reset reason), `mem`
   (the RAM: the whole heap, then the chip's own RAM and the PSRAM apart,
   each with what is free, the least that has been free since boot and the

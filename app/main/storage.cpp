@@ -20,6 +20,7 @@
 #include "esp_timer.h"
 
 #include "preset_file.h"
+#include "safe_file.hpp"
 #include "toml.hpp"
 
 namespace {
@@ -47,26 +48,10 @@ bool make_dir(const std::string &path) {
     return false;
 }
 
-// A text file, whole. Nothing when it does not open.
-std::optional<std::string> text_of(const char *path) {
-    FILE *in = std::fopen(path, "rb");
-    if (in == nullptr) {
-        return std::nullopt;
-    }
-    std::string text;
-    std::array<char, 256> piece;
-    for (std::size_t got;
-         (got = std::fread(piece.data(), 1, piece.size(), in)) > 0;) {
-        text.append(piece.data(), got);
-    }
-    std::fclose(in);
-    return text;
-}
-
 // system.toml's startup_preset, a path from the root. Nothing if absent.
 std::optional<std::string> startup_preset() {
     const std::optional<std::string> text =
-            text_of(STORAGE_ROOT "/system.toml");
+            safe_file::read(STORAGE_ROOT "/system.toml");
     if (!text) {
         ESP_LOGW(tag, "system.toml does not open");
         return std::nullopt;

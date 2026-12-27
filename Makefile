@@ -23,7 +23,9 @@
 #   make fw-test    host test: every preset-file value loads back exactly,
 #                   banks.toml reads and writes back, the factory presets
 #                   and banks read back exactly and are in the writer's own
-#                   form (comment lines aside), and the sound engine
+#                   form (comment lines aside), the edits of the bank table
+#                   (app/main/bank_edit.cpp) change the files, the folders
+#                   and banks.toml together, and the sound engine
 #                   (app/main/sound_engine.cpp) sends what its parameters,
 #                   commits, notes and voices should, each word the
 #                   arithmetic it should be; and the case light's modes
@@ -110,6 +112,8 @@ SOUND_ENGINE_TEST = $(HOST_DIR)/sound_engine_test
 SOUND_ENGINE_TEST_CXX = app/test/sound_engine_test.cpp $(CSP_SHARED) $(CSP_GRAPH)
 BANKS_TEST  = $(HOST_DIR)/banks_test
 BANKS_TEST_CXX = app/test/banks_test.cpp app/main/banks.cpp app/main/safe_file.cpp
+BANK_EDIT_TEST = $(HOST_DIR)/bank_edit_test
+BANK_EDIT_TEST_CXX = app/test/bank_edit_test.cpp app/main/bank_edit.cpp app/main/banks.cpp app/main/safe_file.cpp app/main/preset.cpp app/main/preset_units.cpp app/main/preset_file.cpp
 PARSER_TEST = $(HOST_DIR)/midi_parser_test
 PARSER_TEST_CXX = app/test/midi_parser_test.cpp
 LIGHT_TEST  = $(HOST_DIR)/light_modes_test
@@ -236,7 +240,10 @@ fw-test: format-check $(FW_TEST_C) $(FW_TEST_CXX) $(LITTLEFS_C)
 	$(FW_TEST) $(shell find app/storage/Presets -name '*.toml')
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(BANKS_TEST) $(BANKS_TEST_CXX) \
 	    $(HOST_DIR)/tomlc17.o
-	$(BANKS_TEST) app/storage/banks.toml
+	$(BANKS_TEST) app/storage/banks.toml $(shell find app/storage/Presets -name '*.toml')
+	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(BANK_EDIT_TEST) $(BANK_EDIT_TEST_CXX) \
+	    $(HOST_DIR)/tomlc17.o -lm
+	$(BANK_EDIT_TEST)
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(SOUND_ENGINE_TEST) $(SOUND_ENGINE_TEST_CXX)
 	$(SOUND_ENGINE_TEST)
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(CC_MAP_TEST) $(CC_MAP_TEST_CXX) \

@@ -66,8 +66,8 @@ def banks(port):
 
 
 def programs(port, bank):
-    """(name, [(program's name, whether it is the user's), ...]) for a bank;
-    the list is in the order of the programs' numbers."""
+    """(name, {program: (preset's name, whether it is the user's)}) for a
+    bank: its rows that hold a preset."""
     port.send(frame(PROGRAMS_REQUEST, *septets(bank)))
     name, count, listed = None, None, {}
 
@@ -87,12 +87,13 @@ def programs(port, bank):
             at = 0
             while at < len(entries):
                 end = entries.index(0, at + 1)
-                listed[number] = (entries[at + 1:end].decode("utf-8"),
-                                  bool(entries[at] & USERS))
+                if end > at + 1:   # a row with no name is empty
+                    listed[number] = (entries[at + 1:end].decode("utf-8"),
+                                      bool(entries[at] & USERS))
                 number, at = number + 1, end + 1
-    if sorted(listed) != list(range(count)):
+    if len(listed) != count:
         raise Failed("bank %d: programs %s came, of %d" % (bank, sorted(listed), count))
-    return name, [listed[number] for number in range(count)]
+    return name, listed
 
 
 def main():
@@ -106,7 +107,7 @@ def main():
     for bank in sorted(banks(port)):
         name, listed = programs(port, bank)
         print("bank %d  %s  (%d programs)" % (bank, name, len(listed)))
-        for number, (program, users) in enumerate(listed):
+        for number, (program, users) in sorted(listed.items()):
             print("  %3d  %s%s" % (number, program, "  (user's)" if users else ""))
     port.close()
 

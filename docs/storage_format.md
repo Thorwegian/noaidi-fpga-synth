@@ -85,6 +85,9 @@ The price is the block size: a preset takes 4096 bytes of flash, where
 ├── system.toml
 ├── banks.toml
 ├── Presets
+│   ├── GM
+│   │   └── Melodic
+│   │       └── FrenchHorn.toml
 │   ├── Factory
 │   │   ├── Arps
 │   │   ├── Basses
@@ -100,10 +103,11 @@ The price is the block size: a preset takes 4096 bytes of flash, where
 │   │   │   └── Arctic Ice.toml
 │   │   ├── Percussion
 │   │   ├── Plucks
-│   │   ├── Strings
-│   │   └── Tests
-│   └── User
-│       └── (the same category folders)
+│   │   └── Strings
+│   ├── User
+│   │   └── (the same category folders)
+│   └── Tests
+│       └── Lab
 ├── Performances
 └── Web
     ├── index.html
@@ -116,27 +120,28 @@ The price is the block size: a preset takes 4096 bytes of flash, where
   ([firmware_architecture.md](firmware_architecture.md), "The control
   panel"). A file put here is served under its own name, and a file whose
   name starts with a dot is not. The synth never writes here.
-- **`Presets/Factory`** holds the presets shipped with the firmware.
-  The synth never writes there.
-- **`Presets/Factory/Tests`** holds the lab's presets, which the acceptance
-  on the board plays against recorded benchmarks
-  (`tools/lab/baselines.py`): Galaxy, a copy of the pad, and SawBass, one saw
-  of the PowerBass. A preset in a category is
-  voiced and moves; these do not, and a change to one re-records
-  its benchmark. `User` has no such folder.
-- **`Presets/User`** holds the user's presets.
-- **Category folders:** the twelve above `Tests`. At mount, the firmware
-  creates any of them that are missing under `User`. Any other folder
-  under `Factory` or `User` is a category too, so a user can add one
-  from a computer.
-- **Preset files:** one preset per file, directly inside a category
-  folder. Files elsewhere under `Presets` are ignored.
+- **`Presets`** holds a folder for each section, in it a folder for each
+  bank, and in that the bank's presets, one to a file ("Banks" below):
+  - **`GM`** holds General MIDI's programs.
+  - **`Factory`** holds the presets shipped with the firmware.
+  - **`User`** holds the player's presets.
+  - **`Tests`** holds the lab's. `Tests/Lab` has the presets the acceptance
+    on the board plays against recorded benchmarks
+    (`tools/lab/baselines.py`): Galaxy, a copy of the pad, and SawBass, one
+    saw of the PowerBass. A preset of a category is voiced and moves; these
+    do not, and a change to one re-records its benchmark.
+- **Category folders:** the twelve under `Factory`. At mount, the firmware
+  creates any of them that are missing under `User`. Any other folder of a
+  section is a bank too, so a player can add one from a computer.
+- **Preset files:** one preset per file, directly inside a bank's folder.
+  A preset file elsewhere on the storage is no bank's: it is loaded by its
+  path, at the console.
 - **`Performances`** is reserved. Its contents are not specified yet.
 
 ## Names
 
 A preset's name is its filename without `.toml`; the file does not
-repeat it. Category names are folder names.
+repeat it. A bank's name is its folder's.
 
 A name:
 - is UTF-8, 1 to 64 characters;
@@ -147,11 +152,12 @@ A name:
   but a player would not, and neither would a computer whose file system
   ignores letter case once the presets are copied there.
 
-A path that names a file (in `banks.toml`, in `system.toml`, at the
-console, over MIDI) names it exactly, letter case included.
+A name in `banks.toml`, and a path that names a file (in `system.toml`,
+at the console, over MIDI), is exact, letter case included.
 
-The firmware applies the rule when it saves a new preset: a name it
-refuses is not written, and the console says which rule the name broke.
+The firmware applies the rule when it saves a new preset and when it
+names a preset or a bank: a name it refuses is not written, and the
+console says which rule the name broke.
 A file the storage already holds is not judged, so it is listed and
 loaded under the name it has; nor is a file that is transferred to the
 storage as a file (File Dump), whatever it holds.
@@ -529,116 +535,64 @@ New instrument-wide settings are added here as keys.
 
 ## Banks
 
-`banks.toml` maps MIDI Bank Select and Program Change onto preset files.
-A bank is a numbered list of presets: a program's position in the list
-is its program number, so a bank has no gaps.
+What MIDI numbers is what the storage holds:
+
+| MIDI | The storage |
+|---|---|
+| Bank Select MSB (CC 0): a **section** | a folder of `Presets` |
+| Bank Select LSB (CC 32): a **bank** of the section | a folder of the section's |
+| Program Change: a **preset** of the bank | a file of the bank's |
+
+A section has 128 rows for banks and a bank has 128 rows for presets. A
+row may be empty. `banks.toml` holds which bank and which preset is at
+which row, by name:
 
 ```toml
-format = 1
+format = 2
 
 [bank.0]
-name = "GM"
-programs = [
-    "Presets/Factory/GM/Init.toml",             # program 0: not yet made
-    "Presets/Factory/GM/FrenchHorn.toml",       # program 1
-]
+name = "Melodic"
+60 = "FrenchHorn"
 
 [bank.136]
-name = "Factory/Pads"
-programs = [
-    "Presets/Factory/Pads/Supersaw.toml",       # program 0
-]
+name = "Pads"
+0 = "Supersaw"
+1 = "Galaxy"
 
 [bank.264]
-name = "User/Pads"
-programs = []
+name = "Pads"
 ```
-
-A category folder is a bank, and the bank's number says which folder:
-the higher half of Bank Select says whose the presets are, the lower half
-which category.
-
-| Bank Select MSB (CC 0) | Whose |
-|---|---|
-| 0 | General MIDI's: bank 0 alone |
-| 1 | Factory |
-| 2 | User |
-| 127 | the lab's tests: bank 16383 alone |
-
-| Bank Select LSB (CC 32) | Category |
-|---|---|
-| 0 … 11 | Arps, Basses, Bells, Brass, FX, Keys, Leads, Organs, Pads, Percussion, Plucks, Strings |
-| 12 … 127 | a folder that is not one of the twelve; `Factory/Drums` is 12 |
-
-`Factory/Pads` is MSB 1 and LSB 8, bank 136; `User/Pads` is MSB 2 and
-LSB 8, bank 264. A bank is named after its folder, `Factory/Pads` for
-`Presets/Factory/Pads`. It is listed whether or not it has programs yet,
-so its number is settled before the first preset is saved to it, and a
-surface that shows the banks may leave out those without programs.
-General MIDI 2 divides Bank Select the same way: the MSB is the kind of
-sound and the LSB the variation bank.
 
 | Key | Meaning |
 |---|---|
-| `startup_preset` | the preset loaded at power-on, as a path from the root; absent or missing file = the init preset |
+| `[bank.<n>]` | the bank at Bank Select value *n*, 0 … 16383: its section × 128 + its row |
+| `name` | the bank's name, which is its folder's in its section's folder |
+| `<p>` | the preset at program *p*, 0 … 127: its name, which is its file's without `.toml` |
 
-New instrument-wide settings are added here as keys.
+Bank 136 is section 1, row 8. It is shown as `Factory/Pads` and its folder
+is `Presets/Factory/Pads`; its program 1 is the file
+`Presets/Factory/Pads/Galaxy.toml`.
 
-## Banks
+| Bank Select MSB (CC 0) | Section | What it holds |
+|---|---|---|
+| 0 | `GM` | General MIDI's programs, at the standard's numbers |
+| 1 | `Factory` | the presets shipped with the firmware |
+| 2 | `User` | the player's own |
+| 127 | `Tests` | the lab's, which its scripts choose by number; a surface need not show it |
 
-`banks.toml` maps MIDI Bank Select and Program Change onto preset files.
-A bank is a numbered list of presets: a program's position in the list
-is its program number, so a bank has no gaps.
+The sections are the firmware's (`app/main/banks.hpp`). The banks and the
+presets are the storage's. As shipped, `Factory` has the twelve categories
+at rows 0 … 11 in the order of their names (Arps, Basses, Bells, Brass, FX,
+Keys, Leads, Organs, Pads, Percussion, Plucks, Strings) and `Drums` at 12,
+and `User` has the twelve at the same rows, empty. General MIDI 2 divides
+Bank Select the same way: the MSB is the kind of sound and the LSB the
+variation bank.
 
-```toml
-format = 1
-
-[bank.0]
-name = "GM"
-programs = [
-    "Presets/Factory/GM/Init.toml",             # program 0: not yet made
-    "Presets/Factory/GM/FrenchHorn.toml",       # program 1
-]
-
-[bank.136]
-name = "Factory/Pads"
-programs = [
-    "Presets/Factory/Pads/Supersaw.toml",       # program 0
-]
-
-[bank.264]
-name = "User/Pads"
-programs = []
-```
-
-A category folder is a bank, and a bank's number says which: the two
-halves of Bank Select are whose the presets are and which category.
-
-| Bank Select MSB (CC 0) | whose | Bank Select LSB (CC 32) | which |
-|---|---|---|---|
-| 0 | General MIDI's, bank 0 alone | 0 … 11 | Arps, Basses, Bells, Brass, FX, Keys, Leads, Organs, Pads, Percussion, Plucks, Strings |
-| 1 | Factory | 12 … | a folder that is not one of the twelve, in the order they were given numbers |
-| 2 | User | | |
-| 127 | the lab's tests, bank 16383 alone | | |
-
-`Factory/Pads` is MSB 1 and LSB 8, bank 136; `User/Pads` is MSB 2 and
-LSB 8, bank 264. A bank is named after its folder, `Factory/Pads` for
-`Presets/Factory/Pads`, and is listed whether or not it has programs yet,
-so that its number is settled before the first preset is saved to it. A
-surface that shows the banks may leave out those without programs. General
-MIDI 2 divides Bank Select the same way, the MSB for the kind of sound and
-the LSB for the variation bank.
-
-| Key | Meaning |
-|---|---|
-| `[bank.<n>]` | bank *n*, 0 … 16383: the Bank Select value, MSB × 128 + LSB |
-| `name` | the bank's name, for display |
-| `programs` | the presets, as paths from the root; entry *p* is program *p*, 0 … 127 |
-
-- **Bank numbers are explicit.** A song keeps addressing the same bank
-  when other banks are added or removed.
-- **Program numbers are positions.** Inserting or deleting a program
-  renumbers the programs after it; appending renumbers nothing.
+- **A number is a row.** Nothing renumbers by itself: emptying a row moves
+  no other row, so a song keeps addressing the same sound.
+- **An empty row is the init sound.** A Program Change to a row that holds
+  no preset loads the init preset: a row of a bank, a row of a bank that is
+  not there, a section that is not there.
 - **Banks are per channel.** Each MIDI channel has a current bank, 0
   at power-on. Bank Select alone changes no sound: CC 0 (MSB) and
   CC 32 (LSB) each set their half of the channel's bank number, and the
@@ -646,23 +600,61 @@ the LSB for the variation bank.
   specification has it.
 - **Program Change** on a channel loads that channel's current bank's
   program into the part playing the channel. Notes already sounding
-  switch to the new preset at once. A bank or program that does not
-  exist, or a file that does not read, is reported and changes
-  nothing.
+  switch to the new preset at once. A file that does not read is reported
+  and changes nothing.
 - **Reading:** `banks.toml` is read when a Program Change needs it.
-  A missing or unreadable file means there are no banks.
-- **Bank 0 is General MIDI's.** Its programs are in GM's order as the
-  specification numbers them, one preset a program, so a GM file's Bank
-  Select 0 and Program Change reach the sound it means. The numbers are a
-  program number minus one: GM's French Horn is its 61 and Program Change
-  value 60. A GM program not
-  yet made answers with the init sound, `Presets/Factory/GM/Init.toml`,
-  and the bank grows in program order.
-- **The Tests bank** is bank 16383, the highest number there is (Bank
-  Select MSB 127, LSB 127): its programs are the presets of
-  `Presets/Factory/Tests`, and the lab's acceptance loads them by Bank
-  Select and Program Change. It is for the lab alone; no other bank lists
-  those files.
+  A missing file means there are no banks. A file that does not read, or
+  is of another format, is reported, and a Program Change then changes
+  nothing.
+- **The GM section** has one bank, `GM/Melodic`, bank 0. Its programs are
+  at the numbers the specification gives them, less one, so a GM file's
+  Bank Select 0 and Program Change reach the sound it means: GM's French
+  Horn is its 61 and Program Change value 60. A GM program not yet made is
+  an empty row.
+- **The Tests section** has one bank, `Tests/Lab`, bank 16383, the highest
+  number there is (Bank Select MSB 127, LSB 127). The lab's acceptance
+  loads its presets by Bank Select and Program Change.
+
+### Editing the banks
+
+A bank's presets, and a section's banks, are edited as a spreadsheet's
+rows are (`app/main/bank_edit.hpp`). Each edit changes the files, the
+folders and `banks.toml` together.
+
+| Edit | A preset | A bank |
+|---|---|---|
+| **save** | the channel's sound goes to a row under a name, as a file in the bank's folder; what was at the row is replaced, its file deleted | |
+| **new** | | an empty bank at an empty row, and its folder |
+| **clear** | the row is emptied and the file deleted | the row is emptied and the folder deleted with what is in it |
+| **rename** | the file is renamed | the folder is renamed |
+| **move** | to another row, of the same bank or another; to another bank the file moves | to another row, of the same section or another; to another section the folder moves |
+| **copy** | a copy of the file at another row, under the preset's name, or with a number after it where the bank has that name: `Galaxy 2` | |
+
+A move or a copy **replaces** what is at the row it lands on, or
+**inserts**: what is at the row, and what follows it without a gap, then
+moves one row. Within one table the rows move toward the row the moved one
+left, which takes the last of them, so the others keep their numbers;
+otherwise they move down, and the edit is refused where no row below is
+empty.
+
+A name follows "Names" above, and a table holds a name once whatever its
+letter case: a bank its presets', a section its banks'.
+
+The console's `bank` command does all of these ([console.md](console.md)).
+
+### Changes made by hand
+
+The storage can be changed as files, from a computer or at the console.
+When the synth starts, and at the console's `bank scan`, it takes in what
+it finds, in the order of the names:
+
+- a folder of a section's that is no bank's becomes the bank at the
+  section's first empty row;
+- a preset file in a bank's folder that is at no row takes the bank's
+  first empty row;
+- a row whose file is gone is emptied.
+
+A bank whose folder is gone stays, with no presets.
 
 ## Loading
 
@@ -706,18 +698,18 @@ Over MIDI a file travels as a File Dump
 storage, and is saved as above. Nothing on the storage is protected from
 a surface or from the console.
 
-A preset saved under `Presets/Factory` starts with the copyright notice
-every source file carries:
+A preset saved in a section other than `User` starts with the copyright
+notice every source file carries:
 
 ```
 # Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 # License: CERN-OHL-S v2
 ```
 
-Factory presets are source, so a preset voiced on the board, saved
-there from the console and read out with `make fw-storage-read` is
-committed as it is. `User` presets are the player's data and get no
-notice.
+Those presets are source, so a preset voiced on the board, saved
+there and read out with `make fw-storage-read` is committed as it is.
+`User` presets are the player's data and get no notice. A preset that is
+moved or copied keeps the file it has.
 
 ## From a computer
 
@@ -760,15 +752,13 @@ The factory presets, the default `system.toml` and the control panel's
 page (`Web`) live in the repo
 under `app/storage/`, mirroring the root above. The sound the synth
 starts with is `Presets/Factory/Pads/Supersaw.toml`: `system.toml`
-names it as the startup preset, and `banks.toml` makes it program 0 of
-bank 136, "Factory/Pads"; every factory preset is a program of its
-category's bank. Bank 0 is
-General MIDI's, its sounds under `Presets/Factory/GM`; the presets of
-`Presets/Factory/Tests` are the programs of bank 16383, "Tests", and of no
-other. `make fw-test` checks that
-every factory preset and `banks.toml` read and are already in the
-writer's own form, so they read back exactly, and that every factory
-preset starts with the copyright notice.
+names it as the startup preset, and `banks.toml` has it at program 0 of
+bank 136, `Factory/Pads`. `make fw-test` checks that
+every preset and `banks.toml` read and are already in the
+writer's own form, so they read back exactly, that every
+preset starts with the copyright notice, and that `banks.toml` and the
+folders say the same: every row's preset is a file of its bank's folder
+and every preset file is at a row.
 
 A firmware update never writes the `storage` partition, so it cannot
 overwrite user presets. `make fw-storage-flash` packs `app/storage/`

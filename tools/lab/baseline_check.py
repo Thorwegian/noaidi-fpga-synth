@@ -51,7 +51,7 @@ bass note are not measured. A comparison of two takes reads the same blanks
 in both.
 
 The references are recordings of the presets in the storage's
-Presets/Factory/Tests folder (baselines.py), which are copies kept for the
+Presets/Tests/Lab folder (baselines.py), which are copies kept for the
 lab. A change to one of those files moves what its test measures: re-record
 its benchmark (tools/lab/benchmark/README.md) in the commit that changes it.
 """

@@ -1,206 +1,120 @@
-format = 1
-# A bank's number is its Bank Select: the higher seven bits (CC 0) say whose
-# the presets are, the lower seven (CC 32) which category folder they are of.
+# Copyright © 2026 Thor H. Linløkken <thj@thj.no>
+# License: CERN-OHL-S v2
 #
-#   CC 0     0 General MIDI   1 Factory   2 User   127 the lab's tests
-#   CC 32    0 Arps  1 Basses  2 Bells  3 Brass  4 FX  5 Keys  6 Leads
-#            7 Organs  8 Pads  9 Percussion  10 Plucks  11 Strings,
-#            then a folder that is not one of the twelve, from 12
+# The banks (docs/storage_format.md, "Banks"). A bank's number is its Bank
+# Select: the higher seven bits (CC 0) are its section, the lower seven
+# (CC 32) its row in the section.
 #
-# Bank 136 is CC 0 = 1, CC 32 = 8: Factory/Pads.
+#   CC 0     0 GM   1 Factory   2 User   127 Tests
+#
+# Bank 136 is CC 0 = 1, CC 32 = 8: Factory/Pads, the folder
+# Presets/Factory/Pads. A number in a bank is a Program Change and the name
+# beside it the preset's, its file in the bank's folder without ".toml". A
+# row that is not written is empty, and answers with the init sound.
+format = 2
 
 [bank.0]
-name = "GM"
-# General MIDI's program numbers, in order: 0 … 59 answer with the init
-# sound until each is made; program 60 is GM's 61, the French Horn.
-programs = [
-    "Presets/Factory/GM/Init.toml",       # 0
-    "Presets/Factory/GM/Init.toml",       # 1
-    "Presets/Factory/GM/Init.toml",       # 2
-    "Presets/Factory/GM/Init.toml",       # 3
-    "Presets/Factory/GM/Init.toml",       # 4
-    "Presets/Factory/GM/Init.toml",       # 5
-    "Presets/Factory/GM/Init.toml",       # 6
-    "Presets/Factory/GM/Init.toml",       # 7
-    "Presets/Factory/GM/Init.toml",       # 8
-    "Presets/Factory/GM/Init.toml",       # 9
-    "Presets/Factory/GM/Init.toml",       # 10
-    "Presets/Factory/GM/Init.toml",       # 11
-    "Presets/Factory/GM/Init.toml",       # 12
-    "Presets/Factory/GM/Init.toml",       # 13
-    "Presets/Factory/GM/Init.toml",       # 14
-    "Presets/Factory/GM/Init.toml",       # 15
-    "Presets/Factory/GM/Init.toml",       # 16
-    "Presets/Factory/GM/Init.toml",       # 17
-    "Presets/Factory/GM/Init.toml",       # 18
-    "Presets/Factory/GM/Init.toml",       # 19
-    "Presets/Factory/GM/Init.toml",       # 20
-    "Presets/Factory/GM/Init.toml",       # 21
-    "Presets/Factory/GM/Init.toml",       # 22
-    "Presets/Factory/GM/Init.toml",       # 23
-    "Presets/Factory/GM/Init.toml",       # 24
-    "Presets/Factory/GM/Init.toml",       # 25
-    "Presets/Factory/GM/Init.toml",       # 26
-    "Presets/Factory/GM/Init.toml",       # 27
-    "Presets/Factory/GM/Init.toml",       # 28
-    "Presets/Factory/GM/Init.toml",       # 29
-    "Presets/Factory/GM/Init.toml",       # 30
-    "Presets/Factory/GM/Init.toml",       # 31
-    "Presets/Factory/GM/Init.toml",       # 32
-    "Presets/Factory/GM/Init.toml",       # 33
-    "Presets/Factory/GM/Init.toml",       # 34
-    "Presets/Factory/GM/Init.toml",       # 35
-    "Presets/Factory/GM/Init.toml",       # 36
-    "Presets/Factory/GM/Init.toml",       # 37
-    "Presets/Factory/GM/Init.toml",       # 38
-    "Presets/Factory/GM/Init.toml",       # 39
-    "Presets/Factory/GM/Init.toml",       # 40
-    "Presets/Factory/GM/Init.toml",       # 41
-    "Presets/Factory/GM/Init.toml",       # 42
-    "Presets/Factory/GM/Init.toml",       # 43
-    "Presets/Factory/GM/Init.toml",       # 44
-    "Presets/Factory/GM/Init.toml",       # 45
-    "Presets/Factory/GM/Init.toml",       # 46
-    "Presets/Factory/GM/Init.toml",       # 47
-    "Presets/Factory/GM/Init.toml",       # 48
-    "Presets/Factory/GM/Init.toml",       # 49
-    "Presets/Factory/GM/Init.toml",       # 50
-    "Presets/Factory/GM/Init.toml",       # 51
-    "Presets/Factory/GM/Init.toml",       # 52
-    "Presets/Factory/GM/Init.toml",       # 53
-    "Presets/Factory/GM/Init.toml",       # 54
-    "Presets/Factory/GM/Init.toml",       # 55
-    "Presets/Factory/GM/Init.toml",       # 56
-    "Presets/Factory/GM/Init.toml",       # 57
-    "Presets/Factory/GM/Init.toml",       # 58
-    "Presets/Factory/GM/Init.toml",       # 59
-    "Presets/Factory/GM/FrenchHorn.toml", # 60
-]
+name = "Melodic"
+# General MIDI's programs at the standard's numbers less one: its 61, the
+# French Horn, is Program Change 60.
+60 = "FrenchHorn"
 
 [bank.128]
-name = "Factory/Arps"
-programs = []
+name = "Arps"
 
 [bank.129]
-name = "Factory/Basses"
-programs = [
-    "Presets/Factory/Basses/PowerBass.toml", # 0
-]
+name = "Basses"
+0 = "PowerBass"
 
 [bank.130]
-name = "Factory/Bells"
-programs = [
-    "Presets/Factory/Bells/Future.toml", # 0
-]
+name = "Bells"
+0 = "Future"
 
 [bank.131]
-name = "Factory/Brass"
-programs = []
+name = "Brass"
 
 [bank.132]
-name = "Factory/FX"
-programs = []
+name = "FX"
 
 [bank.133]
-name = "Factory/Keys"
-programs = [
-    "Presets/Factory/Keys/Polysynth.toml", # 0
-]
+name = "Keys"
+0 = "Polysynth"
 
 [bank.134]
-name = "Factory/Leads"
-programs = [
-    "Presets/Factory/Leads/BetterOffAlone.toml", # 0
-    "Presets/Factory/Leads/Commodore.toml",      # 1
-    "Presets/Factory/Leads/AndroidGoblins.toml", # 2
-]
+name = "Leads"
+0 = "BetterOffAlone"
+1 = "Commodore"
+2 = "AndroidGoblins"
 
 [bank.135]
-name = "Factory/Organs"
-programs = []
+name = "Organs"
 
 [bank.136]
-name = "Factory/Pads"
-programs = [
-    "Presets/Factory/Pads/Supersaw.toml", # 0
-    "Presets/Factory/Pads/Galaxy.toml",   # 1
-    "Presets/Factory/Pads/Crystals.toml", # 2
-]
+name = "Pads"
+0 = "Supersaw"
+1 = "Galaxy"
+2 = "Crystals"
 
 [bank.137]
-name = "Factory/Percussion"
-programs = []
+name = "Percussion"
 
 [bank.138]
-name = "Factory/Plucks"
-programs = []
+name = "Plucks"
 
 [bank.139]
-name = "Factory/Strings"
-programs = []
+name = "Strings"
 
 [bank.140]
-name = "Factory/Drums"
-programs = [
-    "Presets/Factory/Drums/Snare.toml", # 0
-]
+name = "Drums"
+0 = "Snare"
 
 [bank.256]
-name = "User/Arps"
-programs = []
+name = "Arps"
 
 [bank.257]
-name = "User/Basses"
-programs = []
+name = "Basses"
 
 [bank.258]
-name = "User/Bells"
-programs = []
+name = "Bells"
 
 [bank.259]
-name = "User/Brass"
-programs = []
+name = "Brass"
 
 [bank.260]
-name = "User/FX"
-programs = []
+name = "FX"
 
 [bank.261]
-name = "User/Keys"
-programs = []
+name = "Keys"
 
 [bank.262]
-name = "User/Leads"
-programs = []
+name = "Leads"
 
 [bank.263]
-name = "User/Organs"
-programs = []
+name = "Organs"
 
 [bank.264]
-name = "User/Pads"
-programs = []
+name = "Pads"
 
 [bank.265]
-name = "User/Percussion"
-programs = []
+name = "Percussion"
 
 [bank.266]
-name = "User/Plucks"
-programs = []
+name = "Plucks"
 
 [bank.267]
-name = "User/Strings"
-programs = []
+name = "Strings"
 
 [bank.16383]
-name = "Tests"
-programs = [
-    "Presets/Factory/Tests/Galaxy.toml",     # 0
-    "Presets/Factory/Tests/SawBass.toml",    # 1
-    "Presets/Factory/Tests/Stack1Bass.toml", # 2
-    "Presets/Factory/Tests/Stack2Pad.toml",  # 3
-    "Presets/Factory/Tests/Stack3Lead.toml", # 4
-    "Presets/Factory/Tests/Stack4Bell.toml", # 5
-    "Presets/Factory/Tests/ModPitch.toml",   # 6
-]
+name = "Lab"
+0 = "Galaxy"
+1 = "SawBass"
+2 = "Stack1Bass"
+3 = "Stack2Pad"
+4 = "Stack3Lead"
+5 = "Stack4Bell"
+6 = "ModPitch"
+7 = "SineLfo"
+8 = "SineLfoPulse"
+9 = "SineLfoSaw"
+10 = "SineLfoSine"
+11 = "SineLfoTri"

@@ -29,7 +29,7 @@ namespace {
 std::string g_cwd = "/Presets"; // from the storage root
 std::string g_current =
         "init preset"; // the console's part's preset, for the status bar
-int g_part; // the part the console's preset commands act on: MIDI channel + 1
+int g_part; // the part the console's preset commands act on (cli_shell.hpp)
 
 void show_status() {
     console_set_status("noaidi %s | %s", NOAIDI_BUILD, g_current.c_str());
@@ -350,6 +350,10 @@ void set_current(std::string_view name) {
     show_status();
 }
 
+int part() {
+    return g_part;
+}
+
 void complete_path(int argi, const char *prefix, void (*add)(const char *)) {
     if (argi == 1) {
         complete_entries(prefix, add, false);
@@ -370,8 +374,9 @@ void cli_init(void) {
     cli_system_init();
     cli_csp_init();
     // A Program Change names its preset on the status bar.
-    library::set_preset_listener([](const char *name) {
-        cli::set_current(std::string("/") + name);
+    library::set_preset_listener([](const char *path) {
+        cli::set_current(path ? std::string("/") + path
+                              : std::string("init preset"));
     });
     const char *startup = storage_startup_preset();
     cli::set_current(startup[0] ? std::string("/") + startup

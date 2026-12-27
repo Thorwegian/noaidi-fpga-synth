@@ -56,7 +56,7 @@ units are [storage_format.md](storage_format.md)'s).
 | 91 | effects send 1 | standard "Effects 1 Depth", by default the reverb send level (MMA RP-023) → the strip's first send, in dB under the channel's level after its volume and pan, with the volume's taper: dB = 40·log10(cc/100), unity at 100, 0 is off (`send_of`) |
 | 93 | effects send 2 | standard "Effects 3 Depth", by default the chorus send level (MMA RP-023) → the strip's second send, the same law |
 | 0 / 32 | Bank Select MSB / LSB | sets the channel's bank, MSB × 128 + LSB, for its next Program Change; no sound changes until then ([storage_format.md](storage_format.md) "Banks") |
-| Program Change | load a program | loads the channel's current bank's program from `banks.toml`; sounding notes switch at once. A missing bank, program or file is logged and changes nothing |
+| Program Change | load a program | loads the channel's current bank's program from `banks.toml`; sounding notes switch at once. A row that holds no preset loads the init sound. A file that does not read is logged and changes nothing |
 | 64 | sustain (damper) pedal | ≥64 = down. A note-off while the pedal is down keeps the voice sounding (no release); pedal up releases every voice the pedal was holding. A key struck again while sustained gets a new voice. Omni for now |
 | 1 | mod wheel | moves the one parameter the preset routes it to (CC 3), by the preset's amount at the wheel's top (CC 9), on top of what the preset has there; at rest the preset is as written. Performance, not preset state |
 | 3 | mod wheel destination | 4-way, `val >> 5` (0, 32, 64, 96 on the panel): LFO 1's depth / LFO 2's depth / the cutoff / the pitch of oscillator 2. On an LFO's depth the wheel adds to whatever that LFO moves (vibrato with LFO 1 on the pitch), and its part waits for that LFO's delay with the preset's (CC 78, CC 89): the wheel sets how deep the LFO is once it is in |
@@ -227,9 +227,9 @@ engine link can do, addressable from a sequencer):
 | 0x21 | send (1..2), param (0..7), value (0..127) | **effect parameter**: Delay 0 time left, 1 time right (division index 0..9), 2 feedback (0..127 → 0..0.95), 3 low-pass and 4 high-pass of its loop; Reverb 0 decay (0.3..2.0 s), 1 low-pass, 2 high-pass; a low-pass is 500 Hz..20 kHz and a high-pass 20 Hz..2 kHz, both logarithmic; Chorus 0 rate (0..127 → 0.05..2.0 Hz). The synth sends the frame on to every other surface |
 | 0x30 | on (0..1) | **test tone**: 1 puts the gateware's full-scale 1500 Hz sine on both outputs in place of everything the synth plays, 0 takes it off (64-sample period at 96 kHz — midband so coupling caps don't skew it; lands exactly on bin 32 of a 1024-pt FFT at 48 kHz). Test infrastructure, not a musical control. The synth sends the frame on to every other surface, and it is part of a state response |
 | 0x40 | — | **banks request** (implemented): answered to the surface that asked with a `0x41` for each bank and a `0x44` ("The library" below) |
-| 0x41 | bank (2 septets), programs (2 septets), name (packed) | **bank**: its number, how many programs it has, and its name |
+| 0x41 | bank (2 septets), programs (2 septets), name (packed) | **bank**: its number, how many presets it holds, and its name |
 | 0x42 | bank (2 septets) | **programs request** (implemented): answered to the surface that asked with the bank's `0x41` and then its programs as `0x43` frames |
-| 0x43 | bank (2 septets), first (0..127), names (packed) | **programs**: the names of the bank's programs from number `first` on |
+| 0x43 | bank (2 septets), first (0..127), names (packed) | **programs**: the names of the bank's rows from number `first` on; a row with no name is empty |
 | 0x44 | banks (2 septets) | **banks end**: every bank has been sent, and this is how many there are |
 | 0x7F | — | identity request → reply with the firmware build name (branch@commit, the boot banner's string) |
 
@@ -257,12 +257,16 @@ files and `banks.toml` are the synth's own way of keeping its presets
 - **Banks request**, `F0 7D 4E 4F 40 F7`. The answer is a **bank** frame
   for each bank, in the order of their numbers, and a **banks end**.
 - **Programs request**, `F0 7D 4E 4F 42 <bank> F7`. The answer is the
-  bank's **bank** frame and then its **programs** frames. A bank that is
+  bank's **bank** frame and then its **programs** frames, which between
+  them have every row up to the last that holds a preset. A bank that is
   not there answers with a bank frame of no programs and no name.
-- **Bank**, `F0 7D 4E 4F 41 <bank> <programs> <name> F7`.
+- **Bank**, `F0 7D 4E 4F 41 <bank> <programs> <name> F7`. `<programs>` is
+  how many presets the bank holds, its empty rows not counted, and
+  `<name>` the bank's with its section's before it: `Factory/Pads`.
 - **Programs**, `F0 7D 4E 4F 43 <bank> <first> <names> F7`: the names of
-  the programs from number `<first>` on, as many as the frame holds. A bank
-  of 128 programs with names of some twenty letters takes 14 frames.
+  the rows from number `<first>` on, as many as the frame holds. A row
+  with no name is empty. A bank of 128 presets with names of some twenty
+  letters takes 14 frames.
 - **Banks end**, `F0 7D 4E 4F 44 <banks> F7`.
 
 `<bank>`, `<programs>` and `<banks>` are 14-bit numbers as two septets, the

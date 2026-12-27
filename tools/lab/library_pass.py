@@ -31,6 +31,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BOARD = os.path.join(HERE, "board.py")
 STORAGE = os.path.join(HERE, "..", "..", "app", "storage")
 POLYSYNTH = "Presets/Factory/Keys/Polysynth.toml"
+SECTIONS = {0: "GM", 1: "Factory", 2: "User", 127: "Tests"}   # app/main/banks.hpp
+USERS_SECTION = 2
 STATE_REQUEST = bytes([0xF0, 0x7D, 0x4E, 0x4F, 0x10, 0xF7])
 CHANNEL = 0
 
@@ -91,9 +93,14 @@ def main():
     parser.add_argument("--port", help="the synth's rawmidi port (hw:C,D,S)")
     parser.add_argument("--host", default="10.98.76.54")
     args = parser.parse_args()
+    # banks.toml as docs/storage_format.md has it: a bank's name is shown
+    # with its section's, and its keys that are numbers are its rows.
     with open(os.path.join(STORAGE, "banks.toml"), "rb") as source:
-        repository = {int(number): bank
-                      for number, bank in tomllib.load(source)["bank"].items()}
+        repository = {
+            int(number): {"name": "%s/%s" % (SECTIONS[int(number) >> 7], bank["name"]),
+                          "programs": {int(row): preset for row, preset in bank.items()
+                                       if row != "name"}}
+            for number, bank in tomllib.load(source)["bank"].items()}
     usb = file_dump.UsbMidi(args.port)
     web = file_dump.WebSocketMidi(args.host)
 
@@ -109,26 +116,30 @@ def main():
             for number, bank in sorted(repository.items()):
                 began = time.perf_counter()
                 name, listed = library.programs(port, number)
-                expected = [(os.path.basename(path).removesuffix(".toml"),
-                             path.startswith("Presets/User/"))
-                            for path in bank["programs"]]
+                expected = {row: (preset, number >> 7 == USERS_SECTION)
+                            for row, preset in bank["programs"].items()}
                 check("over %s: bank %d, %s, every program's name" % (way, number, bank["name"]),
                       name == bank["name"] and listed == expected,
                       "%d programs in %.0f ms" % (len(listed), (time.perf_counter() - began) * 1000))
             absent = next(number for number in range(1 << 14)
                           if number not in repository)
             check("over %s: a bank that is not there has no programs and no name" % way,
-                  library.programs(port, absent) == ("", []))
+                  library.programs(port, absent) == ("", {}))
         except library.Failed as failure:
             check("over %s: the library answers" % way, False, str(failure))
 
     # ---- a channel's program, the standard way ---------------------------
-    bank, program = next((number, bank["programs"].index(path))
+    def path(bank, preset):
+        return "Presets/%s/%s.toml" % (bank["name"], preset)
+
+    bank, program = next((number, row)
                          for number, bank in sorted(repository.items())
-                         for path in bank["programs"] if path != POLYSYNTH)
-    home = next((number, bank["programs"].index(POLYSYNTH))
+                         for row, preset in sorted(bank["programs"].items())
+                         if path(bank, preset) != POLYSYNTH)
+    home = next((number, row)
                 for number, bank in sorted(repository.items())
-                if POLYSYNTH in bank["programs"])
+                for row, preset in bank["programs"].items()
+                if path(bank, preset) == POLYSYNTH)
 
     def change(port, to):
         port.send(bytes([0xB0 | CHANNEL, 0, to[0] >> 7, 0xB0 | CHANNEL, 32, to[0] & 0x7F,

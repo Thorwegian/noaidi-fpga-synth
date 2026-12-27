@@ -1,13 +1,12 @@
-// banks.cpp — the bank map (see banks.hpp)
+// banks.cpp — the bank table and its file (see banks.hpp)
 //
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 
 #include "banks.hpp"
 
-#include <algorithm>
 #include <charconv>
-#include <cstdio>
+#include <sys/stat.h>
 
 #include "safe_file.hpp"
 #include "toml.hpp"
@@ -16,27 +15,27 @@ namespace banks {
 
 namespace {
 
-constexpr int file_format = 1;
+constexpr int file_format = 2;
 
-// A bank's key, "0" … "16383", as a number.
-std::optional<int> bank_number(std::string_view key) {
-    int n          = 0;
-    auto [end, ec] = std::from_chars(key.data(), key.data() + key.size(), n);
-    if (ec != std::errc() || end != key.data() + key.size() || n < 0
-        || n > max_bank) {
+// A key that is a whole number from 0 to `highest`, as that number.
+std::optional<int> number_of(std::string_view key, int highest) {
+    int number              = 0;
+    const char *const last  = key.data() + key.size();
+    const auto [end, fault] = std::from_chars(key.data(), last, number);
+    if (fault != std::errc() || end != last || number < 0 || number > highest) {
         return std::nullopt;
     }
-    return n;
+    return number;
 }
 
 // A TOML basic string.
-std::string quoted(std::string_view s) {
+std::string quoted(std::string_view text) {
     std::string out = "\"";
-    for (char c : s) {
-        if (c == '"' || c == '\\') {
+    for (const char character : text) {
+        if (character == '"' || character == '\\') {
             out += '\\';
         }
-        out += c;
+        out += character;
     }
     return out + "\"";
 }
@@ -44,68 +43,61 @@ std::string quoted(std::string_view s) {
 } // namespace
 
 bool parse(std::string_view text, BankMap &banks, std::string &error) {
-    toml::Document doc(text);
-    if (!doc.ok()) {
-        error = doc.error();
+    const toml::Document document(text);
+    if (!document.ok()) {
+        error = document.error();
         return false;
     }
-    auto format  = doc.root().get("format");
-    auto version = format ? format->as_int() : std::nullopt;
-    if (!version || *version < 1 || *version > file_format) {
+    const auto format  = document.root().get("format");
+    const auto version = format ? format->as_int() : std::nullopt;
+    if (version != file_format) {
         error = version ? "format " + std::to_string(*version)
-                                  + " is newer than "
+                                  + " is not format "
                                   + std::to_string(file_format)
                         : "no format key";
         return false;
     }
-    BankMap out;
-    if (auto table = doc.root().get("bank")) {
-        for (const auto &[key, value] : table->entries()) {
-            auto number = bank_number(key);
-            if (!number || !value.is_table()) {
+    BankMap table;
+    if (const auto listed = document.root().get("bank")) {
+        for (const auto &[key, value] : listed->entries()) {
+            const std::optional<int> number = number_of(key, max_bank);
+            if (!number || !section_name(section_of(*number))
+                || !value.is_table()) {
                 continue;
             }
             Bank bank;
-            if (auto name = value.get("name"); name && name->as_string()) {
-                bank.name = *name->as_string();
-            }
-            if (auto programs = value.get("programs")) {
-                for (const toml::Value &entry : programs->elements()) {
-                    if (auto path = entry.as_string();
-                        path
-                        && static_cast<int>(bank.programs.size())
-                                   < max_programs) {
-                        bank.programs.emplace_back(*path);
-                    }
+            for (const auto &[field, held] : value.entries()) {
+                const std::optional<std::string_view> name = held.as_string();
+                if (!name) {
+                    continue;
+                }
+                if (field == "name") {
+                    bank.name = *name;
+                } else if (const auto row = number_of(field, rows - 1)) {
+                    bank.programs[*row] = *name;
                 }
             }
-            out[*number] = std::move(bank);
+            table[*number] = std::move(bank);
         }
     }
-    banks = std::move(out);
+    banks = std::move(table);
     return true;
 }
 
 bool read(const std::string &path, BankMap &banks, std::string &error) {
-    FILE *in = std::fopen(path.c_str(), "rb");
-    if (!in) { // no file: no banks
+    // stat, not access: the storage's file system (esp_littlefs) has no
+    // access(), which then fails for a file that is there.
+    struct stat status;
+    if (stat(path.c_str(), &status) != 0) { // no file: no banks
         banks.clear();
         return true;
     }
-    // Straight into a heap string: these run on tasks with small stacks.
-    std::fseek(in, 0, SEEK_END);
-    long size = std::ftell(in);
-    std::fseek(in, 0, SEEK_SET);
-    std::string text(size > 0 ? static_cast<size_t>(size) : 0, '\0');
-    bool read_ok =
-            size >= 0
-            && std::fread(text.data(), 1, text.size(), in) == text.size();
-    std::fclose(in);
-    if (!read_ok) {
+    const std::optional<std::string> text = safe_file::read(path);
+    if (!text) {
         error = "cannot read " + path;
         return false;
     }
-    return parse(text, banks, error);
+    return parse(*text, banks, error);
 }
 
 std::string to_text(const BankMap &banks) {
@@ -113,23 +105,9 @@ std::string to_text(const BankMap &banks) {
     for (const auto &[number, bank] : banks) {
         text += "\n[bank." + std::to_string(number) + "]\n";
         text += "name = " + quoted(bank.name) + "\n";
-        if (bank.programs.empty()) {
-            text += "programs = []\n";
-            continue;
+        for (const auto &[row, preset] : bank.programs) {
+            text += std::to_string(row) + " = " + quoted(preset) + "\n";
         }
-        // One program per line, its number in a comment; the comments
-        // line up one column past the longest path.
-        size_t widest = 0;
-        for (const std::string &program : bank.programs) {
-            widest = std::max(widest, quoted(program).size());
-        }
-        text += "programs = [\n";
-        for (size_t p = 0; p < bank.programs.size(); p++) {
-            const std::string entry = quoted(bank.programs[p]) + ",";
-            text += "    " + entry + std::string(widest + 2 - entry.size(), ' ')
-                    + "# " + std::to_string(p) + "\n";
-        }
-        text += "]\n";
     }
     return text;
 }
@@ -138,14 +116,31 @@ bool save(const std::string &path, const BankMap &banks, std::string &error) {
     return safe_file::save(path, to_text(banks), error);
 }
 
+std::string title(int number, const Bank &bank) {
+    return std::string(section_name(section_of(number)).value_or("")) + "/"
+           + bank.name;
+}
+
+std::string folder(int number, const Bank &bank) {
+    return std::string(presets_folder) + "/" + title(number, bank);
+}
+
+std::string preset_path(int number, const Bank &bank, std::string_view preset) {
+    return folder(number, bank) + "/" + std::string(preset)
+           + std::string(preset_suffix);
+}
+
 std::optional<std::string> program_path(const BankMap &banks, int bank,
                                         int program) {
-    auto it = banks.find(bank);
-    if (it == banks.end() || program < 0
-        || program >= static_cast<int>(it->second.programs.size())) {
+    const auto found = banks.find(bank);
+    if (found == banks.end()) {
         return std::nullopt;
     }
-    return it->second.programs[static_cast<size_t>(program)];
+    const auto held = found->second.programs.find(program);
+    if (held == found->second.programs.end()) {
+        return std::nullopt;
+    }
+    return preset_path(bank, found->second, held->second);
 }
 
 } // namespace banks

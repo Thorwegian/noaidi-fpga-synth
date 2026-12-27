@@ -3,8 +3,9 @@
 // Copyright © 2026 Thor H. Linløkken <thj@thj.no>
 // License: CERN-OHL-S v2
 //
-// The working folder, path resolution and the status bar's preset name,
-// shared by cli.cpp and cli_banks.cpp.
+// The working folder, path resolution, the status bar's preset name and
+// the part the preset commands act on, shared by cli.cpp and
+// cli_banks.cpp.
 
 #pragma once
 
@@ -26,6 +27,10 @@ std::string fs_path(std::string_view abs);
 
 // The preset the status bar names.
 void set_current(std::string_view name);
+
+// The part the console's preset commands act on, 0 … 15: MIDI channel
+// less one.
+int part();
 
 // Tab completion of paths relative to the working folder, for argument
 // argi of a command (1 = first).

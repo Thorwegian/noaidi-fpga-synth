@@ -36,7 +36,7 @@ from synth_port import find_synth_rawmidi  # noqa: E402
 BOARD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "board.py")
 CAPTURE = "hw:1,0"
 MIDDLE_C = 261.62557  # the engine's reference: note 60 at this rate
-FOLDER = "/Presets/Factory/Tests"
+FOLDER = "/Presets/Tests/Lab"
 
 # What each preset asks for, and what the probe must then see. A triangle and a
 # sine get one verdict between them: the program's sine is a parabolic
