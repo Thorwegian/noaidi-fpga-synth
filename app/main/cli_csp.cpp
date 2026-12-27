@@ -374,8 +374,10 @@ int op_rate(int argc, char **argv) {
         return 1;
     }
     const auto hz = static_cast<uint32_t>(std::strtoul(argv[1], nullptr, 0));
-    if (hz < 100000 || hz > 40000000) {
-        std::printf("rate %lu out of range: 100 kHz to 40 MHz\n",
+    // The master's clock is 80 MHz over a whole number, so 80 MHz is the
+    // highest rate there is to ask for.
+    if (hz < 100000 || hz > 80000000) {
+        std::printf("rate %lu out of range: 100 kHz to 80 MHz\n",
                     static_cast<unsigned long>(hz));
         return 1;
     }
