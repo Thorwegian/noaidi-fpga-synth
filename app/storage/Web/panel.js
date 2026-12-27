@@ -689,7 +689,7 @@ function showProgram() {
     const rows = rowsOf(shown);
     // A bank's number is printed as its Bank Select's two halves.
     fill(bankMenu, [
-        ["no bank", ""],
+        ["No bank", ""],
         ...offered().map((number) => [
             `${septets(number).join("/")}  ${banks.get(number).name}`,
             number
@@ -697,7 +697,7 @@ function showProgram() {
     ]);
     bankMenu.value = shown ?? "";
     fill(presetMenu, [
-        ["no program", ""],
+        ["No program", ""],
         ...rows.map((row) => [
             `${String(row).padStart(3, "\u2007")}  ${bank.presets[row]}`,
             row
@@ -864,7 +864,7 @@ function silence(number) {
 
 for (let number = 1; number <= SENDS; ++number) {
     const unit = clone("unit");
-    unit.querySelector("h2").textContent = `send ${number}`;
+    unit.querySelector("h2").textContent = `Send ${number}`;
     const names = Object.keys(EFFECTS);
     const effect = build(
             choice(null, "effect",

@@ -35,7 +35,7 @@
              moves the same controls to that channel's values. -->
         <form id="pages" aria-label="Page">
             <span class="channels" role="radiogroup" aria-label="Channel"></span>
-            <label class="page"><input type="radio" name="page" value="mixer"><span>mixer</span></label>
+            <label class="page"><input type="radio" name="page" value="mixer"><span>Mixer</span></label>
         </form>
 
         <!-- The channel's program: a bank and a preset of it, by name,
@@ -66,11 +66,11 @@
                 </span>
             </span>
         </form>
-        <button type="button" id="notes-off" class="of-channel">notes off</button>
-        <button type="button" id="sound-off" class="of-channel">sound off</button>
+        <button type="button" id="notes-off" class="of-channel">Notes off</button>
+        <button type="button" id="sound-off" class="of-channel">Sound off</button>
         <!-- The test tone takes the place of everything the synth plays. -->
-        <button type="button" id="test-tone" aria-pressed="false">test tone</button>
-        <button type="button" id="sync">sync</button>
+        <button type="button" id="test-tone" aria-pressed="false">Test tone</button>
+        <button type="button" id="sync">Sync</button>
     </header>
 
     <p id="link" role="status">No connection to the synth</p>
@@ -78,32 +78,32 @@
     <main inert>
         <div id="part">
             <div class="row">
-                <section class="module"><h2>oscillator 1</h2><div class="controls" id="oscillator-1"></div></section>
-                <section class="module"><h2>oscillator 2</h2><div class="controls" id="oscillator-2"></div></section>
-                <section class="module"><h2>oscillator mix</h2><div class="controls" id="mix"></div></section>
+                <section class="module"><h2>Oscillator 1</h2><div class="controls" id="oscillator-1"></div></section>
+                <section class="module"><h2>Oscillator 2</h2><div class="controls" id="oscillator-2"></div></section>
+                <section class="module"><h2>Oscillator mix</h2><div class="controls" id="mix"></div></section>
             </div>
             <div class="row">
                 <section class="module">
-                    <h2>filter</h2>
+                    <h2>Filter</h2>
                     <svg class="display" id="filter-response" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path/></svg>
                     <div class="controls" id="filter"></div>
                 </section>
                 <section class="module">
-                    <h2>amp envelope</h2>
+                    <h2>Amp envelope</h2>
                     <svg class="display" id="amp-envelope-shape" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path/></svg>
                     <div class="controls" id="amp-envelope"></div>
                 </section>
                 <section class="module">
-                    <h2>mod envelope</h2>
+                    <h2>Mod envelope</h2>
                     <svg class="display" id="mod-envelope-shape" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path/></svg>
                     <div class="controls" id="mod-envelope"></div>
                 </section>
             </div>
             <div class="row">
-                <section class="module"><h2>lfo 1</h2><div class="controls" id="lfo-1"></div></section>
-                <section class="module"><h2>lfo 2</h2><div class="controls" id="lfo-2"></div></section>
-                <section class="module"><h2>mod wheel</h2><div class="controls" id="wheel"></div></section>
-                <section class="module"><h2>velocity</h2><div class="controls" id="velocity"></div></section>
+                <section class="module"><h2>LFO 1</h2><div class="controls" id="lfo-1"></div></section>
+                <section class="module"><h2>LFO 2</h2><div class="controls" id="lfo-2"></div></section>
+                <section class="module"><h2>Mod wheel</h2><div class="controls" id="wheel"></div></section>
+                <section class="module"><h2>Velocity</h2><div class="controls" id="velocity"></div></section>
             </div>
         </div>
 
