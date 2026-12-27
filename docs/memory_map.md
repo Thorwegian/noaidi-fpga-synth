@@ -312,8 +312,9 @@ ports.
 
 ## SPI speed budget
 
-- Firmware default: **10 MHz**, one CS frame per transaction
-  (`spi_link::init`'s rate).
+- Firmware default: **20 MHz**, one CS frame per transaction
+  (`spi_link::init`'s rate): half of the highest rate the link answers at
+  on the fabricated base board, measured below.
 - **Measured on hardware with the wire in nines (2026-10-18), an
   ESP32-C3 as the master: clean at
   10, 20, 26.7 and 40 MHz** — a thousand rounds of five scratch dwords each,
@@ -348,41 +349,34 @@ ports.
   At 10 mA a thousand rounds are also clean at 5 and at 20 MHz; at 40 MHz
   48 of 4000 dwords are wrong with every ID nonet right, so the limit
   there is the read's timing, not ringing.
-- **2026-11-21, the same board after a power cycle and a cable reseat: 10 MHz
-  no longer answers, 8 MHz does.** `csp diag` passes every check at 8 MHz and
-  at 5 MHz; at 10 MHz the ID nonet never comes back and the reads are zeros,
-  with the pads at 10 mA as above and at the chip's 20 mA default alike. The
-  cable is unchanged, so this is the margin that the table above says it does
-  not have: the ceiling has moved down to somewhere between 8 and 10 MHz, and
-  the firmware asks for 8 MHz until the lead and its contacts are reworked.
-  Swept from the console with `csp rate <hz>` (the link re-clocked in place and
-  every check run at each rate), the same board, one boot:
+- **The fabricated base board, the ESP32-S3 on the same pins with the pads
+  at 10 mA (2026-12-27): clean up to 40 MHz, no answer at 80.** Swept from
+  the console with `csp rate <hz>`, which re-clocks the link in place and
+  runs the link's five checks at the new rate (a scratch dword whole, a
+  burst of three, a status dword that ignores a write, an address outside
+  every window, the gateware's build identity):
 
-  | rate | fails of the link's checks |
-  |---|---|
-  | 20.0 MHz | 4 |
-  | 16.0 MHz | 3 |
-  | 13.3 MHz | 4 |
-  | 11.4 MHz | 4 |
-  | 10.0 MHz | 4 |
-  | 8.9 MHz | 4 |
-  | 8.0 MHz | 0 |
-  | 7.3 MHz | 0 |
-  | 6.7 MHz | 0 |
-  | 5.0 MHz | 0 |
+  | rate | rounds | rounds with a failed check |
+  |---|---|---|
+  | 8.0 MHz | 10 | 0 |
+  | 8.9 MHz | 10 | 0 |
+  | 10.0 MHz | 10 | 0 |
+  | 11.4 MHz | 10 | 0 |
+  | 13.3 MHz | 10 | 0 |
+  | 16.0 MHz | 10 | 0 |
+  | 20.0 MHz | 10 | 0 |
+  | 26.7 MHz | 10 | 0 |
+  | 40.0 MHz | 40 | 0 |
+  | 80.0 MHz | 30 | 30, all five checks in each |
 
-  The ceiling is sharp between 8.9 and 8.0 MHz, which is what a cable-limited
-  link looks like; there is nothing gradual in it.
-- **8 MHz is a stopgap for this prototype's leads, not a rate the link needs.**
-  The master is not the constraint (nextpnr closes the domain at 230–269 MHz)
-  and the design has run clean at 10, 20 and 40 MHz on better wiring; the
-  ceiling here is the hanging jumper leads and their contacts. The board being
-  ordered in place of this one gets its ceiling measured with `csp rate <hz>`,
-  and the firmware's default set from that measurement.
+  At 80 MHz not even the ID nonet comes back; why was not looked into. The
+  master divides its 80 MHz by a whole number, so it has no rate between
+  40 and 80, and 40 MHz is the highest the link is known to work at. A
+  round is a handful of frames, so this is a pass at each rate and not a
+  soak, and the pads' drive was not swept again on this board: the
+  default is half of the highest rate that passed.
 - nextpnr reports the `u_spi.sclk` domain closing at 230–269 MHz, so the
   slave has enormous margin; the master is the constraint at every rate.
-- Raising the firmware default is therefore a free change whenever the
-  traffic justifies it.
 - Traffic: a note-on is a handful of words; a commit of the preset is the
   words that changed; envelopes, LFOs, pitch and cutoff cost no SPI traffic.
   The boot is the program (two dwords a row) and the decode ROM (one a row),

@@ -140,9 +140,11 @@ extern "C" void app_main(void) {
     midi_din2_init(1);
     ram_ledger::mark("DIN 2");
 
-    // SPI2 on its own IO_MUX pins. 10 MHz: at 1 MHz a note-on's
-    // 32 dwords (~130 us each) would blow the engine's 1 ms tick.
-    spi_link_init(11, 13, 12, 10, 8000000); // MOSI, MISO, SCLK, CS
+    // SPI2 on its own IO_MUX pins. 20 MHz: half of the highest rate the
+    // link answers at on the base board (docs/memory_map.md, "SPI speed
+    // budget"). At 1 MHz a note-on's 32 dwords (~130 us each) would blow
+    // the engine's 1 ms tick.
+    spi_link_init(11, 13, 12, 10, 20000000); // MOSI, MISO, SCLK, CS
 
     // Switched on, this chip gets here before the FPGA has loaded its
     // gateware: everything from here on is written to the FPGA once, so it
