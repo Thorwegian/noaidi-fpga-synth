@@ -900,9 +900,47 @@ for (const [number, name] of SECTIONS) {
     sections.append(tab);
 }
 
+// A section's banks and a bank's rows are each a sheet of their own, as a
+// spreadsheet's are: a sheet keeps the cell the keys were last on in it, a
+// section its bank and a bank its row, and where it was scrolled to.
+const lastBank = new Map(); // by section
+const lastRow = new Map();  // by bank
+
 // What the manager shows: a section's banks and one bank's rows. The cell
 // the keys and the toolbar act on is that bank, or the row of it.
-const shown = {section: 2, bank: 2 << 7, program: 0, rows: false};
+const shown = {
+    section: 2,
+    bank: 2 << 7,
+    rows: false,
+    get program() {
+        return lastRow.get(this.bank) ?? 0;
+    },
+    set program(row) {
+        lastRow.set(this.bank, row);
+    },
+};
+
+// For each table, the sheet it shows and where each of its sheets was
+// scrolled to. A table hears of every scroll, the player's and the panel's.
+const sheets = new Map([bankTable, programTable].map(
+        (table) => [table, {scrolled: new Map()}]));
+for (const [table, sheet] of sheets) {
+    table.addEventListener("scroll", () => {
+        if (manager.open) {
+            sheet.scrolled.set(sheet.key, table.scrollTop);
+        }
+    });
+}
+
+// The table turns to a sheet: scrolled to where the sheet was left, and to
+// the top the first time.
+function turnSheet(table, key) {
+    const sheet = sheets.get(table);
+    if (sheet.key !== key) {
+        sheet.key = key;
+        table.scrollTop = sheet.scrolled.get(key) ?? 0;
+    }
+}
 const at = () => shown.rows ? {bank: shown.bank, program: shown.program}
                             : {bank: shown.bank};
 
@@ -962,6 +1000,8 @@ function drawManager() {
     // The bank whose rows show may be gone, by an edit made elsewhere.
     shown.rows &&= banks.has(shown.bank);
     sections.elements.section.value = shown.section;
+    turnSheet(bankTable, shown.section);
+    turnSheet(programTable, shown.bank);
     bankLines.forEach((line, row) => {
         const cell = {bank: shown.section << 7 | row};
         mark(line, cell, cell.bank === shown.bank);
@@ -989,6 +1029,7 @@ function drawManager() {
 function turnToCell(cell) {
     shown.section = sectionOf(cell.bank);
     shown.bank = cell.bank;
+    lastBank.set(shown.section, cell.bank);
     shown.rows = isRow(cell);
     if (isRow(cell)) {
         shown.program = cell.program;
@@ -1338,8 +1379,10 @@ manager.addEventListener("focusin", (event) => {
 
 sections.addEventListener("change", () => {
     shown.section = Number(sections.elements.section.value);
-    // The section's first bank, or its first row when it has none.
-    shown.bank = Math.min(shown.section << 7 | ROWS - 1,
+    // The bank the section was left on; the first time its first bank, or
+    // its first row when it has none.
+    shown.bank = lastBank.get(shown.section) ??
+                 Math.min(shown.section << 7 | ROWS - 1,
                           ...[...banks.keys()].filter(
                                   (number) =>
                                           sectionOf(number) === shown.section));
@@ -1436,6 +1479,9 @@ manager.addEventListener("pointercancel", (cancel) => drag && drop(cancel));
 function manage() {
     const own = programs[channel];
     manager.showModal();
+    // A table that was out of sight is at its top: its sheets are turned
+    // to anew.
+    sheets.forEach((sheet) => delete sheet.key);
     turnToCell(own && banks.has(own.bank) && SECTIONS.has(sectionOf(own.bank))
                        ? own
                        : at());

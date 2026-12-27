@@ -465,8 +465,11 @@ each by its MIDI number. It edits them as a spreadsheet's rows are edited,
 and every edit is one of the library's edit frames (`midi_schema.md`,
 "Editing"), the ones the console's `bank` command makes; the manager shows
 what the synth then says the tables are, and says a refused edit in the
-synth's words. Every edit has a button in the toolbar, and a legend lists
-the keys, with the Command key in Ctrl's place on an Apple computer:
+synth's words. A section's banks and a bank's rows are each a sheet of
+their own: a sheet starts at its top and keeps where it was scrolled to
+and the row the keys were last on. Every edit has a button in the toolbar,
+and a legend lists the keys, with the Command key in Ctrl's place on an
+Apple computer:
 
 - **Save here** puts the channel's sound at the row under the name typed
   there, and a double click or F2 names a cell where it stands: a rename,
