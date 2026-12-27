@@ -2,11 +2,7 @@
 
 ![The board on a workbench, switched on and waiting for you with a hug of sound: the keyboard's cable is in, and a small light answers each note you play](docs/images/board-on-the-bench.jpg)
 
-The board on the bench, switched on and waiting for you.
-
 ![Three built Noaidi boards on a desk: the one on the left is switched on with its cables in, and two more lie beside it with their modules fitted](docs/images/three-boards.jpg)
-
-Three boards, built: one switched on, two waiting their turn.
 
 <a href="https://thj.no/synth/"><img src="docs/images/button-website-v5.png" width="177" height="48" alt="Official website"></a>
 
