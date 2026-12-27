@@ -132,6 +132,8 @@ DHCP_SERVER_TEST = $(HOST_DIR)/dhcp_server_test
 DHCP_SERVER_TEST_CXX = app/test/dhcp_server_test.cpp
 WEBSOCKET_MIDI_TEST = $(HOST_DIR)/websocket_midi_test
 WEBSOCKET_MIDI_TEST_CXX = app/test/websocket_midi_test.cpp
+LIMITER_METER_TEST = $(HOST_DIR)/limiter_meter_test
+LIMITER_METER_TEST_CXX = app/test/limiter_meter_test.cpp
 WEB_FILES_TEST = $(HOST_DIR)/web_files_test
 WEB_FILES_TEST_CXX = app/test/web_files_test.cpp
 RAM_LEDGER_TEST = $(HOST_DIR)/ram_ledger_test
@@ -268,6 +270,8 @@ fw-test: format-check $(FW_TEST_C) $(FW_TEST_CXX) $(LITTLEFS_C)
 	$(DHCP_SERVER_TEST)
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(WEBSOCKET_MIDI_TEST) $(WEBSOCKET_MIDI_TEST_CXX)
 	$(WEBSOCKET_MIDI_TEST)
+	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(LIMITER_METER_TEST) $(LIMITER_METER_TEST_CXX)
+	$(LIMITER_METER_TEST)
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(WEB_FILES_TEST) $(WEB_FILES_TEST_CXX)
 	$(WEB_FILES_TEST)
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(RAM_LEDGER_TEST) $(RAM_LEDGER_TEST_CXX)

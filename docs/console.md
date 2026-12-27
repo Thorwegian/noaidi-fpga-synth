@@ -22,10 +22,12 @@ saved /Presets/User/Pads/Arctic Ice.toml
 ```
 
 The status bar's right end is the master limiter's meter: a gap in the
-bar grows leftwards by one column per 0.375 dB of gain reduction, twenty
-readings a second of the limiter's gain (`DIAG_LIMITER`,
-[memory_map.md](memory_map.md)), over the text if the limiter is
-working that hard.
+bar grows leftwards by one column per 0.375 dB of gain reduction, over the
+text if the limiter is working that hard. It is drawn twenty times a
+second, each time with the deepest of three readings of the limiter's gain
+(`DIAG_LIMITER`, [memory_map.md](memory_map.md)): the readings are the
+sixty a second that a surface's meter is sent
+([midi_schema.md](midi_schema.md), "Meters").
 
 - **Files:** `cd [folder]`, `pwd`, `ls [folder]`, `mkdir`, `rmdir`,
   `rm <file>`.

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -20,6 +21,7 @@
 #include "event_bus.h"
 #include "file_dump.hpp"
 #include "library.hpp"
+#include "limiter_meter_core.hpp"
 #include "midi_out.h"
 
 namespace {
@@ -43,6 +45,18 @@ void send_frame(const std::array<uint8_t, N> &body,
     *at     = 0xF7;
     midi_out_send_sysex(frame.data(), static_cast<uint8_t>(frame.size()),
                         recipients);
+}
+
+// The surfaces that asked for the meters, and the limiter's gain as the
+// meter's task last gave it: what a surface is told when it asks.
+limiter_meter::Listeners meter_listeners;
+std::atomic<uint32_t> limiter_gain{limiter_meter::unity};
+
+void send_limiter(uint32_t gain, midi_recipients_t recipients) {
+    const auto septets = limiter_meter::septets(gain);
+    send_frame(std::to_array<uint8_t>({MIDI_SYSEX_OP_LIMITER, septets[0],
+                                       septets[1], septets[2]}),
+               recipients);
 }
 
 bool ours(const uint8_t *payload, uint8_t length) {
@@ -134,6 +148,23 @@ void midi_sysex_received(const uint8_t *payload, uint8_t length,
         midi_sysex_send_test_tone(midi_out_all_but(source));
         break;
     }
+    case MIDI_SYSEX_OP_METERS: {
+        // on (1) or off (0)
+        if (length < signature_length + 2) {
+            ESP_LOGW(tag, "meters: too short (%u bytes)",
+                     static_cast<unsigned>(length));
+            break;
+        }
+        const bool listening = payload[signature_length + 1] != 0;
+        meter_listeners.set(source, listening);
+        // A surface that asks is told where the meter stands: the next
+        // frame comes when it moves.
+        if (listening) {
+            send_limiter(limiter_gain.load(std::memory_order_relaxed),
+                         midi_out_only(source));
+        }
+        break;
+    }
     default:
         ESP_LOGW(tag, "op 0x%02x is not implemented (%u payload bytes)", op,
                  static_cast<unsigned>(length - signature_length - 1));
@@ -166,4 +197,15 @@ void midi_sysex_send_test_tone(midi_recipients_t recipients) {
                         static_cast<uint8_t>(
                                 engine_link_test_tone_is_on() ? 1 : 0)}),
                recipients);
+}
+
+void midi_sysex_limiter(uint32_t gain) {
+    limiter_gain.store(gain, std::memory_order_relaxed);
+    meter_listeners.each([gain](uint8_t source) {
+        send_limiter(gain, midi_out_only(source));
+    });
+}
+
+void midi_sysex_forget(uint8_t source) {
+    meter_listeners.set(source, false);
 }

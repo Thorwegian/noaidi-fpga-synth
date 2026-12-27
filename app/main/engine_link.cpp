@@ -6,7 +6,6 @@
 #include "engine_link.h"
 
 #include <algorithm>
-#include <cmath>
 #include <array>
 #include <bitset>
 #include <cstdio>
@@ -29,6 +28,8 @@
 #include "engine_selftest.hpp"
 #include "external_heap.hpp"
 #include "fpga_map.hpp"
+#include "limiter_meter_core.hpp"
+#include "midi_sysex.h"
 #include "spi_link.hpp"
 #include "task_priority.h"
 
@@ -74,18 +75,11 @@ std::bitset<csp::address_space> program_written; // by address
 
 // The master limiter's gain reduction in codes of 0.375 dB (16 an octave),
 // from DIAG_LIMITER: the applied gain, linear, UQ0.18, unity 0x40000. The
-// log is taken once here, not in gateware: 16 * log2(unity / gain), to the
-// nearest code; 0 at unity, 288 (108 dB) at a gain of 1, 300 at zero.
-uint32_t reduction_codes(fpga_map::dword_t word) {
-    const uint32_t gain = static_cast<uint32_t>(word) & 0x7FFFF;
-    if (gain >= 0x40000) {
-        return 0;
-    }
-    if (gain == 0) {
-        return 300;
-    }
-    return static_cast<uint32_t>(
-            std::lround(16.0 * std::log2(262144.0 / gain)));
+// log is taken once here, not in gateware (limiter_meter_core.hpp): 0 at
+// unity, 288 (108 dB) at a gain of 1, 300 at zero.
+int reduction_codes(fpga_map::dword_t word) {
+    return limiter_meter::reduction_codes(
+            limiter_meter::applied_gain(static_cast<uint32_t>(word)));
 }
 SemaphoreHandle_t lock = nullptr;
 TaskHandle_t task      = nullptr;
@@ -242,28 +236,40 @@ public:
 // in, to snapshot the chip before its program has run (tools/lab/snapshot.py).
 constexpr bool hold_after_boot = false;
 
-// The limiter meter: the master limiter's gain reduction on the console's
-// status bar, one column per code of 0.375 dB. DIAG_LIMITER[18:0] is the
-// applied gain, linear, UQ0.18 (unity 0x40000); reduction_codes takes the
-// log. The gain's 18 fraction bits bound the reduction at 108 dB, 288
-// codes: past an 80-column bar, which it may overrun. Twenty readings a
-// second, one dword each, at the lowest priority there is: the engine's
-// worst wait for the bus is this one frame (the lock is a mutex, which
-// inherits priority). A reading the bus refused shows as full reduction.
-constexpr int meter_period_ms = 50;
-
+// The limiter meter: the master limiter's gain reduction, read sixty times
+// a second (limiter_meter_core.hpp has the pace). DIAG_LIMITER[18:0] is the
+// applied gain, linear, UQ0.18 (unity 0x40000). Each reading that differs
+// from the last goes as it is to the surfaces that asked for the meters
+// (midi_sysex.h); reduction_codes takes the log, and the deepest of each
+// three goes to the console's status bar, one column per code of 0.375 dB,
+// twenty times a second. The gain's 18 fraction bits bound the reduction at 108 dB, 288
+// codes: past an 80-column bar, which it may overrun. One dword a reading,
+// at the lowest priority there is: the engine's worst wait for the bus is
+// this one frame (the lock is a mutex, which inherits priority). A reading
+// the bus refused shows as full reduction.
 void meter_task(void *) {
-    int shown = -1;
-    while (true) {
-        vTaskDelay(pdMS_TO_TICKS(meter_period_ms));
+    limiter_meter::Deepest<limiter_meter::readings_a_column> column;
+    uint32_t told      = limiter_meter::unity;
+    int shown          = -1;
+    TickType_t reading = xTaskGetTickCount();
+    for (std::size_t wait = 0;;
+         wait             = (wait + 1) % limiter_meter::waits_ms.size()) {
+        xTaskDelayUntil(&reading, pdMS_TO_TICKS(limiter_meter::waits_ms[wait]));
         xSemaphoreTake(lock, portMAX_DELAY);
         const fpga_map::dword_t word =
                 spi_link::read_one(fpga_map::diag_limiter);
         xSemaphoreGive(lock);
-        const int columns = static_cast<int>(reduction_codes(word));
-        if (columns != shown) {
-            shown = columns;
-            console_set_meter(columns);
+        const uint32_t gain =
+                limiter_meter::applied_gain(static_cast<uint32_t>(word));
+        if (gain != told) {
+            told = gain;
+            midi_sysex_limiter(gain);
+        }
+        if (const auto deepest =
+                    column.take(limiter_meter::reduction_codes(gain));
+            deepest && *deepest != shown) {
+            shown = *deepest;
+            console_set_meter(shown);
         }
     }
 }

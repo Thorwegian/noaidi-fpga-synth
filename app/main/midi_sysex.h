@@ -20,6 +20,11 @@
 //         outputs. It belongs to no part, so no CC carries it
 //   0x40, 0x42  the banks request and the programs request, which go on to
 //         library.hpp; it answers with 0x41, 0x43 and 0x44
+//   0x60  meters — 1 asks for the synth's meters, 0 ends it: a surface is
+//         sent a meter only while it has asked
+//   0x61  limiter — the gain the master limiter applies, linear, unity
+//         0x40000, three septets: to a surface when it asks and at each
+//         reading that differs from the last (limiter_meter_core.hpp)
 // The raw ops of the schema's table are not implemented.
 #pragma once
 
@@ -35,6 +40,8 @@ extern "C" {
 #define MIDI_SYSEX_OP_EFFECT_SELECT 0x20
 #define MIDI_SYSEX_OP_EFFECT_PARAM  0x21
 #define MIDI_SYSEX_OP_TEST_TONE     0x30
+#define MIDI_SYSEX_OP_METERS        0x60
+#define MIDI_SYSEX_OP_LIMITER       0x61
 
 // A complete SysEx frame's payload (the bytes between F0 and F7), from the
 // source it came through (midi_source_t).
@@ -48,6 +55,15 @@ void midi_sysex_received(const uint8_t *payload, uint8_t length,
 // and then its parameters.
 void midi_sysex_send_effects(midi_recipients_t recipients);
 void midi_sysex_send_test_tone(midi_recipients_t recipients);
+
+// The gain the master limiter applies (limiter_meter_core.hpp) has
+// changed: the surfaces that asked for the meters are told.
+void midi_sysex_limiter(uint32_t gain);
+
+// The surface on `source` is gone (a panel's connection closed): what it
+// asked to be sent goes with it, so that the next surface there starts
+// with nothing asked.
+void midi_sysex_forget(uint8_t source);
 
 #ifdef __cplusplus
 }

@@ -6,8 +6,9 @@
     License: CERN-OHL-S v2
 
     The page is the layout: the header with the channels, the part's
-    modules in the order the sound takes through them, the mixer, and the
-    presets' manager, with one template for each kind of control. panel.js
+    modules in the order the sound takes through them, the mixer, the
+    limiter's meter beside them and the presets' manager, with one
+    template for each kind of control. panel.js
     fills the modules from the CC map and speaks MIDI with the synth;
     panel.css is the look.
 
@@ -118,6 +119,20 @@
             <div id="rack"></div>
         </div>
     </main>
+
+    <!-- The master limiter's meter, on every page: how far the limiter
+         pulls the sum down, falling from the top, with the deepest of the
+         last moments held and printed. It is what gains and volumes are
+         set by. -->
+    <aside id="limiter" role="meter" aria-label="Limiter gain reduction"
+           aria-valuemin="0" aria-valuemax="24" aria-valuenow="0">
+        <h2>Limiter</h2>
+        <div class="scale" aria-hidden="true">
+            <ol class="marks"><li>0</li><li>6</li><li>12</li><li>18</li><li>24</li></ol>
+            <span class="fall"><span class="held"></span></span>
+        </div>
+        <span class="caption"><output>0.0</output><span class="unit">dB</span></span>
+    </aside>
 
     <!-- The presets' manager: a section's banks and a bank's presets, each
          a table of 128 rows by their MIDI numbers, edited as a

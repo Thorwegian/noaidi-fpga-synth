@@ -344,8 +344,14 @@ read when someone asks (`console_core.hpp`, tested on the host). `cli`,
 `cli_banks` and `cli_system` register the commands:
 files, presets, banks, and system state. Commands run in the console
 task. The status bar's right end is a meter the engine link feeds
-(`engine_meter`, priority 1, one `DIAG_LIMITER` read every 50 ms, the log of the gain taken here): one
-column per 0.375 dB of the master limiter's gain reduction.
+(`engine_meter`, priority 1): one column per 0.375 dB of the master
+limiter's gain reduction. The task reads `DIAG_LIMITER` sixty times a
+second. Each reading that differs from the last goes, the gain as it was
+read, to the surfaces that asked for the meters (`midi_sysex.cpp`;
+`midi_schema.md`, "Meters"), through `midi_out`'s queue as any frame does.
+For the status bar the task takes the log of the gain in whole numbers
+(`limiter_meter_core.hpp`, tested on the host) and gives it the deepest of
+each three readings, twenty times a second.
 
 **The UARTs.** UART0 is the console's and the flashing path's: the
 module's CH343 on GPIO43 and GPIO44, the socket marked `COM`, where the
@@ -452,7 +458,13 @@ belongs to the performance, the scene: the sends, the pan and the volume
 (`channel_strip.hpp`, kept with the channel and in no preset). No setting of
 the preset's sound goes on a strip. A strip's meter shows that its channel
 is played, not how loud it is: it stands at the velocity of the newest note
-while a key is down, from the notes the synth passes on to its panels. Every graphic is drawn by
+while a key is down, from the notes the synth passes on to its panels.
+At the right hand of both pages stands the master limiter's meter, which
+gains and volumes are set by: the panel asks for the synth's meters when
+the port opens, and shows the gain reduction falling from the top of a slot
+of 24 dB, with the deepest of the last second and a half held and printed.
+A meter wears the colours every meter has, green, orange and red, and not
+the panel's own. Every graphic is drawn by
 the browser and nothing is loaded from outside the synth. The page speaks to
 the synth through the MIDI port below and nothing else: it asks for the state
 when the port opens and shows what comes back, and it sends the latest value

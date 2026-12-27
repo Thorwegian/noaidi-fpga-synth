@@ -189,6 +189,10 @@ const REPLACE = 0;
 const INSERT = 1;
 // The banks were edited, here or elsewhere.
 const CHANGED = 0x50;
+// The meters, asked for (1) or no longer (0), and the one there is: the
+// gain the master limiter applies, three septets.
+const METERS = 0x60;
+const LIMITER = 0x61;
 
 // A 14-bit number as two septets, the higher first, and read back.
 const septets = (number) => [number >> 7, number & 0x7F];
@@ -355,6 +359,8 @@ function hear(message) {
                 show(`parameter/${unit}/${effect}/${parameter}`, value);
             } else if (op === TEST_TONE) {
                 testTone.ariaPressed = fields[0] > 0;
+            } else if (op === LIMITER) {
+                showLimiter(fields[0] << 14 | fields[1] << 7 | fields[2]);
             }
         }
         break;
@@ -368,6 +374,9 @@ const surface = document.querySelector("main");
 function connected(open) {
     link.textContent = open ? "" : "No connection to the synth";
     surface.inert = !open;
+    if (!open) {
+        restLimiter(); // what is not heard of is not shown as working
+    }
 }
 
 // The synth's state and its library, asked for anew. A channel the answer
@@ -377,6 +386,7 @@ function sync() {
     banks.clear();
     strips.forEach((_, number) => silence(number));
     send(STATE_REQUEST);
+    send([...SYSEX, METERS, 1, 0xF7]);
     askForBanks();
     showProgram();
 }
@@ -1580,6 +1590,61 @@ function redraw() {
             }
         });
     }
+}
+
+// ---- the limiter's meter ---------------------------------------------------
+
+// The master limiter's gain reduction. The synth sends the gain the
+// limiter applies while the panel has asked for its meters: each reading
+// that differs from the last, of sixty a second, linear, unity at this.
+const LIMITER_UNITY = 0x40000;
+// The meter's slot is this deep; panel.css's colour bands, to 6 dB and to
+// 12 dB, are shares of it.
+const LIMITER_SCALE_DB = 24;
+// The deepest reduction stays on show this long after it was reached.
+const LIMITER_HELD_MS = 1500;
+
+const limiter = document.getElementById("limiter");
+const limiterFigure = limiter.querySelector("output");
+// In dB: the reduction as last heard, and the deepest of the last moments
+// with the timer that lets go of it.
+const limiting = {now: 0, deepest: 0, release: undefined};
+
+function holdDeepest(decibels) {
+    limiting.deepest = decibels;
+    clearTimeout(limiting.release);
+    if (decibels > 0) {
+        // What it has come back to by then is held in its turn.
+        limiting.release = setTimeout(() => {
+            holdDeepest(limiting.now);
+            drawLimiter();
+        }, LIMITER_HELD_MS);
+    }
+}
+
+function drawLimiter() {
+    const share = (decibels) => Math.min(1, decibels / LIMITER_SCALE_DB);
+    limiter.style.setProperty("--reduction", share(limiting.now));
+    limiter.style.setProperty("--held", share(limiting.deepest));
+    limiter.classList.toggle("working", limiting.deepest > 0);
+    limiter.ariaValueNow = Math.min(LIMITER_SCALE_DB, limiting.now);
+    limiter.ariaValueText = `${limiting.now.toFixed(1)} dB`;
+    limiterFigure.value = limiting.deepest.toFixed(1);
+}
+
+function showLimiter(gain) {
+    // No gain at all is drawn as the least there is, 108 dB down.
+    limiting.now = 20 * Math.log10(LIMITER_UNITY / Math.max(gain, 1));
+    if (limiting.now >= limiting.deepest) {
+        holdDeepest(limiting.now);
+    }
+    drawLimiter();
+}
+
+function restLimiter() {
+    limiting.now = 0;
+    holdDeepest(0);
+    drawLimiter();
 }
 
 // ---- the mixer -------------------------------------------------------------

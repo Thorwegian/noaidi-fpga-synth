@@ -53,9 +53,11 @@ html {
     font-size: clamp(0.7rem, 100vw / 120, 1rem);
 }
 
+/* The header over the page's controls, and the limiter's meter at their
+   right hand. */
 body {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto;
     height: 100vh;
     min-width: 120rem;
     min-height: 42rem;
@@ -195,6 +197,7 @@ button[aria-pressed="true"] {
 
 header {
     display: flex;
+    grid-column: 1 / -1;
     align-items: center;
     gap: 0.5rem;
     padding: 0.75rem 1rem;
@@ -346,9 +349,8 @@ body:not(:has(#pages [value="mixer"]:checked)) #mixer {
 }
 
 main {
-    flex: 1;
     min-height: 0;
-    padding: 0 1rem 1rem;
+    padding: 0 0.75rem 1rem 1rem;
 }
 
 main[inert] {
@@ -762,6 +764,99 @@ output {
 
 .unit .select select {
     margin: 0;
+}
+
+/* ---- the limiter's meter ------------------------------------------------ */
+
+/* A slot the height of the page. The reduction falls from its top, as a
+   gain reduction meter's does, and a line stays at the deepest of the last
+   moments.
+
+   A meter is where the panel leaves its own colours for the ones every
+   meter has: green while the limiter only touches the sum (to 6 dB),
+   orange while it works (to 12 dB), red where it is leaned on. They are
+   the same in both schemes, as they are on any device. */
+#limiter {
+    --meter-low: #35d07f;
+    --meter-mid: #ffa62b;
+    --meter-high: #ff4a4a;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 4.75rem;
+    margin: 0 1rem 1rem 0;
+    padding: 0.75rem 0.5rem;
+    border-radius: 0.375rem;
+    background: var(--surface);
+}
+
+#limiter h2 {
+    font-size: 0.75rem;
+    letter-spacing: 0.06em;
+}
+
+#limiter .scale {
+    display: flex;
+    flex: 1;
+    gap: 0.375rem;
+    min-height: 0;
+}
+
+.marks {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 0;
+    color: var(--dim);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 0;
+    list-style: none;
+    text-align: right;
+}
+
+.fall {
+    position: relative;
+    overflow: hidden;
+    width: 1rem;
+    border-radius: 0.125rem;
+    background: var(--line);
+}
+
+/* The whole slot in its colours, shown down to the reduction. */
+.fall::before {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+        var(--meter-low) 0 25%,
+        var(--meter-mid) 25% 50%,
+        var(--meter-high) 50%
+    );
+    clip-path: inset(0 0 calc((1 - var(--reduction, 0)) * 100%));
+    content: "";
+}
+
+.held {
+    position: absolute;
+    inset: calc(var(--held, 0) * 100%) 0 auto;
+    height: 2px;
+    margin-top: -1px;
+    background: var(--text);
+}
+
+#limiter:not(.working) .held {
+    display: none;
+}
+
+#limiter .caption {
+    min-height: 0;
+    padding-top: 0.5rem;
+}
+
+#limiter .unit {
+    color: var(--dim);
+    font-size: 0.75rem;
+    text-transform: none;
 }
 
 /* ---- the presets' manager ----------------------------------------------- */

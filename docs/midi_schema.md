@@ -206,8 +206,8 @@ the way a hardware synth's panel does.
 ## SysEx
 
 The frame, the state request, the effect ops (0x20, 0x21), the test tone
-(0x30) and the library's ops (0x40 to 0x44) are implemented; the raw ops are
-decided, not implemented.
+(0x30), the library's ops (0x40 to 0x50) and the meters (0x60, 0x61) are
+implemented; the raw ops are decided, not implemented.
 
 Frame: `F0 7D 4E 4F <op> <payload…> F7` — `7D` is the
 educational/non-commercial manufacturer ID, `4E 4F` = "NO" as a
@@ -243,6 +243,8 @@ engine link can do, addressable from a sequencer):
 | 0x4E | — | **scan** (implemented): takes in what was changed in the storage by hand |
 | 0x4F | op, fault, words (packed) | **outcome**: what an edit (`0x45` … `0x4E`) came to, to the surface that sent it |
 | 0x50 | — | **changed**: an edit was done, to every surface; one that shows the banks asks for them anew |
+| 0x60 | on (0..1) | **meters** (implemented): 1 asks for the synth's meters, 0 ends it ("Meters" below) |
+| 0x61 | gain (3 septets) | **limiter**: the gain the master limiter applies, linear, unity `0x40000`, to a surface that asked for the meters |
 | 0x7F | — | identity request → reply with the firmware build name (branch@commit, the boot banner's string) |
 
 The raw ops reach everything the engine link can write. Structured
@@ -342,6 +344,29 @@ them anew.
 
 `app/main/library_core.hpp` builds and reads the frames;
 `app/test/library_test.cpp` reads them back.
+
+## Meters
+
+A meter is what the synth measures of its own sound. It is no state: no
+preset or scene holds it, a state response does not carry it, and a surface
+is sent it only while it has asked, so that a sequencer recording the port
+is sent nothing it did not ask for. Any surface can ask, over any
+transport.
+
+`F0 7D 4E 4F 60 01 F7` asks, and `… 60 00 F7` ends it. A panel's asking
+ends with its connection; over a cable it stands until it is ended or the
+synth restarts.
+
+There is one meter, the master limiter's: how far the limiter pulls the
+mix down. `F0 7D 4E 4F 61 <g2> <g1> <g0> F7` carries the gain the limiter
+applies, as the gateware gives it: a linear number of 19 bits in three
+septets, the highest first, with unity at `0x40000`. The reduction in dB is
+20 × log10(`0x40000` / gain), which is the surface's to take: half the
+number is 6 dB down, and a meter drawn from it moves as finely as the
+limiter does. The synth reads the gain sixty times a second and sends each
+reading that differs from the one before it: nine bytes sixty times a
+second at the most, and nothing while the limiter rests at unity. A surface
+that asks is first told where the gain stands.
 
 ## File Dump
 

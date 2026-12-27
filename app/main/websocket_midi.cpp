@@ -128,6 +128,9 @@ void publish_sysex(const uint8_t *payload, uint8_t length, void *user) {
 void close_connection(void *context) {
     const std::unique_ptr<Connection> connection(
             static_cast<Connection *>(context));
+    // What the panel asked to be sent ends with it: the next panel in its
+    // place asks for itself.
+    midi_sysex_forget(source_of(*connection));
     const std::lock_guard lock(port_mutex);
     port.close(connection->number);
     ESP_LOGI(tag, "connection %u closed",
