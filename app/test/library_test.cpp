@@ -141,6 +141,112 @@ void check_requests() {
     }
 }
 
+// An edit's frame, as a surface builds it: the op, its plain fields, and a
+// name packed to the frame's end.
+library::Frame edit_payload(uint8_t op, std::initializer_list<uint8_t> fields,
+                            std::string_view name = {}) {
+    library::Frame payload = {0x7D, 0x4E, 0x4F, op};
+    payload.insert(payload.end(), fields);
+    const std::size_t at = payload.size();
+    payload.resize(at + file_dump::encoded_size(name.size()));
+    file_dump::encode(
+            {reinterpret_cast<const uint8_t *>(name.data()), name.size()},
+            std::span(payload).subspan(at));
+    return payload;
+}
+
+void check_edits() {
+    using Kind      = banks::Edit::Kind;
+    const auto save = library::request_of(
+            edit_payload(0x45, {3, 0x01, 0x08, 5}, "Blå timen"));
+    check(save && save->kind == library::Request::Kind::edit && save->op == 0x45
+                  && save->channel == 3 && save->edit.kind == Kind::save
+                  && save->edit.at.bank == 136 && save->edit.at.program == 5
+                  && save->edit.name == "Blå timen",
+          "a save is read: the channel, the row and the name");
+    const auto clear =
+            library::request_of(edit_payload(0x46, {0x02, 0x08, 127}));
+    check(clear && clear->edit.kind == Kind::clear && clear->edit.at.bank == 264
+                  && clear->edit.at.program == 127,
+          "a clear is read");
+    const auto rename =
+            library::request_of(edit_payload(0x47, {0x01, 0x08, 1}, "Nova"));
+    check(rename && rename->edit.kind == Kind::rename
+                  && rename->edit.at.program == 1
+                  && rename->edit.name == "Nova",
+          "a rename is read");
+    const auto move = library::request_of(
+            edit_payload(0x48, {1, 0x01, 0x08, 2, 0x02, 0x08, 0}));
+    check(move && move->edit.kind == Kind::move
+                  && move->edit.landing == banks::Landing::insert
+                  && move->edit.at.bank == 136 && move->edit.at.program == 2
+                  && move->edit.to.bank == 264 && move->edit.to.program == 0,
+          "a move is read: how it lands, where from and where to");
+    const auto copy = library::request_of(
+            edit_payload(0x49, {0, 0x01, 0x08, 2, 0x01, 0x08, 3}));
+    check(copy && copy->edit.kind == Kind::copy
+                  && copy->edit.landing == banks::Landing::replace
+                  && copy->edit.to.program == 3,
+          "a copy is read");
+    const auto fresh =
+            library::request_of(edit_payload(0x4A, {0x02, 0x0C}, "Choirs"));
+    check(fresh && fresh->edit.kind == Kind::new_bank
+                  && fresh->edit.at.bank == 268 && fresh->edit.name == "Choirs",
+          "a new bank is read");
+    const auto gone = library::request_of(edit_payload(0x4B, {0x02, 0x0C}));
+    check(gone && gone->edit.kind == Kind::clear_bank
+                  && gone->edit.at.bank == 268,
+          "a bank's clear is read");
+    const auto named =
+            library::request_of(edit_payload(0x4C, {0x02, 0x0C}, "Voices"));
+    check(named && named->edit.kind == Kind::rename_bank
+                  && named->edit.name == "Voices",
+          "a bank's rename is read");
+    const auto moved = library::request_of(
+            edit_payload(0x4D, {0, 0x02, 0x0C, 0x01, 0x0D}));
+    check(moved && moved->edit.kind == Kind::move_bank
+                  && moved->edit.at.bank == 268 && moved->edit.to.bank == 141,
+          "a bank's move is read");
+    const auto scan = library::request_of(edit_payload(0x4E, {}));
+    check(scan && scan->edit.kind == Kind::scan, "a scan is read");
+
+    for (const library::Frame &none :
+         {edit_payload(0x46, {0x02, 0x08}),             // no program
+          edit_payload(0x46, {0x02, 0x08, 1, 0}),       // one too many
+          edit_payload(0x45, {16, 0x01, 0x08, 5}, "x"), // no channel 17
+          edit_payload(0x48, {2, 0x01, 0x08, 2, 0x02, 0x08, 0}), // no landing 2
+          edit_payload(0x48, {1, 0x01, 0x08, 2}),                // half a move
+          edit_payload(0x4D, {0, 0x02, 0x0C}), edit_payload(0x4E, {0}),
+          edit_payload(0x4F, {0x45, 0}), // an outcome is the synth's to send
+          edit_payload(0x50, {})}) {     // and so is a changed
+        check(!library::request_of(none),
+              "an edit's frame that is not whole is not read as one");
+    }
+
+    // The synth's two frames about an edit.
+    const library::Frame outcome = library::outcome_frame(
+            0x45, {banks::Fault::name_taken, "Factory/Pads has Galaxy at 1"});
+    std::string words(file_dump::stored_size(outcome.size() - 8).value_or(0),
+                      '\0');
+    file_dump::decode(
+            std::span(outcome).subspan(7, outcome.size() - 8),
+            std::span(reinterpret_cast<uint8_t *>(words.data()), words.size()));
+    check(outcome.front() == 0xF0 && outcome.back() == 0xF7
+                  && outcome[4] == 0x4F && outcome[5] == 0x45 && outcome[6] == 8
+                  && words == "Factory/Pads has Galaxy at 1",
+          "an outcome names its op, its fault and the fault in words");
+    check(library::outcome_frame(0x46, {}).size() == 8,
+          "an outcome of an edit that was done has no words");
+    check(library::outcome_frame(
+                  0x46, {banks::Fault::storage, std::string(1000, 'x')})
+                          .size()
+                  <= library::payload_max + 2,
+          "words longer than a frame are cut to it");
+    check(library::changed_frame()
+                  == library::Frame{0xF0, 0x7D, 0x4E, 0x4F, 0x50, 0xF7},
+          "a changed has no fields");
+}
+
 // A bank's rows through the frames and back. A row with no name is empty.
 void check_bank(int number, const std::string &name,
                 const std::vector<std::string> &names, bool users = false) {
@@ -187,6 +293,7 @@ void check_bank(int number, const std::string &name,
 int main() {
     check_names();
     check_requests();
+    check_edits();
 
     check_bank(0, "GM/Melodic", {});
     check_bank(136, "Factory/Pads", {"Supersaw", "Polysynth", "PowerBass"});

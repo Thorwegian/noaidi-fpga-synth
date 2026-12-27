@@ -5,6 +5,8 @@
 
 #include "library.hpp"
 
+#include <memory>
+#include <new>
 #include <optional>
 #include <string>
 #include <vector>
@@ -12,6 +14,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #include "bank_edit.hpp"
@@ -34,20 +37,25 @@ constexpr int task_stack   = 6144; // a preset_t and the TOML parse live on it
 constexpr int queue_length = 8;
 
 struct Work {
-    enum class Kind : uint8_t { program_change, banks, programs } kind;
+    enum class Kind : uint8_t { program_change, banks, programs, edit } kind;
     int bank;
-    uint8_t program;
+    uint8_t program; // of an edit, its op
     uint8_t channel;
     uint8_t source;
+    banks::Edit *edit; // of an edit: the task's, once it is queued
 };
 
 QueueHandle_t s_queue;
+SemaphoreHandle_t s_editing; // one edit of the banks at a time
 void (*s_preset_listener)(const char *path);
 
-void post(const Work &work, const char *what) {
+// False, with a line in the log, where the queue has no room.
+bool post(const Work &work, const char *what) {
     if (s_queue == nullptr || xQueueSend(s_queue, &work, 0) != pdTRUE) {
         ESP_LOGW(tag, "%s dropped: the task is %d behind", what, queue_length);
+        return false;
     }
+    return true;
 }
 
 // banks.toml as it is now. Nothing, with a line in the log, if it does not
@@ -138,17 +146,8 @@ void answer_programs(int number, uint8_t source) {
 // What was changed in the storage by hand since the table was written: a
 // preset file put in a bank's folder, a folder made, a file deleted.
 void take_in_by_hand() {
-    banks::Taken taken;
-    if (const banks::Outcome outcome = banks::scan(STORAGE_ROOT, taken);
-        !outcome) {
-        ESP_LOGW(tag, "%s", outcome.words.c_str());
-    } else if (taken.banks + taken.presets + taken.cleared + taken.left_over
-               != 0) {
-        ESP_LOGI(tag,
-                 "took in %d banks and %d presets, emptied %d rows; %d found "
-                 "no empty row",
-                 taken.banks, taken.presets, taken.cleared, taken.left_over);
-    }
+    const banks::Outcome outcome = edit({.kind = banks::Edit::Kind::scan}, 0);
+    ESP_LOGI(tag, "at start: %s", outcome.words.c_str());
 }
 
 void library_task(void *) {
@@ -176,6 +175,12 @@ void library_task(void *) {
         case Work::Kind::programs:
             answer_programs(work.bank, work.source);
             break;
+        case Work::Kind::edit: {
+            const std::unique_ptr<banks::Edit> asked(work.edit);
+            send(outcome_frame(work.program, edit(*asked, work.channel)),
+                 work.source);
+            break;
+        }
         }
     }
 }
@@ -183,8 +188,9 @@ void library_task(void *) {
 } // namespace
 
 void init() {
-    s_queue = xQueueCreate(queue_length, sizeof(Work));
-    if (s_queue == nullptr
+    s_queue   = xQueueCreate(queue_length, sizeof(Work));
+    s_editing = xSemaphoreCreateMutex();
+    if (s_queue == nullptr || s_editing == nullptr
         || xTaskCreatePinnedToCore(library_task, "library", task_stack, nullptr,
                                    TASK_PRIORITY_LIBRARY, nullptr, 0)
                    != pdPASS) {
@@ -194,20 +200,58 @@ void init() {
 
 void program_change(int bank, uint8_t program, uint8_t channel,
                     uint8_t source) {
-    post({Work::Kind::program_change, bank, program, channel, source},
+    post({Work::Kind::program_change, bank, program, channel, source, nullptr},
          "a Program Change");
 }
 
 bool received(std::span<const uint8_t> payload, uint8_t source) {
-    const std::optional<Request> request = request_of(payload);
+    std::optional<Request> request = request_of(payload);
     if (!request) {
         return false;
     }
+    if (request->kind == Request::Kind::edit) {
+        // The edit has a name of any length: it goes to the task by itself,
+        // and is the task's once the queue has it.
+        std::unique_ptr<banks::Edit> asked(
+                new (std::nothrow) banks::Edit(std::move(request->edit)));
+        if (asked
+            && post({Work::Kind::edit, 0, request->op, request->channel, source,
+                     asked.get()},
+                    "an edit")) {
+            asked.release();
+        }
+        return true;
+    }
     post({request->kind == Request::Kind::banks ? Work::Kind::banks
                                                 : Work::Kind::programs,
-          request->bank, 0, 0, source},
+          request->bank, 0, 0, source, nullptr},
          "a request");
     return true;
+}
+
+banks::Outcome edit(const banks::Edit &edit, int channel) {
+    const bool saving = edit.kind == banks::Edit::Kind::save;
+    preset_t sound;
+    if (saving && !voice_alloc_get_preset(channel, &sound)) {
+        return {banks::Fault::storage, "the synth did not answer"};
+    }
+    xSemaphoreTake(s_editing, portMAX_DELAY);
+    const banks::Outcome outcome =
+            banks::apply(STORAGE_ROOT, edit, saving ? &sound : nullptr);
+    xSemaphoreGive(s_editing);
+    if (!outcome) {
+        return outcome;
+    }
+    // The channel is on the program it was saved as, and the surfaces are
+    // told so the standard way.
+    if (saving) {
+        voice_alloc_set_program(channel, &sound, edit.at.bank, edit.at.program,
+                                MIDI_SOURCE_INTERNAL);
+    }
+    const Frame changed = changed_frame();
+    midi_out_send_sysex(changed.data(), changed.size(),
+                        midi_out_all_but(MIDI_SOURCE_INTERNAL));
+    return outcome;
 }
 
 void set_preset_listener(void (*listener)(const char *path)) {

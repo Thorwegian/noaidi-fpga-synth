@@ -228,7 +228,10 @@ different facts:
 read, write and save preset files ([storage_format.md](storage_format.md)).
 `banks` maps Bank Select and Program Change onto preset files through
 `banks.toml`, and `bank_edit` is what is done to that table (a save, a
-clear, a move), which the console's `bank` command calls; `voice_alloc`
+clear, a move). The console's `bank` command and a surface's SysEx edits
+are two fronts to it, both through `library::edit()`, which does one edit
+at a time, puts a saving channel on the program it saved, and tells every
+surface that the table changed; `voice_alloc`
 keeps each channel's bank and the program it holds. Whatever reads `banks.toml` runs on the **library** task
 (`library.cpp`), not the voice task. At a Program Change the voice task
 posts `{bank, program}` to a short queue and goes on to the next event; the
@@ -244,7 +247,8 @@ A preset reaches the synth model through `voice_alloc_set_preset()`,
 which queues it with the MIDI events, so a load lands between two
 events, never in the middle of one; `voice_alloc_get_preset()` copies the
 active preset out the same way. A channel holds a program when a Program
-Change loaded its preset, and none when the preset came another way.
+Change loaded its preset or its sound was saved as one, and none when the
+preset came another way.
 
 `file_dump` is MIDI's File Dump between the storage and a MIDI port
 ([midi_schema.md](midi_schema.md), "File Dump"): a task of its own, since
@@ -458,8 +462,8 @@ A channel's program is a bank menu and a preset menu in the header, each
 with a pair of arrows beside it, the two joined as one two-sided button, as
 a synth has its bank and program buttons.
 The menus are filled from the library's messages (`midi_schema.md`, "The
-library"): the banks when the port opens, and each bank's rows as soon as
-the bank is heard of. Whatever is chosen is sent as Bank Select and a
+library"): the banks when the port opens and whenever the synth says they
+were edited, and each bank's rows as soon as the bank is heard of. Whatever is chosen is sent as Bank Select and a
 Program Change:
 
 - A preset from the menu is that program.

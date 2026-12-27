@@ -172,6 +172,8 @@ const BANK = 0x41;
 const PROGRAMS_REQUEST = 0x42;
 const PROGRAMS = 0x43;
 const BANKS_END = 0x44;
+// The banks were edited, here or elsewhere.
+const CHANGED = 0x50;
 
 // A 14-bit number as two septets, the higher first, and read back.
 const septets = (number) => [number >> 7, number & 0x7F];
@@ -282,6 +284,8 @@ function hear(message) {
             const [op, ...fields] = message.subarray(SYSEX.length);
             if (op >= BANK && op <= BANKS_END) {
                 library(op, message.subarray(SYSEX.length + 1, -1));
+            } else if (op === CHANGED) {
+                askForBanks();
             } else if (op === EFFECT_SELECT) {
                 const [unit, effect] = fields;
                 show(`effect/${unit}`, effect);
@@ -312,7 +316,8 @@ function sync() {
     programs.fill(undefined);
     banks.clear();
     strips.forEach((_, number) => silence(number));
-    send([...STATE_REQUEST, ...SYSEX, BANKS_REQUEST, 0xF7]);
+    send(STATE_REQUEST);
+    askForBanks();
     showProgram();
 }
 
@@ -558,6 +563,18 @@ testTone.addEventListener("click", () => {
 // empty.
 const banks = new Map();
 
+// The banks the synth has named since they were last asked for: when it
+// has named them all, a bank that is not among them is gone.
+let named = new Set();
+
+// The banks, asked for anew: when the port opens, and when the synth says
+// they were edited. What is shown stays until the answer replaces it.
+function askForBanks() {
+    named = new Set();
+    banks.forEach((bank) => bank.asked = false);
+    send([...SYSEX, BANKS_REQUEST, 0xF7]);
+}
+
 // The program each channel holds, as {bank, program}: none when its preset
 // came another way than by a Program Change.
 const programs = new Array(CHANNELS);
@@ -607,7 +624,11 @@ function library(op, payload) {
         const bank = banks.get(number) ?? {presets: []};
         bank.name = text.decode(unpack(payload.subarray(4)));
         bank.count = number14(payload, 2);
+        if (bank.count === 0) {
+            bank.presets = [];
+        }
         banks.set(number, bank);
+        named.add(number);
         // A bank's names are asked for when the bank is first heard of: the
         // arrows step by the rows that hold a preset.
         if (bank.count && !bank.asked &&
@@ -618,12 +639,22 @@ function library(op, payload) {
     } else if (op === PROGRAMS) {
         const bank = banks.get(number14(payload, 0));
         const entries = unpack(payload.subarray(3));
+        // A bank's rows come from its first on: what was known of it goes.
+        if (bank && payload[2] === 0) {
+            bank.presets = [];
+        }
         // An entry is a byte of flags, then the name up to its zero byte.
         for (let number = payload[2], at = 0; bank && at < entries.length;
              ++number) {
             const end = entries.indexOf(0, at + 1);
             bank.presets[number] = text.decode(entries.subarray(at + 1, end));
             at = end + 1;
+        }
+    } else if (op === BANKS_END) {
+        for (const number of [...banks.keys()]) {
+            if (!named.has(number)) {
+                banks.delete(number);
+            }
         }
     }
     showProgram();

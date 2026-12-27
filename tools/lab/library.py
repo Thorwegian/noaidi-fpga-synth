@@ -8,7 +8,8 @@
 Prints every bank with its programs. The frames are docs/midi_schema.md's,
 "The library": a banks request (0x40) and a programs request (0x42) for each
 bank, answered with bank (0x41), programs (0x43) and banks end (0x44)
-frames, whose names are UTF-8 packed seven bytes into eight.
+frames, whose names are UTF-8 packed seven bytes into eight. edit() sends
+one of the edits (0x45 … 0x4E) and returns its outcome (0x4F).
 """
 import argparse
 import time
@@ -17,6 +18,9 @@ import file_dump
 
 SIGNATURE = bytes([0x7D, 0x4E, 0x4F])
 BANKS_REQUEST, BANK, PROGRAMS_REQUEST, PROGRAMS, BANKS_END = 0x40, 0x41, 0x42, 0x43, 0x44
+(SAVE, CLEAR, RENAME, MOVE, COPY, NEW_BANK, CLEAR_BANK, RENAME_BANK, MOVE_BANK,
+ SCAN, OUTCOME, CHANGED) = range(0x45, 0x51)
+REPLACE, INSERT = 0, 1      # how a move or a copy lands
 USERS = 0x01
 
 
@@ -94,6 +98,25 @@ def programs(port, bank):
     if len(listed) != count:
         raise Failed("bank %d: programs %s came, of %d" % (bank, sorted(listed), count))
     return name, listed
+
+
+def row(bank, program):
+    """A row's fields: its bank and its program."""
+    return (*septets(bank), program)
+
+
+def edit(port, op, *fields, name=None, seconds=5.0):
+    """Sends an edit and returns its outcome, (fault, words): fault 0 when it
+    was done. `name` is packed to the frame's end."""
+    packed = file_dump.encode(name.encode("utf-8")) if name is not None else b""
+    port.send(frame(op, *fields, *packed))
+    deadline = time.perf_counter() + seconds
+    while True:
+        payload = port.receive(max(0.0, deadline - time.perf_counter()))
+        if payload is None:
+            raise Failed("the outcome of edit 0x%02X does not come" % op)
+        if payload[:3] == SIGNATURE and payload[3:5] == bytes([OUTCOME, op]):
+            return payload[5], file_dump.decode(payload[6:]).decode("utf-8")
 
 
 def main():

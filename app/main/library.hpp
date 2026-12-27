@@ -17,6 +17,9 @@
 //     events. Of a storm of changes only the last is loaded.
 //   - A surface's banks request and programs request (library_core.hpp) are
 //     answered to that surface alone.
+//   - A surface's edit of the banks (bank_edit.hpp) is done here and
+//     answered to that surface with its outcome. The console's edits are
+//     the same call, edit(), on its own task.
 //   - When it starts, the task takes in what was changed in the storage by
 //     hand (bank_edit.hpp, scan).
 
@@ -24,6 +27,8 @@
 
 #include <cstdint>
 #include <span>
+
+#include "bank_edit.hpp"
 
 namespace library {
 
@@ -38,6 +43,14 @@ void program_change(int bank, uint8_t program, uint8_t channel, uint8_t source);
 // False if it is none of the library's requests; otherwise it is taken.
 // Never blocks.
 bool received(std::span<const uint8_t> payload, uint8_t source);
+
+// Does an edit of the banks, one at a time whoever asks: the console on
+// its task, a surface's frame on the library's. A save puts the sound of
+// `channel` (0..15) at its row, and the channel then holds that program.
+// When an edit is done every surface is told that the table is another
+// (library_core.hpp, changed). Writes the storage, so it takes tens of
+// milliseconds: not for the voice task.
+banks::Outcome edit(const banks::Edit &edit, int channel);
 
 // listener, if set, is called from the library's task after each Program
 // Change that loads a sound: with the preset's path, or with nullptr where

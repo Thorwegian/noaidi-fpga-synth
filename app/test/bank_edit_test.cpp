@@ -25,6 +25,7 @@
 //   8. a bank is renamed, moved and cleared with its folder
 //   9. a scan takes in a file and a folder made by hand, and empties the
 //      row of a file that was deleted
+//  10. an edit as a front makes it (banks::Edit) does what its kind says
 
 #include <cstdio>
 #include <cstdlib>
@@ -466,6 +467,58 @@ void check_scan() {
           "with the presets in it");
 }
 
+void check_apply() {
+    using Kind = banks::Edit::Kind;
+    Storage storage;
+    const auto apply = [&](const banks::Edit &edit) {
+        return banks::apply(storage.root, edit, &storage.sound);
+    };
+    check(bool(apply({.kind = Kind::save,
+                      .at   = {factory_pads, 0},
+                      .name = "Supersaw"}))
+                  && bool(apply({.kind    = Kind::copy,
+                                 .at      = {factory_pads, 0},
+                                 .to      = {factory_pads, 0},
+                                 .landing = Landing::insert}))
+                  && bool(apply({.kind = Kind::rename,
+                                 .at   = {factory_pads, 0},
+                                 .name = "Nova"}))
+                  && bool(apply({.kind = Kind::move,
+                                 .at   = {factory_pads, 1},
+                                 .to   = {users_pads, 7}}))
+                  && storage.rows(factory_pads) == Rows{{0, "Nova"}}
+                  && storage.rows(users_pads) == Rows{{7, "Supersaw"}},
+          "a save, a copy, a rename and a move as edits");
+    check(bool(apply({.kind = Kind::clear, .at = {users_pads, 7}}))
+                  && storage.rows(users_pads).empty(),
+          "a clear as an edit");
+    check(bool(apply(
+                  {.kind = Kind::new_bank, .at = {268, 0}, .name = "Choirs"}))
+                  && bool(apply({.kind = Kind::rename_bank,
+                                 .at   = {268, 0},
+                                 .name = "Voices"}))
+                  && bool(apply({.kind = Kind::move_bank,
+                                 .at   = {268, 0},
+                                 .to   = {270, 0}}))
+                  && storage.table().at(270).name == "Voices"
+                  && bool(apply({.kind = Kind::clear_bank, .at = {270, 0}}))
+                  && !storage.table().contains(270),
+          "a new bank, its rename, its move and its clear as edits");
+    storage.put("Presets/Factory/Pads/Zenith.toml");
+    const banks::Outcome scanned = apply({.kind = Kind::scan});
+    check(bool(scanned)
+                  && scanned.words
+                             == "took in 0 banks and 1 preset, emptied 0 rows",
+          "a scan as an edit says what it took in: " + scanned.words);
+    check(banks::apply(
+                  storage.root,
+                  {.kind = Kind::save, .at = {factory_pads, 9}, .name = "x"},
+                  nullptr)
+                          .fault
+                  == Fault::empty,
+          "a save with no sound is refused");
+}
+
 } // namespace
 
 int main() {
@@ -477,6 +530,7 @@ int main() {
     check_copy();
     check_banks();
     check_scan();
+    check_apply();
     std::printf("bank edit: %s (%d failures)\n", failures ? "FAIL" : "ALL PASS",
                 failures);
     return failures ? 1 : 0;

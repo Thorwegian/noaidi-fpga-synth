@@ -20,8 +20,9 @@
 // <row> is a bank and a program of it: 1/8/3. A move or a copy replaces
 // what is at <to>, and with "insert" pushes it on instead.
 //
-// The edits themselves are bank_edit.hpp's, which the SysEx messages use
-// too: here they are typed and their outcome printed.
+// The edits themselves are bank_edit.hpp's, done through library.hpp as a
+// surface's SysEx messages are: here they are typed and their outcome
+// printed.
 
 #include "cli_shell.hpp"
 
@@ -35,9 +36,8 @@
 
 #include "bank_edit.hpp"
 #include "banks.hpp"
-#include "preset.h"
+#include "library.hpp"
 #include "storage.h"
-#include "voice_alloc.h"
 
 namespace cli {
 
@@ -119,16 +119,25 @@ void list_presets(int number, const banks::Bank &bank) {
     }
 }
 
-// An edit's outcome: its fault, or the bank it changed as it is now, or
-// the banks where it changed those.
-int show(const banks::Outcome &outcome, std::optional<int> bank) {
+// Does an edit (library.hpp) and prints what it came to: its fault, or the
+// bank it changed as it is now, or the banks where it changed those.
+int edit(const banks::Edit &edit, std::optional<int> bank) {
+    const banks::Outcome outcome = library::edit(edit, part());
     if (!outcome) {
         std::printf("bank: %s\n", outcome.words.c_str());
         return 1;
     }
+    if (!outcome.words.empty()) {
+        std::printf("%s\n", outcome.words.c_str());
+    }
     banks::BankMap map;
     if (!load(map)) {
         return 1;
+    }
+    if (edit.kind == banks::Edit::Kind::save) {
+        set_current("/"
+                    + banks::program_path(map, edit.at.bank, edit.at.program)
+                              .value_or(edit.name));
     }
     if (bank && map.contains(*bank)) {
         list_presets(*bank, map.at(*bank));
@@ -149,53 +158,29 @@ int usage() {
     return 1;
 }
 
-int save(const Place &at, const char *name) {
-    preset_t preset;
-    if (!voice_alloc_get_preset(part(), &preset)) {
-        std::printf("bank: the synth did not answer\n");
-        return 1;
-    }
-    const banks::Outcome outcome = banks::save(root, at.row(), name, preset);
-    if (outcome) {
-        banks::BankMap map;
-        if (load(map)) {
-            set_current("/"
-                        + banks::program_path(map, at.bank, *at.program)
-                                  .value_or(name));
-        }
-    }
-    return show(outcome, at.bank);
-}
-
-int scan() {
-    banks::Taken taken;
-    if (const banks::Outcome outcome = banks::scan(root, taken); !outcome) {
-        return show(outcome, std::nullopt);
-    }
-    std::printf("took in %d bank%s and %d preset%s, emptied %d row%s\n",
-                taken.banks, taken.banks == 1 ? "" : "s", taken.presets,
-                taken.presets == 1 ? "" : "s", taken.cleared,
-                taken.cleared == 1 ? "" : "s");
-    if (taken.left_over != 0) {
-        std::printf("%d found no empty row\n", taken.left_over);
-    }
-    return 0;
-}
-
 int cmd_bank(int argc, char **argv) {
+    using Kind = banks::Edit::Kind;
+    banks::BankMap map;
     if (argc == 1) {
-        return show({}, std::nullopt);
+        if (!load(map)) {
+            return 1;
+        }
+        list_banks(map);
+        return 0;
     }
     const std::string_view op = argv[1];
     if (op == "scan" && argc == 2) {
-        return scan();
+        return edit({.kind = Kind::scan}, std::nullopt);
     }
     const std::optional<Place> first = place_of(argv[argc == 2 ? 1 : 2]);
     if (!first) {
         return usage();
     }
+    // The bank whose presets an edit of a preset changes, to show.
+    const std::optional<int> shown =
+            first->program ? std::optional(first->bank) : std::nullopt;
+    const char *const name = argc > 3 ? argv[3] : "";
     if (argc == 2 && !first->program) {
-        banks::BankMap map;
         if (!load(map)) {
             return 1;
         }
@@ -207,44 +192,42 @@ int cmd_bank(int argc, char **argv) {
         return 0;
     }
     if (op == "new" && argc == 4 && !first->program) {
-        return show(banks::new_bank(root, first->bank, argv[3]), std::nullopt);
+        return edit({.kind = Kind::new_bank, .at = first->row(), .name = name},
+                    shown);
     }
     if (op == "save" && argc == 4 && first->program) {
-        return save(*first, argv[3]);
+        return edit({.kind = Kind::save, .at = first->row(), .name = name},
+                    shown);
     }
     if (op == "clear" && argc == 3) {
-        return first->program
-                       ? show(banks::clear(root, first->row()), first->bank)
-                       : show(banks::clear_bank(root, first->bank),
-                              std::nullopt);
+        return edit({.kind = first->program ? Kind::clear : Kind::clear_bank,
+                     .at   = first->row()},
+                    shown);
     }
     if (op == "rename" && argc == 4) {
-        return first->program
-                       ? show(banks::rename(root, first->row(), argv[3]),
-                              first->bank)
-                       : show(banks::rename_bank(root, first->bank, argv[3]),
-                              std::nullopt);
+        return edit({.kind = first->program ? Kind::rename : Kind::rename_bank,
+                     .at   = first->row(),
+                     .name = name},
+                    shown);
     }
     const bool copy = op == "copy";
     if ((op == "move" || copy)
         && (argc == 4
             || (argc == 5 && std::string_view(argv[4]) == "insert"))) {
         const std::optional<Place> second = place_of(argv[3]);
-        const banks::Landing landing =
-                argc == 5 ? banks::Landing::insert : banks::Landing::replace;
         if (!second || first->program.has_value() != second->program.has_value()
             || (copy && !first->program)) {
             return usage();
         }
-        if (!first->program) {
-            return show(
-                    banks::move_bank(root, first->bank, second->bank, landing),
-                    std::nullopt);
-        }
-        return show(
-                copy ? banks::copy(root, first->row(), second->row(), landing)
-                     : banks::move(root, first->row(), second->row(), landing),
-                second->bank);
+        return edit({.kind    = copy             ? Kind::copy
+                                : first->program ? Kind::move
+                                                 : Kind::move_bank,
+                     .at      = first->row(),
+                     .to      = second->row(),
+                     .landing = argc == 5 ? banks::Landing::insert
+                                          : banks::Landing::replace},
+                    second->program ? std::optional(second->bank)
+                                    : std::nullopt);
     }
     return usage();
 }

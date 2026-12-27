@@ -231,6 +231,18 @@ engine link can do, addressable from a sequencer):
 | 0x42 | bank (2 septets) | **programs request** (implemented): answered to the surface that asked with the bank's `0x41` and then its programs as `0x43` frames |
 | 0x43 | bank (2 septets), first (0..127), names (packed) | **programs**: the names of the bank's rows from number `first` on; a row with no name is empty |
 | 0x44 | banks (2 septets) | **banks end**: every bank has been sent, and this is how many there are |
+| 0x45 | channel (0..15), row, name (packed) | **save** (implemented): the channel's sound to the row, under the name |
+| 0x46 | row | **clear** (implemented): the row is emptied and its file deleted |
+| 0x47 | row, name (packed) | **rename** (implemented) |
+| 0x48 | landing (0..1), row, row | **move** (implemented): a preset from the first row to the second |
+| 0x49 | landing (0..1), row, row | **copy** (implemented): a copy of the first row's preset at the second |
+| 0x4A | bank (2 septets), name (packed) | **new bank** (implemented): an empty bank at the number |
+| 0x4B | bank (2 septets) | **clear bank** (implemented): the bank's row is emptied, and its folder deleted with its presets |
+| 0x4C | bank (2 septets), name (packed) | **rename bank** (implemented) |
+| 0x4D | landing (0..1), bank (2 septets), bank (2 septets) | **move bank** (implemented): from the first number to the second |
+| 0x4E | — | **scan** (implemented): takes in what was changed in the storage by hand |
+| 0x4F | op, fault, words (packed) | **outcome**: what an edit (`0x45` … `0x4E`) came to, to the surface that sent it |
+| 0x50 | — | **changed**: an edit was done, to every surface; one that shows the banks asks for them anew |
 | 0x7F | — | identity request → reply with the firmware build name (branch@commit, the boot banner's string) |
 
 The raw ops reach everything the engine link can write. Structured
@@ -279,8 +291,57 @@ name without `.toml`. A name that a frame has no room for (216 bytes for a
 bank's, 215 for a program's) is cut at a character's boundary.
 
 The answers go to the surface that asked, and to no other.
-`app/main/library_core.hpp` builds the frames; `app/test/library_test.cpp`
-reads them back.
+
+### Editing
+
+A surface edits the banks with the frames `0x45` to `0x4E`, one edit to a
+frame. They are the edits of [storage_format.md](storage_format.md),
+"Editing the banks", which the console's `bank` command does too.
+
+- **Save**, `F0 7D 4E 4F 45 <channel> <row> <name> F7`. The channel then
+  holds the program it was saved as, which every surface is told the
+  standard way, by Bank Select and Program Change.
+- **Clear**, `F0 7D 4E 4F 46 <row> F7`, and **rename**,
+  `F0 7D 4E 4F 47 <row> <name> F7`.
+- **Move**, `F0 7D 4E 4F 48 <landing> <row> <row> F7`, and **copy**, the
+  same with `49`: from the first row to the second.
+- **New bank**, `F0 7D 4E 4F 4A <bank> <name> F7`; **clear bank**,
+  `F0 7D 4E 4F 4B <bank> F7`; **rename bank**,
+  `F0 7D 4E 4F 4C <bank> <name> F7`; **move bank**,
+  `F0 7D 4E 4F 4D <landing> <bank> <bank> F7`.
+- **Scan**, `F0 7D 4E 4F 4E F7`.
+
+`<row>` is a `<bank>` and then a program, 0 … 127. `<channel>` is 0 … 15.
+`<landing>` is 0 where the move or the copy replaces what is at the row it
+goes to, and 1 where it inserts and pushes it on. `<name>` is UTF-8, packed
+as above, and runs to the frame's end. A frame that lacks a field, or has
+more than its fields, is no edit and is not answered.
+
+The synth answers the surface that sent the edit with an **outcome**,
+`F0 7D 4E 4F 4F <op> <fault> <words> F7`: the op it answers, the fault,
+and the fault in words (UTF-8, packed), which a surface may show as they
+are.
+
+| Fault | |
+|---|---|
+| 0 | the edit was done |
+| 1 | the storage: a file, a folder or `banks.toml` did not read or write |
+| 2 | the number is no section's |
+| 3 | no bank is at the number |
+| 4 | a row is 0 … 127 |
+| 5 | nothing is at the row |
+| 6 | a bank is at the row already |
+| 7 | the rule of names refuses the name |
+| 8 | the bank, or the section, has the name at another row |
+| 9 | no row is empty to push down into |
+
+When an edit is done, a surface's or the console's, every surface is sent
+a **changed**, `F0 7D 4E 4F 50 F7`, ahead of the outcome. It says no more
+than that the table is another: a surface that shows the banks asks for
+them anew.
+
+`app/main/library_core.hpp` builds and reads the frames;
+`app/test/library_test.cpp` reads them back.
 
 ## File Dump
 

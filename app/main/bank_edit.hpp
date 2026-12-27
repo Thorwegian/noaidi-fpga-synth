@@ -13,7 +13,8 @@
 // Each edit changes the files and folders and banks.toml together, so the
 // table and the storage say the same afterwards: a preset's name is its
 // file's and a bank's its folder's (banks.hpp). The console and the SysEx
-// messages are two fronts to these functions.
+// messages are two fronts to these functions: each makes an Edit of what it
+// was given, and apply() does it.
 //
 // Plain C++ with stdio and POSIX, under a root that is given: the host
 // test (app/test) runs them in a folder of its own.
@@ -35,35 +36,68 @@ struct Row {
     int program;
 };
 
-// Where a move or a copy lands when something is at the row.
+// Where a move or a copy lands when something is at the row. The numbers
+// are the wire's.
 enum class Landing : uint8_t {
-    replace, // what is at the row goes: its file, or its folder, is deleted
-    insert,  // what is at the row, and what follows it without a gap, moves
-             // one row: toward the row a move within the table left, which
-             // takes the last of them, and down otherwise
+    replace = 0, // what is at the row goes: its file, or its folder, is
+                 // deleted
+    insert = 1,  // what is at the row, and what follows it without a gap, moves
+                 // one row: toward the row a move within the table left, which
+                 // takes the last of them, and down otherwise
 };
 
+// Why an edit was not done. The numbers are the wire's
+// (docs/midi_schema.md, "The library").
 enum class Fault : uint8_t {
-    none,
-    storage,    // a file, a folder or banks.toml did not read or write
-    no_section, // the number is no section's
-    no_bank,    // no bank is at the number
-    no_row,     // a row is 0 … 127
-    empty,      // nothing is at the row
-    occupied,   // a bank is at the row already
-    name,       // the rule of names refuses it (storage_name.hpp)
-    name_taken, // the table has the name at another row
-    full,       // no row is empty to push down into
+    none       = 0,
+    storage    = 1, // a file, a folder or banks.toml did not read or write
+    no_section = 2, // the number is no section's
+    no_bank    = 3, // no bank is at the number
+    no_row     = 4, // a row is 0 … 127
+    empty      = 5, // nothing is at the row
+    occupied   = 6, // a bank is at the row already
+    name       = 7, // the rule of names refuses it (storage_name.hpp)
+    name_taken = 8, // the table has the name at another row
+    full       = 9, // no row is empty to push down into
 };
 
 struct Outcome {
     Fault fault = Fault::none;
-    std::string words; // the fault, in the console's words
+    // The fault, in the console's words; of a scan that went well, what it
+    // took in.
+    std::string words;
 
     explicit operator bool() const {
         return fault == Fault::none;
     }
 };
+
+// One edit, as the console types it and a SysEx frame carries it.
+struct Edit {
+    enum class Kind : uint8_t {
+        save,
+        clear,
+        rename,
+        move,
+        copy,
+        new_bank,
+        clear_bank,
+        rename_bank,
+        move_bank,
+        scan,
+    };
+
+    Kind kind;
+    Row at{}; // the row; of a bank's edit the bank alone, of a move or a
+              // copy the row it is from
+    Row to{}; // of a move or a copy
+    Landing landing = Landing::replace;
+    std::string name{}; // of a save, a rename and a new bank
+};
+
+// Does an edit. `sound` is the preset a save puts at its row, and is not
+// read by another edit.
+Outcome apply(const std::string &root, const Edit &edit, const preset_t *sound);
 
 // What a scan took in.
 struct Taken {

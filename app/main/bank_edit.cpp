@@ -690,4 +690,60 @@ Outcome scan(const std::string &root, Taken &taken) {
     return store(root, map);
 }
 
+// ---- an edit ---------------------------------------------------------------
+
+namespace {
+
+// "1 bank", "3 banks".
+std::string counted(int count, const char *what) {
+    return std::to_string(count) + " " + what + (count == 1 ? "" : "s");
+}
+
+Outcome scan(const std::string &root) {
+    Taken taken;
+    Outcome outcome = scan(root, taken);
+    if (outcome) {
+        outcome.words = "took in " + counted(taken.banks, "bank") + " and "
+                        + counted(taken.presets, "preset") + ", emptied "
+                        + counted(taken.cleared, "row");
+        if (taken.left_over != 0) {
+            outcome.words += "; " + std::to_string(taken.left_over)
+                             + " found no empty row";
+        }
+    }
+    return outcome;
+}
+
+} // namespace
+
+Outcome apply(const std::string &root, const Edit &edit,
+              const preset_t *sound) {
+    switch (edit.kind) {
+    case Edit::Kind::save:
+        if (sound == nullptr) {
+            return {Fault::empty, "there is no sound to save"};
+        }
+        return save(root, edit.at, edit.name, *sound);
+    case Edit::Kind::clear:
+        return clear(root, edit.at);
+    case Edit::Kind::rename:
+        return rename(root, edit.at, edit.name);
+    case Edit::Kind::move:
+        return move(root, edit.at, edit.to, edit.landing);
+    case Edit::Kind::copy:
+        return copy(root, edit.at, edit.to, edit.landing);
+    case Edit::Kind::new_bank:
+        return new_bank(root, edit.at.bank, edit.name);
+    case Edit::Kind::clear_bank:
+        return clear_bank(root, edit.at.bank);
+    case Edit::Kind::rename_bank:
+        return rename_bank(root, edit.at.bank, edit.name);
+    case Edit::Kind::move_bank:
+        return move_bank(root, edit.at.bank, edit.to.bank, edit.landing);
+    case Edit::Kind::scan:
+        return scan(root);
+    }
+    return {Fault::no_row, "no such edit"};
+}
+
 } // namespace banks
