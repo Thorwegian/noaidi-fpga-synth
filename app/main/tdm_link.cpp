@@ -158,6 +158,13 @@ struct Status {
     std::atomic<uint32_t> line0_lost{0};
     std::atomic<uint32_t> line1_lost{0};
     std::atomic<uint32_t> return_dry{0};
+    // How many of the return's buffers waited to be filled each time the
+    // task came for one, counted by that number, since the console last
+    // asked. The buffer it takes is the oldest, and the bus is that many
+    // buffers nearer to sending it: with none or one waiting it has the
+    // ring's length in hand, with three it is the buffer the bus enters
+    // next.
+    std::array<std::atomic<uint32_t>, dma_desc_num> return_waiting{};
     std::atomic<uint32_t> wet_misses{0};
     std::atomic<uint32_t> sends_dropped{0};
     std::atomic<tdm::ReturnSource> source{tdm::ReturnSource::effects};
@@ -405,6 +412,8 @@ void tdm_task(void *) {
             chunk_seq++;
         }
 
+        status.return_waiting[uxQueueMessagesWaiting(return_queue)].fetch_add(
+                1, std::memory_order_relaxed);
         ReturnBuffer buffer;
         if (xQueueReceive(return_queue, &buffer, pdMS_TO_TICKS(io_timeout_ms))
             != pdTRUE) {
@@ -514,6 +523,15 @@ int cmd_tdm(int argc, char **argv) {
                 "ran dry %lu times\n",
                 count(status.line0_lost), count(status.line1_lost),
                 count(status.return_dry));
+    const auto waited = [](std::size_t buffers) {
+        return static_cast<unsigned long>(
+                status.return_waiting[buffers].exchange(
+                        0, std::memory_order_relaxed));
+    };
+    std::printf("  the return's buffers waiting when the task took one, since "
+                "this was last asked: none %lu times, one %lu, two %lu, "
+                "three %lu\n",
+                waited(0), waited(1), waited(2), waited(3));
     const auto longest = [](InterruptWatch &watch) {
         return static_cast<unsigned long>(
                 watch.longest_gap_us.exchange(0, std::memory_order_relaxed));

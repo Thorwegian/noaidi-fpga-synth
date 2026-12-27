@@ -715,6 +715,17 @@ only the effects' return. The driver reports a receive ring's overflow in
 its interrupt, the return's interrupt counts the times it had no room for
 another buffer to fill, and `tdm` prints the three counts.
 
+The task comes for a buffer of the return once it has read and worked a
+chunk, and as a rule finds none waiting: it waits for the interrupt and
+fills the buffer the bus has just left, three chunks before that buffer is
+sent again. After a stall the receive rings hold chunks the task has not
+read; it works through them without waiting, and is back to finding none
+within a few chunks. A task that has fallen behind finds buffers waiting
+and fills the oldest: with three waiting that is the buffer the bus enters
+next, and a fill that comes a little late sends it as it was, four chunks
+old, with no other count of it. `tdm` prints how often the task found none,
+one, two and three waiting since it was last asked.
+
 The driver's interrupt hands over one chunk, the last that finished. While
 the core's interrupts are off the DMA goes on round the ring, and the one
 interrupt that follows stands for every chunk that finished meanwhile: all

@@ -81,8 +81,11 @@ sixty a second that a surface's meter is sent
   they first have power, every pixel flashes white once.
 - **The TDM bus:** `tdm` prints the frames read from the FPGA, the failed
   reads, the chunks either line lost because the task did not read them in
-  time and the times the return had nothing new to send, the chunks of
-  line 0 and of the return that no interrupt came for and the longest time
+  time and the times the return had nothing new to send, how many of the
+  return's buffers waited to be filled each time the task came for one
+  (with three waiting, the one it fills is the next the bus sends), the
+  chunks of line 0 and of the return that no interrupt came for and the
+  longest time
   between two interrupts of each since `tdm` was last asked, the last
   frame's words on both lines, what the return carries and its delay;
   `tdm echo effects|send1|send2|off|probe` names what the return
