@@ -39,6 +39,12 @@ What must be installed first is in
 clock set and its preset storage written, once each:
 [docs/build.md](docs/build.md), "First time".
 
+![The control panel in a web browser, on the page for one of the sixteen parts: knobs for two oscillators, the mix and unison, a filter, two envelopes drawn as curves, two LFOs, the mod wheel and velocity](docs/images/panel-part.png)
+
+![The control panel's mixer page: sixteen channel strips, each with two send knobs, a pan knob and a volume fader, and the settings of the two send effects beside them](docs/images/panel-mixer.png)
+
+![The control panel's preset manager, open over a part page: the banks in one list, the presets of the chosen bank in another, buttons to load, save, rename, cut, copy and paste, and the keyboard shortcuts beside them](docs/images/panel-manager.png)
+
 ## Where things are
 
 - [docs/build.md](docs/build.md): every `make` target, a new board's
