@@ -294,6 +294,11 @@ module top (
     // its effects' output and the USB sound card's playback; the mix is
     // never on it, and the low-pass is not on the return: the ESP32
     // filters its effects itself.
+    //
+    // The limiter takes its sum as Q12.24, whose step is the step of the
+    // outputs' 24-bit word. The sum here has 14 bits of fraction and goes
+    // in with ten zeros under them: the place of the bits a finer mix
+    // will bring.
     //----------------------------------------------------------------
     logic signed [25:0] filtered_left, filtered_right;
     output_lpf #(.WIDTH(26), .SHIFT(3)) u_lpf_l (.clk (sysclk), .rst_n (rst_n), .tick (sample_tick), .in (mix_left),  .out (filtered_left));
@@ -317,8 +322,8 @@ module top (
         .clk         (sysclk),
         .rst_n       (rst_n),
         .sample_tick (sample_tick),
-        .in_left     (master_left),
-        .in_right    (master_right),
+        .in_left     ({master_left, 10'b0}),
+        .in_right    ({master_right, 10'b0}),
         .out_left    (limited_left),
         .out_right   (limited_right),
         .gain_out    (master_gain)

@@ -163,10 +163,10 @@ module partial_pipeline #(
     input  logic [9:0]     probe_address,
     output logic [17:0]    probe_word,
 
-    output logic signed [25:0] mix_left,    // Q12.14: the stereo sum as the
-                                             // master limiter takes it
+    output logic signed [25:0] mix_left,    // Q12.14: the stereo sum on its
+                                             // way to the master limiter
                                              // (master_limiter.sv), clamped
-                                             // to its 26 bits, published at
+                                             // to 26 bits, published at
                                              // sample_tick and held for the
                                              // sample
     output logic signed [25:0] mix_right,
@@ -907,9 +907,9 @@ module partial_pipeline #(
     //
     // Mixdown headroom: a term is at most ±64 and 256 of them ±16384,
     // an eighth of what the Q18.14 sum holds (synth_pkg::SUM_W), so the
-    // sum cannot overflow. The master limiter takes 26 bits, Q12.14
-    // (master_limiter.sv): the sum is published at the tick
-    // clamped to them (synth_pkg::limiter_input).
+    // sum cannot overflow. The master limiter's sum is 26 bits, Q12.14,
+    // before top.sv puts ten zeros under it (master_limiter.sv): the sum
+    // is published at the tick clamped to them (synth_pkg::limiter_input).
     //----------------------------------------------------------------
     logic signed [synth_pkg::SUM_W-1:0] mix_acc_l, mix_acc_r;
 

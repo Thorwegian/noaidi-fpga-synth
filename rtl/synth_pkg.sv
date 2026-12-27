@@ -187,7 +187,8 @@ package synth_pkg;
     parameter int AUDIO_SHIFT = 14;
 
     //--- The master limiter's input (master_limiter.sv) --------------
-    // 26 bits, Q12.14: every sum on its way in — the mix alone, or the
+    // The limiter takes Q12.24; top.sv gives it this sum with ten zeros
+    // under it. 26 bits, Q12.14: every sum on its way in — the mix alone, or the
     // mix with the effects return — is clamped to ±2048 (0x1FFFFFF,
     // 0x2000000), which is 72 dB over the level at which the limiter's
     // own clip to Q0.24 ends everything anyway. The input is a 33-bit

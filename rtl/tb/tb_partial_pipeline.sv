@@ -26,7 +26,7 @@
 //   8. gain multiply: s10_out == (s9_sample * gain) >>> 14, exact
 //   9. mixer: mix_left/right == the sum of the s10 outputs exactly,
 //      over a full sample period, L and R independently, every period
-//      (the Q18.14 sum, clamped to the master limiter's 26 bits; the
+//      (the Q18.14 sum, clamped to the 26 bits of the master limiter's sum; the
 //      limiter and the clip are the next block, master_limiter.sv, with
 //      their own bench)
 //  10. signal energy: the mix is not silent
@@ -266,7 +266,7 @@ module tb_partial_pipeline;
     function automatic integer exp_gain(input integer p, input integer k);
         exp_gain = clamp((exp_voice_gain(p) * sink_word(p, k)) >>> 14, -131072, 131071);
     endfunction
-    // the mix's sum as the master limiter takes it: clamped to 26 bits
+    // the mix's sum on its way to the master limiter: clamped to 26 bits
     function automatic logic signed [25:0] limiter_input(input longint sum);
         limiter_input = (sum > 33554431) ? 26'sh1FFFFFF : (sum < -33554432) ? 26'sh2000000 : sum[25:0];
     endfunction

@@ -38,9 +38,10 @@ constexpr Sample sample_of_output(uint32_t word) {
 }
 
 // Playback. The return's word is Q18.14, and the output's full scale is 0.5
-// there: the master limiter puts its sum out shifted up ten bits into 24
-// (rtl/dsp/master_limiter.sv). So a sample's full scale, 2^15, is 2^13 in
-// the return: the sample over four, rounded to the nearest.
+// there: a count of the sum the master limiter takes is ten bits up in the
+// outputs' 24-bit word (rtl/top.sv, rtl/dsp/master_limiter.sv). So a
+// sample's full scale, 2^15, is 2^13 in the return: the sample over four,
+// rounded to the nearest.
 constexpr int32_t return_of_sample(Sample sample) {
     return (static_cast<int32_t>(sample) + 2) >> 2;
 }

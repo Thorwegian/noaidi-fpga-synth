@@ -303,23 +303,35 @@ publish a stereo sample at the tick, an insert chain. First the output
 low-pass on the voices' mix (Audio outputs, below), then the effects
 return joins, and last the master
 limiter with the output clip (`master_limiter.sv`), so that its ceiling
-holds at the outputs: a feedback peak
-limiter modelled on the 1176's sidechain
-minus the FET's curve. The output's peak (max of |L|, |R|, before the
-clip) drives a linear gain whose log integrates the overshoot
-(`gain -= gain × overshoot >> 17`, one DSP multiply a sample), so the
-attack's loop gain is the same at every signal level: a time constant
-of 32 samples (0.33 ms) on the last dB, faster on the first ones of a
-big hit (the 1176's program-dependent attack). The release is an RC
-toward unity in amplitude, time constant 32 768 samples (341 ms). The
-threshold is −6 dBFS, the ratio infinite; both time constants are
-parameters, the 1176's "Dr. Pepper" setting until the firmware sets
-them. Feedback means the first samples of a step over the threshold
-reach the clip (`sat24`, the guaranteed catch: 17 samples from 16 dB
-over) and the detector follows the rectified waveform inside a low
-note's cycle, the 1176's own traits; a comparator with a fixed step was
-tried first and limit-cycles. Then the half-band tap. The gain is published linear on `DIAG_LIMITER`; the
-firmware takes the log for its health line and the console's meter.
+holds at the outputs: a feedback peak limiter with a two-pole gain,
+stereo-linked, the ratio infinite, the threshold −6 dBFS. It has two
+gain states. The first is the loop's: the loop hears the sum at that
+gain (max of |L|, |R|) and steps it so that its log integrates the
+overshoot (`first -= first × overshoot >> 16`), which makes the attack's
+loop gain the same at every signal level, a time constant of 16 samples
+(0.17 ms) on the last dB and faster on the first ones of a big hit; its
+release is an RC toward unity in amplitude, 16 384 samples (171 ms). A
+comparator with a fixed step was tried first and limit-cycles. The
+second state is the gain the sound is given: it follows the first a
+pole behind, 16 samples on the way down and 16 384 on the way up. The
+first state follows the rectified waveform inside a low note's cycle,
+and applied to the sound that movement is a growl on a loud low chord;
+the second state's way up starts flat, so it stays where the peaks put
+it. The loop does not hear the second state: with the second pole
+inside the loop the gain dives past where it settles. The first samples
+of a step over the threshold reach the clip (`sat24`, the guaranteed
+catch: 32 samples from 16 dB over). All four time constants are
+parameters until the firmware sets them.
+
+The limiter takes the sum as Q12.24, whose full scale is a half, so a
+step of it is a step of the outputs' 24-bit word: at unity the sum goes
+out bit for bit, and under it the word is the whole product of the sum
+and the gain, rounded. `top.sv` gives it the mix's 14 bits of fraction
+with ten zeros under them, the place of the bits a finer mix will
+bring. One 36 × 26 multiplier does a sample's five products in turn.
+Then the half-band tap. The second state is published linear on
+`DIAG_LIMITER`; the firmware takes the log for its health line and the
+console's meter.
 
 **State RAM**: semi dual-ported BSRAM. A state is read at the stage
 that uses it and written at the stage that makes it, so that no stage
