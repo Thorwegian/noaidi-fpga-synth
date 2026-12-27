@@ -17,10 +17,10 @@
 //
 // The server takes requests through a queue of six that it alone empties,
 // and ESP-IDF queues one there from the server's own task for every
-// connection that ends (receive_frame()). So that the server never waits
-// there for itself, the port keeps the queue from filling: the sender has
-// one request with the server at a time, a connection ends with one request
-// and no more, and what runs on the server's task queues nothing.
+// connection that says goodbye (say_goodbye()). So that the server never
+// waits there for itself, the port keeps the queue from filling: the sender
+// has one request with the server at a time, a connection ends with one
+// request and no more, and what runs on the server's task queues nothing.
 
 #include "websocket_midi.hpp"
 
@@ -79,11 +79,20 @@ TaskHandle_t sender        = nullptr;
 std::atomic<bool> frames_asked_for{false};
 
 // ── A connection ───────────────────────────────────────────────────
+struct CompleteRequest {
+    void operator()(httpd_req_t *request) const {
+        httpd_req_async_handler_complete(request);
+    }
+};
+
 // The server keeps one for each open session and frees it when the session
 // ends. Touched on the server's task alone.
 struct Connection {
     std::size_t number   = 0;
     midi_parser_t parser = {};
+    // The request that keeps the server off the socket from the connection's
+    // goodbye until the server closes it (say_goodbye()).
+    std::unique_ptr<httpd_req_t, CompleteRequest> goodbye;
 };
 
 // The socket of each open connection.
@@ -157,16 +166,49 @@ esp_err_t open_connection(httpd_req_t *request) {
     return ESP_OK;
 }
 
-// A frame arrived. An error closes the connection, and so does the panel's
-// goodbye, a close frame: the server closes a connection at once when its
-// handler fails. The port takes the control frames itself for that. Left
-// with them, ESP-IDF answers a close frame and queues the close with the
-// server, and queues it anew every turn of the server's loop in which the
-// socket can be read, until the close comes round (httpd_req_cleanup).
-// The queue holds six (CONFIG_LWIP_UDP_RECVMBOX_SIZE), a request waits for
-// room in it (CONFIG_HTTPD_QUEUE_WORK_BLOCKING) and the server's task alone
-// empties it: four panels that close together fill it from the server's
-// own task, which then waits for itself and answers nothing more.
+// A panel's goodbye, a close frame, is answered with one (RFC 6455, section
+// 5.5.1), and the connection is left for the server to close.
+//
+// For a close frame ESP-IDF queues the close with the server as the request
+// is put away (httpd_req_cleanup), and the queued close names the
+// connection's place in the server's table, not the connection. Two things
+// follow, and the port takes the control frames itself to meet both:
+//
+// - The handler does not fail. On a failure the server frees the place at
+//   once, the next connection it accepts in that turn of its loop takes the
+//   place, and the queued close, a turn later, closes that connection under
+//   its request: a page that reloads loses one of its files that way. (From
+//   its commit 60cf4a744e on, ESP-IDF's queued close names the session; no
+//   release up to 6.0.3 and 6.1.1 has it.)
+// - The server is kept off the socket until the queued close comes round,
+//   by a request that is begun for another task and never used there:
+//   that mark is what ESP-IDF has for it. Without it the server queues the
+//   close anew every turn of its loop in which the socket can be read. The
+//   queue holds six (CONFIG_LWIP_UDP_RECVMBOX_SIZE), a request waits for
+//   room in it (CONFIG_HTTPD_QUEUE_WORK_BLOCKING) and the server's task
+//   alone empties it: four panels that close together would fill it from
+//   the server's own task, which then waits for itself and answers nothing
+//   more.
+//
+// The connection keeps its place among the port's until the server closes
+// it, so no more closes wait in the queue than the port has connections.
+// When the request is given back (close_connection()) ESP-IDF sends the
+// server one more message through the same queue, which its count of six
+// does not know of: the four closes become four of those one by one.
+esp_err_t say_goodbye(httpd_req_t *request, Connection &connection) {
+    httpd_ws_frame_t answer = {};
+    answer.type             = HTTPD_WS_TYPE_CLOSE;
+    httpd_ws_send_frame(request, &answer);
+    httpd_req_t *held = nullptr;
+    if (httpd_req_async_handler_begin(request, &held) != ESP_OK) {
+        return ESP_FAIL; // no memory for it: closed at once after all
+    }
+    connection.goodbye.reset(held);
+    return ESP_OK;
+}
+
+// A frame arrived. An error closes the connection: the server closes one at
+// once when its handler fails.
 esp_err_t receive_frame(httpd_req_t *request) {
     auto *connection = static_cast<Connection *>(request->sess_ctx);
     if (connection == nullptr) {
@@ -187,11 +229,7 @@ esp_err_t receive_frame(httpd_req_t *request) {
     case HTTPD_WS_TYPE_BINARY:
         break;
     case HTTPD_WS_TYPE_CLOSE:
-        // The goodbye is answered with one (RFC 6455, section 5.5.1).
-        frame.len     = 0;
-        frame.payload = nullptr;
-        httpd_ws_send_frame(request, &frame);
-        return ESP_FAIL;
+        return say_goodbye(request, *connection);
     case HTTPD_WS_TYPE_PING:
         frame.type = HTTPD_WS_TYPE_PONG;
         return httpd_ws_send_frame(request, &frame);

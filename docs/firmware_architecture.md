@@ -521,19 +521,35 @@ wait for itself and answer nothing more, so the port keeps it from
 filling:
 
 - The port takes the WebSocket control frames itself
-  (`handle_ws_control_frames`), answers a panel's close frame and fails the
-  request, on which the server closes the connection at once: one queued
-  request for a connection that ends. Left to ESP-IDF, a connection that
-  has said goodbye queues its close anew every turn of the loop in which
-  its socket can be read, and four panels that close together fill the
-  queue.
+  (`handle_ws_control_frames`). It answers a panel's close frame and leaves
+  the connection for the queued close to end, with the server kept off its
+  socket until then (the connection is marked as held by a request begun
+  for another task, `httpd_req_async_handler_begin`): one queued request
+  for a connection that ends. Left to ESP-IDF, a connection that has said
+  goodbye queues its close anew every turn of the loop in which its socket
+  can be read, and four panels that close together fill the queue.
+- The connection is not closed at the close frame itself, by failing the
+  request. The queued close names the connection's place in the server's
+  table: were the place freed at once, the next connection the server
+  accepts would take it and be closed by the queued close, and a page that
+  reloads would lose one of its files. ESP-IDF's queued close names the
+  session from its commit `60cf4a744e` on, which no release up to 6.0.3
+  and 6.1.1 has.
+- A connection keeps its place among the port's four until the server
+  closes it, so no more closes wait than there are places.
 - The sender has one request with the server at a time.
 - A connection whose frame cannot be sent is ended with `shutdown()`, on
   which the server closes it, and not with `httpd_sess_trigger_close()`,
   which queues from the server's task.
 
 At the most that is four ending connections and the sender's request,
-five of the six.
+five of the six. When a held request is given back as its connection
+closes, ESP-IDF sends the server one message more through the same queue
+(`httpd_req_async_handler_complete`), which the count of six does not
+know of: each close that is taken out puts one in, so four panels closing
+together stay at five. Two more panels that connect and say goodbye
+within those turns of the loop would overfill the queue, and a message
+would be lost.
 The connections and their gathering frames are `websocket_midi_core.hpp`,
 tested on the host. A frame's bytes live in the PSRAM
 (`ExternalAllocator` in `external_heap.hpp`): they are filled and sent end
