@@ -23,7 +23,7 @@ pulse_width = 50
 [filter]
 type = "lowpass"
 slope = 24
-cutoff = 261.63
+cutoff = 1396.9128
 resonance = 1
 key_track = 100
 
@@ -31,7 +31,7 @@ key_track = 100
 attack = 0.041702
 sustain = -3.7077
 decay = 3.018
-release = 8.8766
+release = 2.7944496
 velocity = 61.417
 
 [mod_env]
@@ -62,5 +62,5 @@ destination = "lfo1_depth"
 amount = 0.5
 
 [part]
-gain = -18.0618
+gain = -4.5403714
 bend_range = 2
