@@ -21,8 +21,12 @@ namespace usb_audio {
 // Register the console's `usbaudio`. Call once, before the device stack.
 void init();
 
+// Whether the computer has the capture stream open: someone may be
+// recording the synth.
+bool recording();
+
 // A chunk of the synth's output for the computer: whole frames, left then
-// right. Goes nowhere while the computer has the capture stream closed.
+// right. Goes nowhere while nobody is recording.
 void capture(std::span<const Sample> frames);
 
 // A chunk of what the computer plays: whole frames, left then right. False,

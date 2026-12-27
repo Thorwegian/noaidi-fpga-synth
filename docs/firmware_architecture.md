@@ -749,20 +749,31 @@ A storage write is therefore given a sound of its own, made to be heard
 that comes by File Dump, the console's `save`, `rm`, `mkdir` and `rmdir`.
 One deed is one hold, however many files it writes. While a hold lives:
 
-1. The return is cross-faded over 20 ms from what it carries (the effects'
+1. While a computer has the USB sound card's capture stream open, the
+   capture is faded to silence over 120 ms. Its frames pass through the bus
+   task, so the write is a hole in its stream, which the computer fills
+   with silence in pieces: the hole is made to fall in silence, and the
+   capture stays silent for the whole of the tone. With nobody recording
+   this stage has no length.
+2. The return is cross-faded over 20 ms from what it carries (the effects'
    wet and what a computer plays) to a soft tone, 36 dB under the output's
    full scale.
-2. The effects' feed is closed over 5 ms and the effects stand still: they
+3. The effects' feed is closed over 5 ms and the effects stand still: they
    are sent nothing and nothing is taken from them, so they take up where
    they stopped, and what the bus loses during the write never reaches a
    reverb's tail.
-3. The hold's maker is let through once every buffer of the return's ring
-   holds the tone at its level, and writes. It waits 50 ms at most: with the
-   bus not moving there is no tone, and the write goes ahead without it.
+4. The hold's maker is let through once every buffer of the return's ring
+   holds the tone at its level, and writes: 25 ms after it asked, or 145 ms
+   while a computer records. It waits 200 ms at most: with the bus not
+   moving there is no tone, and the write goes ahead without it.
 
-When the last hold ends the same path is walked back: the feed opens, then
-the return is cross-faded to the effects. A hold taken before the bus is up
-asks for nothing, so what the synth writes while it starts has no sound.
+When the last hold ends the same path is walked back: the feed opens, the
+return is cross-faded to the effects, and the capture fades in. The lengths
+are chosen by ear. A cross-fade shorter than 20 ms is heard as a glitch. The
+capture loses its whole signal, and that fade is heard as meant only from
+about 120 ms, near the length a broadcast radio takes to fade out when its
+signal goes. A hold taken before the bus is up asks for nothing, so what the
+synth writes while it starts has no sound.
 
 One cycle of the tone is the ring's 64 frames, and each buffer holds its own
 quarter of the cycle, by its place in the ring. The ring gone round by the
@@ -775,9 +786,9 @@ apart are for two buffers that follow each other.
 The tone's cycle is a pulse of 6 frames summed over 8 frames twice, less its
 mean: a bump of three parabolas on a flat floor, whole numbers made by
 additions. It is above nought for 14 of its 64 frames, an asymmetric wave
-with strong even harmonics, chosen by ear. The tone is in the output, so
-the USB sound card records it like everything else; a recording over USB
-still loses the chunks of the write itself.
+with strong even harmonics, chosen by ear. The DAC and the S/PDIF output
+carry the tone; a recording over the USB sound card has a silence there
+instead, with a fade of 120 ms either side.
 
 `make fw-test` runs the wave, the path and a ring of four buffers through a
 write of every length on the host (`app/test/save_sound_test.cpp`).

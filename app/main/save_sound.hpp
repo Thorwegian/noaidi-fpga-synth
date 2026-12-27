@@ -5,7 +5,8 @@
 //
 // A write to the flash stops the bus task, and the return would repeat its
 // last 64 frames as a zip. The return carries a soft tone over the write
-// instead (save_sound_core.hpp), and this is how a writer asks for it.
+// instead, and the USB sound card's capture is silent for as long
+// (save_sound_core.hpp). This is how a writer asks for it.
 //
 // Whatever writes the storage holds a Hold while it does: the bank edits
 // (library.cpp), a file that comes by File Dump (file_dump.cpp), and the
@@ -18,13 +19,14 @@ namespace save_sound {
 
 // While one lives, the return carries the tone and the effects stand
 // still. Its constructor waits until the tone stands in the whole of the
-// return's ring, at most `wait_ms`: the tone is not there while the bus
-// does not move, and the write goes ahead without it. A Hold taken before
-// the bus is up (listen()) asks for nothing: what is written while the
-// synth starts has no sound.
+// return's ring: 25 ms from rest, 145 ms while a computer records over
+// USB, and at most `wait_ms`. The tone is not there while the bus does
+// not move, and the write goes ahead without it. A Hold taken before the
+// bus is up (listen()) asks for nothing: what is written while the synth
+// starts has no sound.
 class Hold {
 public:
-    static constexpr unsigned wait_ms = 50;
+    static constexpr unsigned wait_ms = 200;
 
     Hold();
     ~Hold();

@@ -477,7 +477,8 @@ subtract = linear scaling) and just gains a sensitivity amount.
   through the scene's effects at 48 kHz, the bus's own rate. Over a write
   to the storage it carries the save sound instead, a soft 750 Hz tone
   36 dB under full scale, cross-faded in and out, while the effects stand
-  still ([firmware_architecture.md](firmware_architecture.md), "The save
+  still and the USB sound card's capture is silent
+  ([firmware_architecture.md](firmware_architecture.md), "The save
   sound"). The Reverb is an impulse convolution: uniform
   partitioned overlap-add FFT (esp-dsp), blocks of 1024, the partitions'
   spectra stored 16-bit in the PSRAM (one response table, one history a

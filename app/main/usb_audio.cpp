@@ -191,8 +191,12 @@ void init() {
     console_register(&usbaudio_command);
 }
 
+bool recording() {
+    return capture_open.load(std::memory_order_relaxed) && tud_audio_mounted();
+}
+
 void capture(std::span<const Sample> frames) {
-    if (!capture_open.load(std::memory_order_relaxed) || !tud_audio_mounted()) {
+    if (!recording()) {
         return;
     }
     // The FIFO takes the whole chunk, at the cost of its oldest frames when

@@ -10,8 +10,13 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include "save_sound_core.hpp"
 
 namespace save_sound {
+
+static_assert(Hold::wait_ms * frames_per_ms
+                      >= end_position + 50 * frames_per_ms,
+              "a Hold waits the whole path out, and 50 ms more");
 
 namespace {
 

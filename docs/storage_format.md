@@ -690,7 +690,8 @@ What a power loss can leave is a `Name.toml.new`. The next mount removes
 it.
 
 A save is heard: while the storage is written, the effects stand still
-and a soft tone takes their place
+and a soft tone takes their place; a recording over the USB sound card
+fades to a short silence there and back
 ([firmware_architecture.md](firmware_architecture.md), "The save sound").
 
 The preset is not written straight to `Name.toml`: a new file gets its

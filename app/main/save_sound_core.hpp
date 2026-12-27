@@ -23,13 +23,23 @@
 // the write never reaches a reverb's tail. Their feed is closed before
 // they stop and opened after they start, and the splice is at silence.
 //
+// The USB sound card's capture is the one output that cannot carry the
+// tone: its frames pass through the bus task, so the write is a hole in
+// its stream, which a computer fills with silence in pieces. The capture
+// is faded to silence before the tone begins and back after the tone has
+// gone, and the hole falls in silence. Its fade is a long one, the length
+// a radio takes to fade out when it loses its signal: a recording loses
+// its sound there whatever is done, and a slow fade is heard as meant.
+// The stage is there only while a computer has the capture stream open;
+// with nobody recording it has no length and the tone begins at once.
+//
 // The path from the effects to the tone is one line of positions, in
 // frames:
 //
-//   0 ............ fade_frames ........ fade_frames + feed_frames
-//   the effects    the tone at its      the tone, the feed closed:
-//   alone          level, the feed      the effects stand still
-//                  open
+//   0 .......... tone_begins ........ tone_stands ........ end_position
+//   all as it    the capture          the tone at its      the feed closed:
+//   is           silent               level                the effects
+//                                                          stand still
 //
 // It is walked forwards while a write is wanted and backwards when none
 // is, a frame at a time, and turns round wherever it is. tdm_link.cpp
@@ -50,11 +60,22 @@ namespace save_sound {
 // bus's 48 kHz.
 inline constexpr int ring_frames = 64;
 
-// The cross-fade between the effects and the tone, 20 ms, and the closing
-// or opening of the effects' feed, 5 ms. Both lengths are chosen by ear.
-inline constexpr int fade_frames  = 960;
-inline constexpr int feed_frames  = 240;
-inline constexpr int end_position = fade_frames + feed_frames;
+// The bus's frames in a millisecond.
+inline constexpr int frames_per_ms = 48;
+
+// The fade of the USB capture, 120 ms, the cross-fade between the effects
+// and the tone, 20 ms, and the closing or opening of the effects' feed,
+// 5 ms. The lengths are chosen by ear: a whole signal faded to silence in
+// 20 ms is heard as a glitch.
+inline constexpr int capture_fade_frames = 120 * frames_per_ms;
+inline constexpr int fade_frames         = 20 * frames_per_ms;
+inline constexpr int feed_frames         = 5 * frames_per_ms;
+
+// The path's stages: where the tone begins, where it is at its level, and
+// the end.
+inline constexpr int tone_begins  = capture_fade_frames;
+inline constexpr int tone_stands  = tone_begins + fade_frames;
+inline constexpr int end_position = tone_stands + feed_frames;
 
 // A gain of one, Q15.
 inline constexpr int32_t unity = 1 << 15;
@@ -100,36 +121,49 @@ constexpr std::array<int32_t, ring_frames> make_wave() {
 
 inline constexpr std::array<int32_t, ring_frames> wave = make_wave();
 
-// The tone's gain at each position of the cross-fade, Q15: 3x² - 2x³ of
-// the way x through it, which leaves and arrives level. The effects' gain
-// is what is left of one.
-constexpr std::array<uint16_t, fade_frames + 1> make_fade() {
-    std::array<uint16_t, fade_frames + 1> fade{};
-    constexpr int64_t whole = int64_t{fade_frames} * fade_frames * fade_frames;
-    for (int64_t frame = 0; frame <= fade_frames; ++frame) {
+// The gain at each frame of a fade of `frames` frames, Q15: 3x² - 2x³ of
+// the way x through it, which leaves and arrives level. What fades out has
+// what is left of one.
+template <int frames>
+constexpr std::array<uint16_t, frames + 1> make_fade() {
+    std::array<uint16_t, frames + 1> fade{};
+    constexpr int64_t whole = int64_t{frames} * frames * frames;
+    for (int64_t frame = 0; frame <= frames; ++frame) {
         fade[frame] = static_cast<uint16_t>(
-                (frame * frame * (3 * fade_frames - 2 * frame) * unity
-                 + whole / 2)
+                (frame * frame * (3 * frames - 2 * frame) * unity + whole / 2)
                 / whole);
     }
     return fade;
 }
 
-inline constexpr std::array<uint16_t, fade_frames + 1> fade = make_fade();
+inline constexpr auto fade         = make_fade<fade_frames>();
+inline constexpr auto capture_fade = make_fade<capture_fade_frames>();
 
-// The tone's gain at a position, Q15.
+// How far a position is into the stage that begins at `stage` and is
+// `frames` long, as a gain: nought before it, one after it.
+static_assert(fade_frames % feed_frames == 0,
+              "the feed's curve is the fade's, read in whole steps");
+constexpr int32_t stage_gain(int position, int stage, int frames) {
+    return fade[std::clamp(position - stage, 0, frames)
+                * (fade_frames / frames)];
+}
+
+// The gain of the USB capture at a position, Q15: down to nought before
+// the tone begins.
+constexpr int32_t capture_gain(int position) {
+    return unity - capture_fade[std::min(position, capture_fade_frames)];
+}
+
+// The tone's gain at a position, Q15. The return's own gain is what is
+// left of one.
 constexpr int32_t tone_gain(int position) {
-    return fade[std::min(position, fade_frames)];
+    return stage_gain(position, tone_begins, fade_frames);
 }
 
 // The gain of the effects' feed at a position, Q15: one up to the tone's
-// full level, then down to nought along the same curve.
-static_assert(fade_frames % feed_frames == 0,
-              "the feed's curve is the cross-fade's, read in whole steps");
+// full level, then down to nought.
 constexpr int32_t feed_gain(int position) {
-    return unity
-           - fade[std::max(position - fade_frames, 0)
-                  * (fade_frames / feed_frames)];
+    return unity - stage_gain(position, tone_stands, feed_frames);
 }
 
 // A value times a Q15 gain, rounded to the nearest.
@@ -166,13 +200,18 @@ public:
     explicit constexpr Crossfade(std::size_t places)
         : every_place_((1u << places) - 1) {}
 
-    // The next chunk, of `frames` frames; `wanted` says a write is waiting
-    // or under way.
-    constexpr Chunk next(bool wanted, int frames) {
+    // The next chunk, of `frames` frames. `wanted` says a write is waiting
+    // or under way; `recorded` says a computer has the USB capture open.
+    // With nobody recording, the capture's stage has no length: the walk
+    // is at its far end when a write is wanted and at rest when none is.
+    constexpr Chunk next(bool wanted, bool recorded, int frames) {
+        if (!recorded && position_ <= tone_begins) {
+            position_ = wanted ? tone_begins : 0;
+        }
         const Chunk chunk{position_, wanted ? (position_ < end_position ? 1 : 0)
                                             : (position_ > 0 ? -1 : 0)};
         position_ = chunk.position(frames);
-        full_     = std::min(chunk.first, position_) >= fade_frames;
+        full_     = std::min(chunk.first, position_) >= tone_stands;
         if (!full_) {
             filled_ = 0;
         }

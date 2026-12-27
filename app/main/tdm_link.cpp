@@ -322,8 +322,8 @@ void tdm_task(void *) {
         // effects stand still while the tone stands: they are sent nothing,
         // nothing is taken from them, and their chunks are not counted, so
         // that they take up where they stopped.
-        const save_sound::Crossfade::Chunk fade =
-                crossfade.next(save_sound::wanted(), dma_frame_num);
+        const save_sound::Crossfade::Chunk fade = crossfade.next(
+                save_sound::wanted(), usb_audio::recording(), dma_frame_num);
         const bool fed = fade.feeds();
 
         // The chunk's sends to the effects task on core 1, through the gain
@@ -349,17 +349,22 @@ void tdm_task(void *) {
         }
 
         // The USB sound card (usb_audio.hpp): the chunk's output pair to
-        // the computer, and a chunk of what the computer plays.
+        // the computer, and a chunk of what the computer plays. The pair
+        // goes through the gain that has it silent for the whole of the
+        // save sound: a storage write is a hole in its stream.
         UsbChunk recorded;
         UsbChunk played;
         for (int i = 0; i < dma_frame_num; i++) {
             const size_t frame = static_cast<size_t>(i) * tdm::slots_per_frame;
             const size_t pair =
                     static_cast<size_t>(i) * usb_audio::channel_count;
-            recorded[pair] = usb_audio::sample_of_output(
-                    line0[frame + tdm::output_left]);
-            recorded[pair + 1] = usb_audio::sample_of_output(
-                    line0[frame + tdm::output_right]);
+            const int32_t gain = save_sound::capture_gain(fade.position(i));
+            const auto sample  = [gain](uint32_t word) {
+                return static_cast<usb_audio::Sample>(save_sound::scaled(
+                        usb_audio::sample_of_output(word), gain));
+            };
+            recorded[pair]     = sample(line0[frame + tdm::output_left]);
+            recorded[pair + 1] = sample(line0[frame + tdm::output_right]);
         }
         usb_audio::capture(recorded);
         const bool have_playback = usb_audio::playback(played);
