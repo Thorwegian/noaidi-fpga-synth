@@ -6,8 +6,9 @@
 // The synth is a stereo sound card on its USB socket (usb_audio.hpp): the
 // computer records the synth's output and plays into its mix, 16 bits at
 // 48 kHz each way. This file holds what is arithmetic in that: the stream's
-// figures, a sample's way to and from the TDM bus's words, and the pacing of
-// the playback. usb_audio.cpp hands TinyUSB's bytes to it and
+// figures, a sample's way to and from the TDM bus's words, the pacing of
+// the playback and the sorting of the capture's packets by their size.
+// usb_audio.cpp hands TinyUSB's bytes to it and
 // app/test/usb_audio_test.cpp runs it on the host.
 
 #pragma once
@@ -29,6 +30,41 @@ constexpr std::size_t frame_bytes = channel_count * sizeof(Sample);
 // have drifted a frame apart.
 constexpr std::size_t packet_frames_max = sample_rate_hz / 1000 + 1;
 constexpr std::size_t packet_bytes_max  = packet_frames_max * frame_bytes;
+
+// A packet of the capture, by what it carried. TinyUSB sends a millisecond's
+// frames, one fewer or one more to keep its FIFO near half full, and
+// nothing at all when the FIFO holds less than a packet
+// (audio_device.c, audiod_tx_packet_size): the frames are then late, not
+// lost, and the computer's stream has a millisecond with no sound in it.
+// `other` is any size that is none of those.
+enum class CapturePacket : uint8_t { empty, fewer, nominal, more, other };
+constexpr std::size_t capture_packet_kinds = 5;
+
+constexpr CapturePacket capture_packet(std::size_t bytes) {
+    constexpr std::size_t nominal_bytes = (packet_frames_max - 1) * frame_bytes;
+    if (bytes == 0) {
+        return CapturePacket::empty;
+    }
+    if (bytes == nominal_bytes - frame_bytes) {
+        return CapturePacket::fewer;
+    }
+    if (bytes == nominal_bytes) {
+        return CapturePacket::nominal;
+    }
+    if (bytes == nominal_bytes + frame_bytes) {
+        return CapturePacket::more;
+    }
+    return CapturePacket::other;
+}
+
+// The frames a write of `chunk_bytes` pushes out of a FIFO with
+// `room_bytes` left: TinyUSB's FIFO for the capture takes every write and
+// drops its oldest bytes to make room.
+constexpr std::size_t frames_written_over(std::size_t room_bytes,
+                                          std::size_t chunk_bytes) {
+    return chunk_bytes > room_bytes ? (chunk_bytes - room_bytes) / frame_bytes
+                                    : 0;
+}
 
 // Capture. The output's word on the bus is the 24-bit sample at the top of
 // a 32-bit slot (docs/design.md, "Audio outputs"); the stream carries its

@@ -397,7 +397,11 @@ the audio's.
 The capture endpoint is asynchronous and the playback endpoint adaptive, the
 pair a class driver takes without a feedback endpoint, for which the
 controller has no transmit FIFO left. Capture runs at the synth's rate, a
-frame more or fewer in a packet as TinyUSB's FIFO runs full or low. Playback
+frame more or fewer in a packet as TinyUSB's FIFO runs full or low. That
+FIFO holds four packets and aims at two: when it holds less than a packet
+TinyUSB sends an empty one, and when it is full a chunk written to it pushes
+its oldest frames out. `usbaudio` counts the packets by size and the frames
+pushed out. Playback
 arrives at the computer's rate, and nothing converts between the two: the
 frames that wait are kept inside a window (`PlaybackPacer` in
 `usb_audio_core.hpp`, tested on the host) by dropping a chunk when more than

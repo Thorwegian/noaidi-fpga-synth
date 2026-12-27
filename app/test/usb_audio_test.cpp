@@ -188,6 +188,27 @@ int main() {
                       + std::to_string(slow.underruns) + " underruns)");
     }
 
+    // The capture's packets by size: 48 frames of four bytes is nominal.
+    check(usb_audio::capture_packet(0) == usb_audio::CapturePacket::empty
+                  && usb_audio::capture_packet(188)
+                             == usb_audio::CapturePacket::fewer
+                  && usb_audio::capture_packet(192)
+                             == usb_audio::CapturePacket::nominal
+                  && usb_audio::capture_packet(196)
+                             == usb_audio::CapturePacket::more
+                  && usb_audio::capture_packet(64)
+                             == usb_audio::CapturePacket::other
+                  && usb_audio::capture_packet(184)
+                             == usb_audio::CapturePacket::other,
+          "capture: a packet is empty, of 47, 48 or 49 frames, or another "
+          "size");
+    check(usb_audio::frames_written_over(64, 64) == 0
+                  && usb_audio::frames_written_over(784, 64) == 0
+                  && usb_audio::frames_written_over(0, 64) == 16
+                  && usb_audio::frames_written_over(60, 64) == 1,
+          "capture: a chunk into a FIFO with too little room pushes out the "
+          "frames it has no room for");
+
     if (g_failures == 0) {
         std::printf("usb audio: ALL PASS\n");
         return 0;

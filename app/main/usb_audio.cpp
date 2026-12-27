@@ -11,7 +11,9 @@
 //
 // Nothing converts between the computer's rate and the synth's yet, so the
 // playback is paced by dropping and waiting (PlaybackPacer,
-// usb_audio_core.hpp): the console's `usbaudio` counts both.
+// usb_audio_core.hpp): the console's `usbaudio` counts both. It counts the
+// capture's packets by their size too, and the frames the capture's FIFO
+// lost: a click in a recording is one of the two, or it is not the synth's.
 
 #include "usb_audio.hpp"
 
@@ -52,9 +54,14 @@ std::atomic<bool> capture_open{false};
 // The TDM task's own.
 PlaybackPacer pacer{start_frames, limit_frames};
 
-// What the console reads; the TDM task is the only writer.
+// What the console reads. The TDM task is the only writer, but for the
+// packets, which TinyUSB's interrupt counts as each is sent.
 struct Status {
     std::atomic<uint32_t> captured_frames{0};
+    std::atomic<uint32_t> written_over_frames{0};
+    std::atomic<uint32_t> lowest_waiting_frames{UINT32_MAX};
+    std::atomic<uint32_t> highest_waiting_frames{0};
+    std::array<std::atomic<uint32_t>, capture_packet_kinds> packets{};
     std::atomic<uint32_t> played_frames{0};
     std::atomic<uint32_t> waiting_frames{0};
     std::atomic<uint32_t> underruns{0};
@@ -85,6 +92,25 @@ int cmd_usbaudio(int argc, char **argv) {
                 capture_open.load(std::memory_order_relaxed) ? "open"
                                                              : "closed",
                 count(status.captured_frames));
+    const auto packets = [&count](CapturePacket kind) {
+        return count(status.packets[static_cast<std::size_t>(kind)]);
+    };
+    std::printf("  its packets: %lu empty, %lu of 47 frames, %lu of 48, %lu of "
+                "49, %lu of another size\n",
+                packets(CapturePacket::empty), packets(CapturePacket::fewer),
+                packets(CapturePacket::nominal), packets(CapturePacket::more),
+                packets(CapturePacket::other));
+    const uint32_t lowest = status.lowest_waiting_frames.exchange(
+            UINT32_MAX, std::memory_order_relaxed);
+    const uint32_t highest = status.highest_waiting_frames.exchange(
+            0, std::memory_order_relaxed);
+    std::printf("  its FIFO: %lu frames lost to a full one; since this was "
+                "last asked it held %lu to %lu frames of %u\n",
+                count(status.written_over_frames),
+                static_cast<unsigned long>(lowest == UINT32_MAX ? 0 : lowest),
+                static_cast<unsigned long>(highest),
+                static_cast<unsigned>(CFG_TUD_AUDIO_FUNC_1_EP_IN_SW_BUF_SZ
+                                      / frame_bytes));
     std::printf("  playback %s, %lu frames played, %lu waiting, %lu "
                 "underruns, %lu drops\n",
                 playback_open.load(std::memory_order_relaxed) ? "open"
@@ -97,7 +123,8 @@ int cmd_usbaudio(int argc, char **argv) {
 const console_cmd_t usbaudio_command = {
         "usbaudio", "",
         "the USB sound card: which streams the computer has open, the frames "
-        "each has carried, and the playback's underruns and drops",
+        "each has carried, the capture's packets by size and what its FIFO "
+        "lost, and the playback's underruns and drops",
         cmd_usbaudio, nullptr};
 
 } // namespace
@@ -115,6 +142,20 @@ extern "C" bool tud_audio_set_itf_cb(uint8_t rhport,
     } else if (interface == usb_device::interface_audio_capture) {
         capture_open.store(open, std::memory_order_relaxed);
     }
+    return true;
+}
+
+// A packet of the capture has gone to the computer: counted by its size.
+// TinyUSB calls this in its interrupt.
+extern "C" bool tud_audio_tx_done_isr(uint8_t rhport, uint16_t n_bytes_sent,
+                                      uint8_t func_id, uint8_t ep_in,
+                                      uint8_t cur_alt_setting) {
+    (void) rhport;
+    (void) func_id;
+    (void) ep_in;
+    (void) cur_alt_setting;
+    status.packets[static_cast<std::size_t>(capture_packet(n_bytes_sent))]
+            .fetch_add(1, std::memory_order_relaxed);
     return true;
 }
 
@@ -154,6 +195,22 @@ void capture(std::span<const Sample> frames) {
     if (!capture_open.load(std::memory_order_relaxed) || !tud_audio_mounted()) {
         return;
     }
+    // The FIFO takes the whole chunk, at the cost of its oldest frames when
+    // it is full.
+    const tu_fifo_t *const fifo = tud_audio_get_ep_in_ff();
+    const uint32_t waiting      = tu_fifo_count(fifo) / frame_bytes;
+    if (waiting
+        < status.lowest_waiting_frames.load(std::memory_order_relaxed)) {
+        status.lowest_waiting_frames.store(waiting, std::memory_order_relaxed);
+    }
+    if (waiting
+        > status.highest_waiting_frames.load(std::memory_order_relaxed)) {
+        status.highest_waiting_frames.store(waiting, std::memory_order_relaxed);
+    }
+    status.written_over_frames.fetch_add(
+            static_cast<uint32_t>(frames_written_over(tu_fifo_remaining(fifo),
+                                                      frames.size_bytes())),
+            std::memory_order_relaxed);
     const uint16_t written = tud_audio_write(
             frames.data(), static_cast<uint16_t>(frames.size_bytes()));
     status.captured_frames.fetch_add(written / frame_bytes,
