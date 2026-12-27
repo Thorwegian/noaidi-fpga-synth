@@ -458,6 +458,32 @@ the synth through the MIDI port below and nothing else: it asks for the state
 when the port opens and shows what comes back, and it sends the latest value
 of each control that is moved, in at most fifty frames a second.
 
+The **presets' manager** (the header's Presets button) is the banks as the
+tables they are (`storage_format.md`, "Banks"): a section's 128 bank rows
+beside the 128 rows of the bank that is chosen there, the empty rows too,
+each by its MIDI number. It edits them as a spreadsheet's rows are edited,
+and every edit is one of the library's edit frames (`midi_schema.md`,
+"Editing"), the ones the console's `bank` command makes; the manager shows
+what the synth then says the tables are, and says a refused edit in the
+synth's words. Every edit has a button in the toolbar, and a legend lists
+the keys, with the Command key in Ctrl's place on an Apple computer:
+
+- **Save here** puts the channel's sound at the row under the name typed
+  there, and a double click or F2 names a cell where it stands: a rename,
+  a new bank at an empty bank row, a save at an empty row of a bank.
+- **Cut**, **Copy** and **Paste** move or copy a preset to another row,
+  of any bank, and move a bank to another bank row; **Insert** pastes
+  before the row and pushes on what is there. A drag does the same within
+  the table shown: it moves, copies with the copying key held (Ctrl;
+  Option on an Apple computer) and inserts with Shift held.
+- **Clear** empties a row and deletes its file, or a bank and its folder.
+- **Load** puts the row's preset on the channel.
+
+What would replace or delete something asks first. The header's **Save**
+puts the channel's sound back on the preset it holds, after the same
+question; a channel that holds none is sent to the manager for a row. The
+Tests section is the lab's and is not shown.
+
 A channel's program is a bank menu and a preset menu in the header, each
 with a pair of arrows beside it, the two joined as one two-sided button, as
 a synth has its bank and program buttons.

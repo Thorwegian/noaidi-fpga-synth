@@ -6,9 +6,10 @@
     License: CERN-OHL-S v2
 
     The page is the layout: the header with the channels, the part's
-    modules in the order the sound takes through them, and the mixer, with
-    one template for each kind of control. panel.js fills the modules from
-    the CC map and speaks MIDI with the synth; panel.css is the look.
+    modules in the order the sound takes through them, the mixer, and the
+    presets' manager, with one template for each kind of control. panel.js
+    fills the modules from the CC map and speaks MIDI with the synth;
+    panel.css is the look.
 
     Every graphic is drawn by the browser, and nothing is loaded from
     outside the synth: the computer it is cabled to may have no other
@@ -66,6 +67,11 @@
                 </span>
             </span>
         </form>
+        <!-- Save puts the channel's sound back on the preset it holds, and
+             asks first. Every other save, to another row or under another
+             name, is done in the manager. -->
+        <button type="button" id="save" class="of-channel">Save</button>
+        <button type="button" id="manage" class="of-channel">Presets</button>
         <button type="button" id="notes-off" class="of-channel">Notes off</button>
         <button type="button" id="sound-off" class="of-channel">Sound off</button>
         <!-- The test tone takes the place of everything the synth plays. -->
@@ -112,6 +118,57 @@
             <div id="rack"></div>
         </div>
     </main>
+
+    <!-- The presets' manager: a section's banks and a bank's presets, each
+         a table of 128 rows by their MIDI numbers, edited as a
+         spreadsheet's rows are. Every edit has a button in the toolbar and
+         a key, and the keys are listed beside the tables. -->
+    <dialog id="presets" aria-labelledby="presets-title">
+        <div class="bar">
+            <h2 id="presets-title">Presets</h2>
+            <div class="toolbar" role="toolbar" aria-label="Edit"></div>
+            <button type="button" name="close">Close</button>
+        </div>
+        <div class="tables">
+            <section class="banks">
+                <form class="sections" role="radiogroup" aria-label="Section"></form>
+                <div class="table" role="grid" aria-label="Banks" aria-rowcount="128"></div>
+            </section>
+            <section class="programs">
+                <h3 id="bank-title"></h3>
+                <div class="table" role="grid" aria-labelledby="bank-title" aria-rowcount="128"></div>
+            </section>
+            <aside class="legend">
+                <h3 id="legend-title">Keys</h3>
+                <dl aria-labelledby="legend-title"></dl>
+            </aside>
+        </div>
+        <p class="status" role="status"></p>
+    </dialog>
+
+    <!-- What is asked before something is replaced or deleted, and what
+         is said when an edit is refused. -->
+    <dialog id="asking" aria-labelledby="asking-question">
+        <form method="dialog">
+            <p id="asking-question"></p>
+            <div class="answers">
+                <button type="submit" value="no">Cancel</button>
+                <button type="submit" value="yes" autofocus></button>
+            </div>
+        </form>
+    </dialog>
+
+    <template id="line">
+        <div class="line" role="row">
+            <span class="number" role="rowheader"></span>
+            <span class="title" role="gridcell" tabindex="-1"></span>
+            <span class="count" aria-hidden="true"></span>
+        </div>
+    </template>
+
+    <template id="shortcut">
+        <div><dt></dt><dd></dd></div>
+    </template>
 
     <template id="channel">
         <label class="page"><input type="radio" name="page"><span></span></label>

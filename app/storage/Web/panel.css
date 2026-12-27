@@ -9,6 +9,8 @@
     bold capitals, as on hardware. The colours are
     the polar night's, and the day's when the computer asks for a light
     page. Every shape is drawn here or in the page: there is no picture.
+    The presets' manager is a dialogue over the panel, its two tables
+    sunk into it.
 */
 
 :root {
@@ -204,6 +206,17 @@ header {
     fill: currentColor;
 }
 
+/* The buttons keep their print on one line, and the menus give way. */
+header button {
+    flex: none;
+    white-space: nowrap;
+}
+
+/* As wide with "Saved" on it as with "Save". */
+#save {
+    min-width: 4.75rem;
+}
+
 #pages {
     display: flex;
     align-items: center;
@@ -239,18 +252,24 @@ header {
 #program {
     display: flex;
     gap: 0.75rem;
-    margin-right: 1rem;
+    min-width: 0;
+    margin-right: 0.5rem;
 }
 
 .stepper {
     display: flex;
     gap: 0.25rem;
+    min-width: 0;
 }
 
 /* A bank's and a preset's name are printed as they are written: they are
    the player's words, not the panel's print. */
 #program select {
+    overflow: hidden;
+    min-width: 0;
     padding: 0 0.5rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     letter-spacing: 0;
     text-transform: none;
 }
@@ -743,4 +762,250 @@ output {
 
 .unit .select select {
     margin: 0;
+}
+
+/* ---- the presets' manager ----------------------------------------------- */
+
+dialog {
+    margin: auto;
+    padding: 1rem 1.25rem 1.25rem;
+    border: 1px solid var(--line);
+    border-radius: 0.375rem;
+    background: var(--surface);
+    color: var(--text);
+}
+
+dialog::backdrop {
+    background: color-mix(in srgb, var(--ground) 75%, transparent);
+}
+
+#presets[open] {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    width: 80rem;
+    height: min(54rem, 90vh);
+}
+
+.bar {
+    display: flex;
+    gap: 1.5rem;
+    align-items: center;
+}
+
+.bar h2 {
+    padding: 0;
+}
+
+.toolbar {
+    display: flex;
+    gap: 0.5rem;
+    margin-right: auto;
+}
+
+/* The banks of a section, the rows of a bank, and the keys. */
+.tables {
+    display: grid;
+    flex: 1;
+    grid-template-columns: 20rem minmax(0, 1fr) 19rem;
+    gap: 1rem;
+    min-height: 0;
+}
+
+.tables section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-height: 0;
+}
+
+.sections {
+    display: flex;
+}
+
+.tables h3 {
+    display: flex;
+    align-items: center;
+    height: 2rem;
+    color: var(--dim);
+    font-size: 0.9375rem;
+}
+
+/* What is in the tables is the player's words, printed as written. */
+#bank-title,
+.table,
+.status,
+#asking p {
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+/* A table is sunk into the manager, every second row shaded, as a
+   spreadsheet's rows are told apart. */
+.table {
+    flex: 1;
+    overflow-y: auto;
+    border: 1px solid var(--line);
+    border-radius: 0.25rem;
+    background: var(--ground);
+}
+
+.table[inert] {
+    opacity: 0.4;
+}
+
+.line {
+    display: flex;
+    gap: 0.625rem;
+    align-items: center;
+    height: 1.75rem;
+    padding: 0 0.75rem 0 0.5rem;
+}
+
+.line:nth-child(even) {
+    background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+/* The lamp of the row the channel holds, and of its bank. */
+.line::before {
+    flex: none;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    content: "";
+}
+
+.line.held::before {
+    background: var(--arc);
+}
+
+.line :is(.number, .count) {
+    flex: none;
+    color: var(--dim);
+    font-variant-numeric: tabular-nums;
+}
+
+.line .number {
+    width: 1.75rem;
+    text-align: right;
+}
+
+.line .title {
+    flex: 1;
+    overflow: hidden;
+    min-width: 0;
+    line-height: 1.75rem;
+    outline: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The bank whose rows show, and the row the keys were last on. */
+.line[aria-selected="true"] {
+    background: var(--disc);
+}
+
+/* The cell the keys and the toolbar act on is lit, as a chosen page is. */
+.line.active {
+    background: var(--lit);
+    color: var(--on-lit);
+}
+
+.line.active :is(.number, .count) {
+    color: inherit;
+}
+
+.line.active.held::before {
+    background: var(--on-lit);
+}
+
+.line:has(.title:focus-visible) {
+    outline: 2px solid var(--text);
+    outline-offset: -2px;
+}
+
+/* What was cut stays in its row, faint, until it is pasted. */
+.line.cut .title {
+    opacity: 0.45;
+}
+
+/* A name being typed in its cell. */
+.line input {
+    width: 100%;
+    height: 1.5rem;
+    padding: 0 0.25rem;
+    border: 1px solid var(--text);
+    border-radius: 0.125rem;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    user-select: text;
+}
+
+/* Where a dragged row would land: on the row, or before it. */
+.line[data-drop="replace"] {
+    outline: 2px solid var(--signal);
+    outline-offset: -2px;
+}
+
+.line[data-drop="insert"] {
+    box-shadow: inset 0 2px 0 var(--signal);
+}
+
+#presets[data-drag="move"] {
+    cursor: grabbing;
+}
+
+#presets[data-drag="copy"] {
+    cursor: copy;
+}
+
+.legend dl {
+    display: grid;
+    gap: 0.5rem;
+    padding-top: 0.5rem;
+    font-size: 0.8125rem;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+.legend div {
+    display: flex;
+    gap: 1rem;
+    justify-content: space-between;
+}
+
+.legend dt {
+    white-space: pre;
+}
+
+.legend dd {
+    color: var(--dim);
+    text-align: right;
+}
+
+.status {
+    min-height: 1.25rem;
+    color: var(--dim);
+}
+
+/* An edit the synth refused, in its words. */
+.status.refused {
+    color: var(--signal);
+}
+
+#asking {
+    width: 30rem;
+}
+
+#asking p {
+    padding-bottom: 1.25rem;
+    font-size: 1rem;
+    line-height: 1.4;
+}
+
+.answers {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: flex-end;
 }

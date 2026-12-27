@@ -14,7 +14,8 @@
 // a control that is moved sends its message and shows the value it sent.
 // The banks and their programs it asks for by name (the library's ops), and
 // a channel's program is chosen and heard the standard way, by Bank Select
-// and Program Change.
+// and Program Change. The presets' manager edits the banks with the
+// library's edit frames, the ones the console's `bank` command makes.
 
 // ---- the CC map ------------------------------------------------------------
 
@@ -172,6 +173,20 @@ const BANK = 0x41;
 const PROGRAMS_REQUEST = 0x42;
 const PROGRAMS = 0x43;
 const BANKS_END = 0x44;
+// The library's edits (docs/midi_schema.md, "Editing"), and their outcome.
+const SAVE = 0x45;
+const CLEAR = 0x46;
+const RENAME = 0x47;
+const MOVE = 0x48;
+const COPY = 0x49;
+const NEW_BANK = 0x4A;
+const CLEAR_BANK = 0x4B;
+const RENAME_BANK = 0x4C;
+const MOVE_BANK = 0x4D;
+const OUTCOME = 0x4F;
+// Where a move or a copy lands: on what is at the row, or before it.
+const REPLACE = 0;
+const INSERT = 1;
 // The banks were edited, here or elsewhere.
 const CHANGED = 0x50;
 
@@ -191,7 +206,22 @@ function unpack(packed) {
     return Uint8Array.from(bytes);
 }
 
+// The other way, for a name the panel sends.
+function pack(bytes) {
+    const packed = [];
+    for (let at = 0; at < bytes.length; at += 7) {
+        const group = bytes.subarray(at, at + 7);
+        packed.push(group.reduce(
+                            (tops, byte, place) =>
+                                    tops | byte >> 7 << (6 - place),
+                            0),
+                    ...group.map((byte) => byte & 0x7F));
+    }
+    return packed;
+}
+
 const text = new TextDecoder();
+const letters = new TextEncoder();
 
 // An address names one value of the synth's:
 //   cc/<channel>/<controller>                 a controller of a part
@@ -258,6 +288,32 @@ function flush() {
     }
 }
 
+// An edit of the library is answered with its outcome: the fault's number,
+// 0 when the edit was done, and the fault in words. The synth does one
+// edit at a time, and so does the panel. An outcome that does not come is
+// a fault too.
+const OUTCOME_WAIT_MS = 5000;
+let awaited; // the edit that waits: its op, and what takes its outcome
+
+function edit(op, fields, name) {
+    return new Promise((resolve) => {
+        const timer = setTimeout(
+                () => outcome(op, -1, "The synth did not answer"),
+                OUTCOME_WAIT_MS);
+        awaited = {op, resolve, timer};
+        const packed = name === undefined ? [] : pack(letters.encode(name));
+        send([...SYSEX, op, ...fields, ...packed, 0xF7]);
+    });
+}
+
+function outcome(op, fault, words) {
+    if (awaited?.op === op) {
+        clearTimeout(awaited.timer);
+        awaited.resolve({fault, words});
+        awaited = undefined;
+    }
+}
+
 function hear(message) {
     const [status, first, second] = message;
     const channel = status & 0x0F;
@@ -286,6 +342,10 @@ function hear(message) {
                 library(op, message.subarray(SYSEX.length + 1, -1));
             } else if (op === CHANGED) {
                 askForBanks();
+            } else if (op === OUTCOME) {
+                outcome(fields[0], fields[1],
+                        text.decode(unpack(
+                                message.subarray(SYSEX.length + 3, -1))));
             } else if (op === EFFECT_SELECT) {
                 const [unit, effect] = fields;
                 show(`effect/${unit}`, effect);
@@ -709,6 +769,7 @@ function showProgram() {
     bankMenu.disabled = previousBank.disabled = nextBank.disabled = none;
     presetMenu.disabled = !bank;
     previousPreset.disabled = nextPreset.disabled = none;
+    drawManager();
 }
 
 // Bank Select, then the Program Change that applies it
@@ -770,6 +831,653 @@ previousBank.addEventListener("click", () => turnToBank(steppedBank(-1)));
 nextBank.addEventListener("click", () => turnToBank(steppedBank(1)));
 previousPreset.addEventListener("click", () => choose(steppedPreset(-1)));
 nextPreset.addEventListener("click", () => choose(steppedPreset(1)));
+
+// ---- the presets' manager --------------------------------------------------
+
+// A bank is a table of 128 rows by their Program Change numbers, and a
+// section a table of 128 banks by the lower half of their Bank Select
+// (docs/storage_format.md, "Banks"). The manager shows both as they are,
+// the empty rows too, and edits them as a spreadsheet's rows are edited:
+// with the toolbar, with the keys the legend lists, and by dragging.
+
+// The sections the manager shows, by number (app/main/banks.hpp).
+const SECTIONS = new Map([[0, "GM"], [1, "Factory"], [2, "User"]]);
+const ROWS = 128;
+
+// On an Apple computer the Command key does what Ctrl does elsewhere, and
+// a drag copies with Option held where elsewhere it is Ctrl.
+const APPLE = navigator.platform.startsWith("Mac") ||
+              navigator.platform === "iPhone";
+const COMMAND = APPLE ? "metaKey" : "ctrlKey";
+const COPYING = APPLE ? "altKey" : "ctrlKey";
+
+// A cell of the manager is a bank, {bank}, or a row of one,
+// {bank, program}, as a channel's program is.
+const isRow = (cell) => cell.program !== undefined;
+const same = (one, other) =>
+        one.bank === other.bank && one.program === other.program;
+const wire = (cell) =>
+        [...septets(cell.bank), ...(isRow(cell) ? [cell.program] : [])];
+
+// A bank's own name, without its section's before it.
+const ownName = (bank) => bank.name.slice(bank.name.indexOf("/") + 1);
+
+// The name at a cell; none where the row is empty.
+function nameAt(cell) {
+    const bank = banks.get(cell.bank);
+    return !bank ? "" : isRow(cell) ? bank.presets[cell.program] ?? ""
+                                    : ownName(bank);
+}
+
+// A cell as a question names it, and a bank as a heading does.
+const numbered = (number) =>
+        `${septets(number).join("/")}  ${banks.get(number).name}`;
+const called = (cell) =>
+        isRow(cell) ? `${nameAt(cell)} in ${banks.get(cell.bank).name}`
+                    : banks.get(cell.bank).name;
+
+const manager = document.getElementById("presets");
+const [bankTable, programTable] = manager.querySelectorAll(".table");
+const sections = manager.querySelector(".sections");
+
+function lines(table) {
+    return Array.from({length: ROWS}, (_, number) => {
+        const line = clone("line");
+        line.ariaRowIndex = number + 1;
+        line.querySelector(".number").textContent = number;
+        table.append(line);
+        return line;
+    });
+}
+const bankLines = lines(bankTable);
+const programLines = lines(programTable);
+
+for (const [number, name] of SECTIONS) {
+    const tab = clone("channel");
+    tab.querySelector("input").name = "section";
+    tab.querySelector("input").value = number;
+    tab.querySelector("span").textContent = name;
+    sections.append(tab);
+}
+
+// What the manager shows: a section's banks and one bank's rows. The cell
+// the keys and the toolbar act on is that bank, or the row of it.
+const shown = {section: 2, bank: 2 << 7, program: 0, rows: false};
+const at = () => shown.rows ? {bank: shown.bank, program: shown.program}
+                            : {bank: shown.bank};
+
+const lineOf = (cell) => isRow(cell) ? programLines[cell.program]
+                                     : bankLines[cell.bank & 0x7F];
+
+// The cell a line of the tables stands for; none for anything else.
+function cellOf(element) {
+    const line = element?.closest(".line");
+    if (!line) {
+        return undefined;
+    }
+    const row = line.ariaRowIndex - 1;
+    if (line.parentElement === bankTable) {
+        return {bank: shown.section << 7 | row};
+    }
+    return banks.has(shown.bank) ? {bank: shown.bank, program: row}
+                                 : undefined;
+}
+
+let clip;         // what was cut or copied: {cell, cut}
+let busy = false; // an edit waits for its outcome
+let refusal = ""; // why the last edit was refused, in the synth's words
+
+function mark(line, cell, chosen) {
+    const own = programs[channel];
+    const title = line.querySelector(".title");
+    if (!title.querySelector("input")) {
+        title.textContent = nameAt(cell);
+    }
+    line.ariaSelected = chosen;
+    title.tabIndex = chosen ? 0 : -1;
+    line.classList.toggle("active", same(cell, at()));
+    // The lamp of what the channel holds.
+    line.classList.toggle("held",
+                          own !== undefined &&
+                                  (isRow(cell) ? same(cell, own)
+                                               : cell.bank === own.bank));
+    line.classList.toggle("cut", Boolean(clip?.cut) && same(cell, clip.cell));
+}
+
+function holding() {
+    const own = programs[channel];
+    const part = `Channel ${channel + 1}`;
+    if (!own || !banks.has(own.bank)) {
+        return `${part} holds no program`;
+    }
+    const where = `row ${own.program} of ${numbered(own.bank)}`;
+    return nameAt(own) ? `${part} holds ${nameAt(own)}, ${where}`
+                       : `${part} is on the empty ${where}`;
+}
+
+function drawManager() {
+    if (!manager.open) {
+        return;
+    }
+    // The bank whose rows show may be gone, by an edit made elsewhere.
+    shown.rows &&= banks.has(shown.bank);
+    sections.elements.section.value = shown.section;
+    bankLines.forEach((line, row) => {
+        const cell = {bank: shown.section << 7 | row};
+        mark(line, cell, cell.bank === shown.bank);
+        line.querySelector(".count").textContent =
+                banks.get(cell.bank)?.count ?? "";
+    });
+    const open = banks.has(shown.bank);
+    programLines.forEach(
+            (line, program) => mark(line, {bank: shown.bank, program},
+                                    program === shown.program));
+    programTable.inert = !open;
+    document.getElementById("bank-title").textContent =
+            open ? numbered(shown.bank)
+                 : `No bank at ${septets(shown.bank).join("/")}`;
+    for (const button of manager.querySelectorAll(".toolbar button")) {
+        button.disabled = busy || !ACTIONS[button.value].able(at());
+    }
+    const status = manager.querySelector(".status");
+    status.textContent = refusal || holding();
+    status.classList.toggle("refused", refusal !== "");
+}
+
+// The keys and the toolbar act on this cell from here on, and it takes the
+// keyboard.
+function turnToCell(cell) {
+    shown.section = sectionOf(cell.bank);
+    shown.bank = cell.bank;
+    shown.rows = isRow(cell);
+    if (isRow(cell)) {
+        shown.program = cell.program;
+    }
+    drawManager();
+    lineOf(cell).querySelector(".title").focus();
+    lineOf(cell).scrollIntoView({block: "nearest"});
+}
+
+// A name typed into a cell, where it stands: Enter gives it, and Escape or
+// a click elsewhere gives none.
+function type(cell, suggestion) {
+    const title = lineOf(cell).querySelector(".title");
+    const input = document.createElement("input");
+    input.value = suggestion;
+    input.ariaLabel = "Name";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    title.replaceChildren(input);
+    input.focus();
+    input.select();
+    return new Promise((resolve) => {
+        // Once: taking the input out of the page blurs it.
+        let ended = false;
+        const end = (name, keep) => {
+            if (!ended) {
+                ended = true;
+                resolve(name);
+                input.remove();
+                drawManager();
+                if (keep) {
+                    title.focus();
+                }
+            }
+        };
+        input.addEventListener("keydown", (event) => {
+            event.stopPropagation();
+            if (event.key === "Enter") {
+                end(input.value, true);
+            } else if (event.key === "Escape") {
+                event.preventDefault(); // which would close the manager
+                end(undefined, true);
+            }
+        });
+        input.addEventListener("blur", () => end(undefined, false));
+    });
+}
+
+// A question, with the verb of its yes. Without a verb it is something
+// said, with one button to close it.
+const asking = document.getElementById("asking");
+
+function ask(question, verb) {
+    const [no, yes] = asking.querySelectorAll("button");
+    asking.querySelector("p").textContent = question;
+    no.hidden = verb === undefined;
+    yes.textContent = verb ?? "Close";
+    asking.returnValue = "";
+    asking.showModal();
+    return new Promise(
+            (resolve) => asking.addEventListener(
+                    "close", () => resolve(asking.returnValue === "yes"),
+                    {once: true}));
+}
+
+// An edit of the manager's: sent, and whether the synth did it. What it
+// refused it says in the status line.
+async function perform(op, fields, name) {
+    busy = true;
+    refusal = "";
+    drawManager();
+    const {fault, words} = await edit(op, fields, name);
+    busy = false;
+    refusal = fault ? words : "";
+    drawManager();
+    return !fault;
+}
+
+// The name of the preset the channel holds; none when it holds none.
+function heldName() {
+    const own = programs[channel];
+    return own ? nameAt(own) : "";
+}
+
+// The channel's sound goes to the row under the name typed there. A save
+// replaces what is at its row, as on a hardware synth.
+async function saveHere() {
+    const cell = at();
+    const name = await type(cell, nameAt(cell) || heldName());
+    if (name && (!nameAt(cell) ||
+                 await ask(`Replace ${called(cell)}?`, "Replace"))) {
+        await perform(SAVE, [channel, ...wire(cell)], name);
+    }
+}
+
+async function rename() {
+    const cell = at();
+    const name = await type(cell, nameAt(cell));
+    if (name && name !== nameAt(cell)) {
+        await perform(isRow(cell) ? RENAME : RENAME_BANK, wire(cell), name);
+    }
+}
+
+// A bank is made at the bank row the keys are on when that is empty, and
+// else at the section's first empty row.
+async function newBank() {
+    const empty = (row) => !banks.has(shown.section << 7 | row);
+    const row = !shown.rows && empty(shown.bank & 0x7F)
+                        ? shown.bank & 0x7F
+                        : bankLines.findIndex((_, number) => empty(number));
+    if (row >= 0) {
+        const cell = {bank: shown.section << 7 | row};
+        turnToCell(cell);
+        const name = await type(cell, "");
+        if (name) {
+            await perform(NEW_BANK, wire(cell), name);
+        }
+    }
+}
+
+// F2 and a double click name the cell, an empty one too: an empty bank row
+// becomes a bank, and an empty row of a bank takes the channel's sound.
+const nameCell = () =>
+        nameAt(at()) ? rename() : isRow(at()) ? saveHere() : newBank();
+
+// A preset or a bank goes to another row: moved or copied, onto what is
+// at the row or before it. Replacing asks first.
+async function transfer(from, to, {copy, landing}) {
+    if (landing === REPLACE &&
+        (same(from, to) ||
+         nameAt(to) && !await ask(`Replace ${called(to)} with ${
+                               called(from)}?`,
+                                  "Replace"))) {
+        return;
+    }
+    const op = !isRow(from) ? MOVE_BANK : copy ? COPY : MOVE;
+    if (await perform(op, [landing, ...wire(from), ...wire(to)])) {
+        if (!copy) {
+            clip = undefined;
+        }
+        turnToCell(to);
+    }
+}
+
+function keep(cut) {
+    clip = {cell: at(), cut};
+    drawManager();
+}
+
+const paste = (landing) =>
+        transfer(clip.cell, at(), {copy: !clip.cut, landing});
+
+// What was cut or copied can go to the cell: a preset to a row, a bank to
+// a bank row, while it is still where it was taken from.
+const pasteable = (cell) =>
+        clip !== undefined && isRow(clip.cell) === isRow(cell) &&
+        nameAt(clip.cell) !== "";
+
+async function clear() {
+    const cell = at();
+    const lost = isRow(cell) ? "Its file is deleted."
+                             : `Its folder is deleted, with the ${
+                                       banks.get(cell.bank)
+                                               .count} presets in it.`;
+    if (await ask(`Clear ${called(cell)}? ${lost}`, "Clear")) {
+        await perform(isRow(cell) ? CLEAR : CLEAR_BANK, wire(cell));
+    }
+}
+
+// The manager's edits: each a button of the toolbar, and most a key.
+// `able` says whether it can be done at the cell the keys are on.
+const ACTIONS = [
+    {
+        label: "Load",
+        keys: ["Enter"],
+        able: (cell) => isRow(cell) && nameAt(cell) !== "",
+        run: () => choose(at()),
+    },
+    {label: "Save here", keys: ["s"], command: true, able: isRow, run: saveHere},
+    {
+        label: "Rename",
+        keys: ["F2"],
+        able: (cell) => nameAt(cell) !== "",
+        run: rename,
+    },
+    {label: "New bank", able: () => true, run: newBank},
+    {
+        label: "Cut",
+        keys: ["x"],
+        command: true,
+        able: (cell) => nameAt(cell) !== "",
+        run: () => keep(true),
+    },
+    {
+        label: "Copy",
+        keys: ["c"],
+        command: true,
+        able: (cell) => isRow(cell) && nameAt(cell) !== "",
+        run: () => keep(false),
+    },
+    {
+        label: "Paste",
+        keys: ["v"],
+        command: true,
+        able: pasteable,
+        run: () => paste(REPLACE),
+    },
+    {
+        label: "Insert",
+        keys: ["v"],
+        command: true,
+        shift: true,
+        able: pasteable,
+        run: () => paste(INSERT),
+    },
+    {
+        label: "Clear",
+        keys: ["Delete", "Backspace"],
+        able: (cell) => nameAt(cell) !== "",
+        run: clear,
+    },
+];
+
+// A key as the legend prints it, with the Apple keys' signs on an Apple
+// computer.
+function printed({keys: [key], command, shift}) {
+    const held = [command && (APPLE ? "\u2318" : "Ctrl"), shift && "Shift"]
+                         .filter(Boolean);
+    const name = key.length === 1 ? key.toUpperCase() : key;
+    return [...held, name].join(APPLE && !shift ? "" : "+");
+}
+
+ACTIONS.forEach((action, number) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.value = number;
+    button.textContent = action.label;
+    if (action.keys) {
+        button.title = printed(action);
+    }
+    button.addEventListener("click", action.run);
+    manager.querySelector(".toolbar").append(button);
+});
+
+// The legend: the keys of the edits, and what the pointer and the arrows
+// do.
+const LEGEND = [
+    ...ACTIONS.filter((action) => action.keys)
+            .map((action) => [printed(action), action.label]),
+    ["Double click", "Rename, or name an empty row"],
+    ["Drag", "Move"],
+    [`${APPLE ? "Option" : "Ctrl"} + drag`, "Copy"],
+    ["Shift + drag", "Insert"],
+    ["\u2191 \u2193  Page Up  Page Down", "Row"],
+    ["Home  End", "First row, last row"],
+    ["\u2190 \u2192", "Banks, presets"],
+    ["Escape", "Close"],
+];
+for (const [key, does] of LEGEND) {
+    const entry = clone("shortcut");
+    entry.querySelector("dt").textContent = key;
+    entry.querySelector("dd").textContent = does;
+    manager.querySelector(".legend dl").append(entry);
+}
+
+// The rows a table shows at once but one, which Page Up and Page Down step
+// by.
+const page = () => Math.max(
+        1, Math.floor(bankTable.clientHeight / bankLines[0].offsetHeight) - 1);
+
+function step(rows) {
+    const from = shown.rows ? shown.program : shown.bank & 0x7F;
+    const row = Math.min(ROWS - 1, Math.max(0, from + rows));
+    turnToCell(shown.rows ? {bank: shown.bank, program: row}
+                          : {bank: shown.section << 7 | row});
+}
+
+const STEPS = {
+    ArrowUp: () => step(-1),
+    ArrowDown: () => step(1),
+    PageUp: () => step(-page()),
+    PageDown: () => step(page()),
+    Home: () => step(-ROWS),
+    End: () => step(ROWS),
+    ArrowLeft: () => turnToCell({bank: shown.bank}),
+    ArrowRight() {
+        if (banks.has(shown.bank)) {
+            turnToCell({bank: shown.bank, program: shown.program});
+        }
+    },
+    F2: nameCell,
+};
+
+// The keys. Those with Command or Ctrl act wherever the keyboard is in the
+// manager; the plain ones in the tables alone, where a button's or a
+// tab's own keys are not in the way. A name being typed keeps its keys.
+manager.addEventListener("keydown", (event) => {
+    if (drag) {
+        if (event.key === "Escape") {
+            event.preventDefault(); // which would close the manager
+            drop(event);
+        } else {
+            heed(event);
+        }
+        return;
+    }
+    if (event.target.matches("input") || busy) {
+        return;
+    }
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    const inTable = event.target.closest(".table") !== null;
+    const action = ACTIONS.find(
+            (action) => action.keys?.includes(key) &&
+                        Boolean(action.command) === event[COMMAND] &&
+                        Boolean(action.shift) === event.shiftKey);
+    // F2 is among the steps: it names an empty cell too, which Rename's
+    // button does not.
+    if (inTable && key in STEPS && !event[COMMAND]) {
+        event.preventDefault();
+        STEPS[key]();
+    } else if (action && (action.command || inTable)) {
+        event.preventDefault();
+        if (action.able(at())) {
+            action.run();
+        }
+    }
+});
+manager.addEventListener("keyup", (event) => {
+    if (drag) {
+        heed(event);
+    }
+});
+
+manager.addEventListener("dblclick", (event) => {
+    if (cellOf(event.target) && !event.target.matches("input") && !busy) {
+        nameCell();
+    }
+});
+
+// The keyboard came to a cell by Tab: the keys act on it.
+manager.addEventListener("focusin", (event) => {
+    const cell = cellOf(event.target);
+    if (cell && event.target.matches(".title") && !same(cell, at())) {
+        turnToCell(cell);
+    }
+});
+
+sections.addEventListener("change", () => {
+    shown.section = Number(sections.elements.section.value);
+    // The section's first bank, or its first row when it has none.
+    shown.bank = Math.min(shown.section << 7 | ROWS - 1,
+                          ...[...banks.keys()].filter(
+                                  (number) =>
+                                          sectionOf(number) === shown.section));
+    shown.rows = false;
+    drawManager();
+});
+
+// A drag of a row to another: a move, a copy with the copying key held,
+// and an insert with Shift held, as in a spreadsheet. The pointer's own
+// events carry it, which tell the keys held in every browser.
+const DRAG_START = 4; // pixels the pointer travels before a press is a drag
+let drag;             // {cell, x, y} from the press; a timer once it drags
+
+// The keys held say what the drop will do.
+function heed(event) {
+    drag.copy = isRow(drag.cell) && event[COPYING];
+    drag.landing = event.shiftKey ? INSERT : REPLACE;
+    aim();
+}
+
+// The line under the pointer is where the drop goes, when it is of the
+// dragged cell's kind.
+function aim() {
+    const over = cellOf(document.elementFromPoint(drag.x, drag.y));
+    drag.target = over && isRow(over) === isRow(drag.cell) ? over : undefined;
+    manager.querySelector("[data-drop]")?.removeAttribute("data-drop");
+    if (drag.target) {
+        lineOf(drag.target).dataset.drop =
+                drag.landing === INSERT ? "insert" : "replace";
+    }
+    manager.dataset.drag = drag.copy ? "copy" : "move";
+}
+
+// Near a table's upper or lower edge the table scrolls under the pointer.
+function scrollUnder() {
+    const table = document.elementFromPoint(drag.x, drag.y)?.closest(".table");
+    if (table) {
+        const {top, bottom} = table.getBoundingClientRect();
+        const line = bankLines[0].offsetHeight;
+        table.scrollTop += drag.y < top + line     ? -line
+                           : drag.y > bottom - line ? line
+                                                    : 0;
+        aim();
+    }
+}
+
+// The drag ends: with the pointer's release over a line, in a transfer.
+function drop(event) {
+    const {cell, target, copy, landing, timer} = drag;
+    clearInterval(timer);
+    drag = undefined;
+    manager.querySelector("[data-drop]")?.removeAttribute("data-drop");
+    delete manager.dataset.drag;
+    if (timer !== undefined && target && event.type === "pointerup") {
+        transfer(cell, target, {copy, landing});
+    }
+}
+
+manager.addEventListener("pointerdown", (down) => {
+    const cell = cellOf(down.target);
+    if (cell && down.button === 0 && !down.target.matches("input") && !busy) {
+        turnToCell(cell);
+        if (nameAt(cell)) {
+            drag = {cell, x: down.clientX, y: down.clientY};
+        }
+    }
+});
+// The press on a line moves the keyboard to its cell and nowhere else.
+manager.addEventListener("mousedown", (down) => {
+    if (cellOf(down.target) && !down.target.matches("input")) {
+        down.preventDefault();
+    }
+});
+manager.addEventListener("pointermove", (move) => {
+    if (!drag) {
+        return;
+    }
+    if (drag.timer === undefined) {
+        if (Math.hypot(move.clientX - drag.x, move.clientY - drag.y) <
+            DRAG_START) {
+            return;
+        }
+        manager.setPointerCapture(move.pointerId);
+        drag.timer = setInterval(scrollUnder, 50);
+    }
+    drag.x = move.clientX;
+    drag.y = move.clientY;
+    heed(move);
+});
+manager.addEventListener("pointerup", (up) => drag && drop(up));
+manager.addEventListener("pointercancel", (cancel) => drag && drop(cancel));
+
+// The manager opens on what the channel holds, or where it was left.
+function manage() {
+    const own = programs[channel];
+    manager.showModal();
+    turnToCell(own && banks.has(own.bank) && SECTIONS.has(sectionOf(own.bank))
+                       ? own
+                       : at());
+}
+
+document.getElementById("manage").addEventListener("click", manage);
+manager.querySelector("[name=close]")
+        .addEventListener("click", () => manager.close());
+
+// Save, on the part's page: the channel's sound goes back to the preset it
+// holds, after a question. A channel that holds none has nothing to
+// replace, and its sound is saved in the manager, at a row chosen there.
+const saveButton = document.getElementById("save");
+const SAVED_SHOWN_MS = 1500;
+
+async function saveOwn() {
+    const own = programs[channel];
+    if (!own || !nameAt(own)) {
+        manage();
+    } else if (await ask(`Replace ${called(own)}?`, "Replace")) {
+        const {fault, words} =
+                await edit(SAVE, [channel, ...wire(own)], nameAt(own));
+        if (fault) {
+            ask(words);
+        } else {
+            saveButton.textContent = "Saved";
+            setTimeout(() => { saveButton.textContent = "Save"; },
+                       SAVED_SHOWN_MS);
+        }
+    }
+}
+
+saveButton.addEventListener("click", saveOwn);
+// The save key, where the browser would save the page.
+document.addEventListener("keydown", (event) => {
+    if (event.key.toLowerCase() === "s" && event[COMMAND] && !manager.open) {
+        event.preventDefault();
+        if (!asking.open && !surface.inert) {
+            saveOwn();
+        }
+    }
+});
 
 // ---- the part's curves -----------------------------------------------------
 
