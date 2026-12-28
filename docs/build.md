@@ -80,7 +80,7 @@ on the socket marked `COM` and do not move.
   `ws://10.98.76.54/midi` is the synth's MIDI port for a panel in a browser:
   binary frames of whole MIDI messages, four panels at once
   (`tools/lab/websocket_midi_pass.py` is the pass over it).
-- **A sound card** (USB Audio 1.0, the class driver every system has): two
+- **A sound card** (USB Audio 2.0, a 48 kHz clock source and 16-bit stereo each way): two
   channels of 16 bits at 48 kHz each way. Recording from it gives the synth's
   output; what is played to it comes out of the synth's outputs with the
   synth's own sound, through the master limiter. The synth's sample clock
@@ -89,8 +89,7 @@ on the socket marked `COM` and do not move.
   console's `usbaudio` counts the frames. The playback holds 112 frames
   between the two clocks, which is what the bus's rules let a packet come
   late by and no more; its output latency, from a frame's arrival to the
-  synth's outputs, is 3.7 ms, and its descriptor states a delay of 4
-  frames of the bus.
+  synth's outputs, is 3.7 ms.
 
 The synth presents as `Model 1` under `cafe:4015`, TinyUSB's example vendor
 and a made-up product number: a prototype identity, so that nobody mistakes

@@ -11,7 +11,7 @@
 //   interface 2, 3     CDC-NCM, a network adapter: a notification endpoint
 //                      and a 64-byte bulk endpoint each way
 //                      (usb_network.cpp)
-//   interface 4, 5, 6  Audio 1.0, a stereo sound card: audio control, the
+//   interface 4, 5, 6  Audio 2.0, a stereo sound card: audio control, the
 //                      playback stream and the capture stream, an
 //                      isochronous endpoint each (usb_audio.cpp)
 //
@@ -19,7 +19,7 @@
 // Linux, macOS and Windows 11 bind it with nothing installed.
 //
 // The audio function is TinyUSB's own full-speed headset
-// (examples/device/uac2_headset, its Audio 1.0 descriptor) without the
+// (examples/device/uac2_headset, its Audio 2.0 descriptor) without the
 // volume unit and with two channels each way: the playback endpoint is
 // adaptive and the capture endpoint asynchronous, so neither needs a
 // feedback endpoint. The computer sends playback at its own clock's rate
@@ -82,6 +82,7 @@ enum : uint8_t {
     terminal_playback_speaker,
     terminal_capture_line,
     terminal_capture_stream,
+    terminal_clock = audio_clock_entity,
 };
 
 // A terminal type TinyUSB's audio.h has no name for: a line connector (USB
@@ -89,7 +90,7 @@ enum : uint8_t {
 constexpr uint16_t terminal_type_line_connector = 0x0603;
 
 constexpr uint16_t stereo =
-        AUDIO10_CHANNEL_CONFIG_LEFT_FRONT | AUDIO10_CHANNEL_CONFIG_RIGHT_FRONT;
+        AUDIO20_CHANNEL_CONFIG_FRONT_LEFT | AUDIO20_CHANNEL_CONFIG_FRONT_RIGHT;
 
 // A stream's endpoint is isochronous, and its attributes say whose clock
 // paces it: the computer's for the playback, the synth's for the capture.
@@ -101,32 +102,36 @@ constexpr uint8_t isochronous_asynchronous =
         | static_cast<uint8_t>(TUSB_ISO_EP_ATT_ASYNCHRONOUS);
 
 // One streaming interface: its idle setting without an endpoint, and its
-// one stream. `delay` is what the function adds to the stream, in frames of
-// the bus.
+// one stream.
 #define AUDIO_STREAM_LENGTH                                                    \
-    (TUD_AUDIO10_DESC_STD_AS_LEN + TUD_AUDIO10_DESC_STD_AS_LEN                 \
-     + TUD_AUDIO10_DESC_CS_AS_INT_LEN + TUD_AUDIO10_DESC_TYPE_I_FORMAT_LEN(1)  \
-     + TUD_AUDIO10_DESC_STD_AS_ISO_EP_LEN + TUD_AUDIO10_DESC_CS_AS_ISO_EP_LEN)
-#define AUDIO_STREAM(interface, terminal, delay, endpoint, attributes)         \
-    TUD_AUDIO10_DESC_STD_AS_INT(interface, 0, 0, 0),                           \
-            TUD_AUDIO10_DESC_STD_AS_INT(interface, 1, 1, 0),                   \
-            TUD_AUDIO10_DESC_CS_AS_INT(terminal, delay,                        \
-                                       AUDIO10_DATA_FORMAT_TYPE_I_PCM),        \
-            TUD_AUDIO10_DESC_TYPE_I_FORMAT(                                    \
-                    usb_audio::channel_count, sizeof(usb_audio::Sample),       \
-                    8 * sizeof(usb_audio::Sample), usb_audio::sample_rate_hz), \
-            TUD_AUDIO10_DESC_STD_AS_ISO_EP(endpoint, attributes,               \
-                                           usb_audio::packet_bytes_max, 1, 0), \
-            TUD_AUDIO10_DESC_CS_AS_ISO_EP(                                     \
-                    AUDIO10_CS_AS_ISO_DATA_EP_ATT_SAMPLING_FRQ,                \
-                    AUDIO10_CS_AS_ISO_DATA_EP_LOCK_DELAY_UNIT_MILLISEC, 1)
+    (2 * TUD_AUDIO20_DESC_STD_AS_LEN + TUD_AUDIO20_DESC_CS_AS_INT_LEN          \
+     + TUD_AUDIO20_DESC_TYPE_I_FORMAT_LEN + TUD_AUDIO20_DESC_STD_AS_ISO_EP_LEN \
+     + TUD_AUDIO20_DESC_CS_AS_ISO_EP_LEN)
+#define AUDIO_STREAM(interface, terminal, endpoint, attributes)                \
+    TUD_AUDIO20_DESC_STD_AS_INT(interface, 0, 0, 0),                           \
+            TUD_AUDIO20_DESC_STD_AS_INT(interface, 1, 1, 0),                   \
+            TUD_AUDIO20_DESC_CS_AS_INT(terminal, AUDIO20_CTRL_NONE,            \
+                                       AUDIO20_FORMAT_TYPE_I,                  \
+                                       AUDIO20_DATA_FORMAT_TYPE_I_PCM,         \
+                                       usb_audio::channel_count, stereo, 0),   \
+            TUD_AUDIO20_DESC_TYPE_I_FORMAT(sizeof(usb_audio::Sample),          \
+                                           8 * sizeof(usb_audio::Sample)),     \
+            TUD_AUDIO20_DESC_STD_AS_ISO_EP(endpoint, attributes,               \
+                                           usb_audio::packet_bytes_max, 1),    \
+            TUD_AUDIO20_DESC_CS_AS_ISO_EP(                                     \
+                    AUDIO20_CS_AS_ISO_DATA_EP_ATT_NON_MAX_PACKETS_OK,          \
+                    AUDIO20_CTRL_NONE,                                         \
+                    AUDIO20_CS_AS_ISO_DATA_EP_LOCK_DELAY_UNIT_UNDEFINED, 0)
 
-constexpr uint16_t audio_terminals_length =
-        2
-        * (TUD_AUDIO10_DESC_INPUT_TERM_LEN + TUD_AUDIO10_DESC_OUTPUT_TERM_LEN);
+constexpr uint16_t audio_controls_length =
+        TUD_AUDIO20_DESC_CLK_SRC_LEN
+        + 2
+                  * (TUD_AUDIO20_DESC_INPUT_TERM_LEN
+                     + TUD_AUDIO20_DESC_OUTPUT_TERM_LEN);
 constexpr uint16_t audio_length =
-        TUD_AUDIO10_DESC_STD_AC_LEN + TUD_AUDIO10_DESC_CS_AC_LEN(2)
-        + audio_terminals_length + 2 * AUDIO_STREAM_LENGTH;
+        TUD_AUDIO20_DESC_IAD_LEN + TUD_AUDIO20_DESC_STD_AC_LEN
+        + TUD_AUDIO20_DESC_CS_AC_LEN + audio_controls_length
+        + 2 * AUDIO_STREAM_LENGTH;
 
 enum : uint8_t {
     string_language = 0,
@@ -155,26 +160,28 @@ const uint8_t configuration_descriptor[] = {
                 interface_network_control, string_network,
                 string_host_hardware_address, endpoint_network_notification, 64,
                 endpoint_network_out, endpoint_network_in, 64, CFG_TUD_NET_MTU),
-        TUD_AUDIO10_DESC_STD_AC(interface_audio_control, 0, 0),
-        TUD_AUDIO10_DESC_CS_AC(0x0100, audio_terminals_length,
-                               interface_audio_playback,
-                               interface_audio_capture),
-        TUD_AUDIO10_DESC_INPUT_TERM(terminal_playback_stream,
-                                    AUDIO_TERM_TYPE_USB_STREAMING, 0,
-                                    usb_audio::channel_count, stereo, 0, 0),
-        TUD_AUDIO10_DESC_OUTPUT_TERM(terminal_playback_speaker,
-                                     AUDIO_TERM_TYPE_OUT_GENERIC_SPEAKER, 0,
-                                     terminal_playback_stream, 0),
-        TUD_AUDIO10_DESC_INPUT_TERM(terminal_capture_line,
-                                    terminal_type_line_connector, 0,
-                                    usb_audio::channel_count, stereo, 0, 0),
-        TUD_AUDIO10_DESC_OUTPUT_TERM(terminal_capture_stream,
-                                     AUDIO_TERM_TYPE_USB_STREAMING, 0,
-                                     terminal_capture_line, 0),
+        TUD_AUDIO20_DESC_IAD(interface_audio_control, 3, 0),
+        TUD_AUDIO20_DESC_STD_AC(interface_audio_control, 0, 0),
+        TUD_AUDIO20_DESC_CS_AC(0x0200, AUDIO20_FUNC_HEADSET,
+                               audio_controls_length, AUDIO20_CTRL_NONE),
+        TUD_AUDIO20_DESC_CLK_SRC(
+                terminal_clock, AUDIO20_CLOCK_SOURCE_ATT_INT_FIX_CLK,
+                AUDIO20_CTRL_R << AUDIO20_CLOCK_SOURCE_CTRL_CLK_FRQ_POS, 0, 0),
+        TUD_AUDIO20_DESC_INPUT_TERM(
+                terminal_playback_stream, AUDIO_TERM_TYPE_USB_STREAMING, 0,
+                terminal_clock, usb_audio::channel_count, stereo, 0, 0, 0),
+        TUD_AUDIO20_DESC_OUTPUT_TERM(
+                terminal_playback_speaker, AUDIO_TERM_TYPE_OUT_GENERIC_SPEAKER,
+                0, terminal_playback_stream, terminal_clock, 0, 0),
+        TUD_AUDIO20_DESC_INPUT_TERM(
+                terminal_capture_line, terminal_type_line_connector, 0,
+                terminal_clock, usb_audio::channel_count, stereo, 0, 0, 0),
+        TUD_AUDIO20_DESC_OUTPUT_TERM(
+                terminal_capture_stream, AUDIO_TERM_TYPE_USB_STREAMING, 0,
+                terminal_capture_line, terminal_clock, 0, 0),
         AUDIO_STREAM(interface_audio_playback, terminal_playback_stream,
-                     usb_audio::output_delay_frames, endpoint_audio_playback,
-                     isochronous_adaptive),
-        AUDIO_STREAM(interface_audio_capture, terminal_capture_stream, 1,
+                     endpoint_audio_playback, isochronous_adaptive),
+        AUDIO_STREAM(interface_audio_capture, terminal_capture_stream,
                      endpoint_audio_capture, isochronous_asynchronous),
 };
 static_assert(sizeof(configuration_descriptor) == configuration_length,

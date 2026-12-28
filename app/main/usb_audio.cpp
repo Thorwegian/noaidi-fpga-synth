@@ -107,10 +107,12 @@ std::atomic<uint32_t> packet_count{0};
 
 // The one sampling frequency, as an endpoint's control carries it: three
 // bytes, the low one first.
-constexpr std::array<uint8_t, 3> sampling_frequency = {
+// The one sampling frequency, as UAC 2.0 carries it: four bytes, little endian.
+constexpr std::array<uint8_t, 4> sampling_frequency = {
         static_cast<uint8_t>(sample_rate_hz),
         static_cast<uint8_t>(sample_rate_hz >> 8),
         static_cast<uint8_t>(sample_rate_hz >> 16),
+        static_cast<uint8_t>(sample_rate_hz >> 24),
 };
 
 int cmd_usbaudio(int argc, char **argv) {
@@ -257,29 +259,55 @@ extern "C" bool tud_audio_rx_done_isr(uint8_t rhport, uint16_t n_bytes_received,
     return true;
 }
 
-// An endpoint's sampling frequency. There is one, so the computer may set
-// it and read it, and nothing changes.
-extern "C" bool tud_audio_set_req_ep_cb(uint8_t rhport,
-                                        tusb_control_request_t const *request,
-                                        uint8_t *data) {
+// UAC 2.0 carries the sampling frequency on the clock source entity. The
+// computer may read it (and its range) and may set the value it already has;
+// nothing changes.
+extern "C" bool tud_audio_set_req_entity_cb(
+        uint8_t rhport, tusb_control_request_t const *request, uint8_t *data) {
     (void) rhport;
-    return tu_u16_high(request->wValue) == AUDIO10_EP_CTRL_SAMPLING_FREQ
-           && request->bRequest == AUDIO10_CS_REQ_SET_CUR
+    return tu_u16_high(request->wIndex) == usb_device::audio_clock_entity
+           && tu_u16_high(request->wValue) == AUDIO20_CS_CTRL_SAM_FREQ
+           && request->bRequest == AUDIO20_CS_REQ_CUR
            && request->wLength == sampling_frequency.size()
            && std::equal(sampling_frequency.begin(), sampling_frequency.end(),
                          data);
 }
 
-extern "C" bool tud_audio_get_req_ep_cb(uint8_t rhport,
-                                        tusb_control_request_t const *request) {
-    if (tu_u16_high(request->wValue) != AUDIO10_EP_CTRL_SAMPLING_FREQ
-        || request->bRequest != AUDIO10_CS_REQ_GET_CUR) {
+extern "C" bool
+tud_audio_get_req_entity_cb(uint8_t rhport,
+                            tusb_control_request_t const *request) {
+    if (tu_u16_high(request->wIndex) != usb_device::audio_clock_entity) {
         return false;
     }
-    std::array<uint8_t, 3> answer = sampling_frequency;
-    return tud_audio_buffer_and_schedule_control_xfer(
-            rhport, request, answer.data(),
-            static_cast<uint16_t>(answer.size()));
+    const uint8_t control = tu_u16_high(request->wValue);
+    if (control == AUDIO20_CS_CTRL_SAM_FREQ
+        && request->bRequest == AUDIO20_CS_REQ_CUR) {
+        std::array<uint8_t, 4> answer = sampling_frequency;
+        return tud_audio_buffer_and_schedule_control_xfer(
+                rhport, request, answer.data(),
+                static_cast<uint16_t>(answer.size()));
+    }
+    if (control == AUDIO20_CS_CTRL_SAM_FREQ
+        && request->bRequest == AUDIO20_CS_REQ_RANGE) {
+        // wNumSubRanges, then the one subrange: MIN, MAX and RES.
+        std::array<uint8_t, 14> range = {1, 0};
+        std::copy(sampling_frequency.begin(), sampling_frequency.end(),
+                  range.begin() + 2);
+        std::copy(sampling_frequency.begin(), sampling_frequency.end(),
+                  range.begin() + 6);
+        const uint16_t length = request->wLength < range.size()
+                                        ? request->wLength
+                                        : static_cast<uint16_t>(range.size());
+        return tud_audio_buffer_and_schedule_control_xfer(rhport, request,
+                                                          range.data(), length);
+    }
+    if (control == AUDIO20_CS_CTRL_CLK_VALID
+        && request->bRequest == AUDIO20_CS_REQ_CUR) {
+        uint8_t valid = 1;
+        return tud_audio_buffer_and_schedule_control_xfer(rhport, request,
+                                                          &valid, 1);
+    }
+    return false;
 }
 
 // ── The API ────────────────────────────────────────────────────────

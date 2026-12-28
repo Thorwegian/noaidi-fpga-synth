@@ -366,7 +366,7 @@ drives UART2's.
 **The USB device.** `usb_device` puts the synth on the socket marked `USB` as
 one device with three functions, TinyUSB under esp_tinyusb (`usb_device.cpp`):
 a MIDI 1.0 port and a network adapter (CDC-NCM), each with a 64-byte bulk
-endpoint each way, and a stereo sound card (Audio 1.0) with an isochronous
+endpoint each way, and a stereo sound card (Audio 2.0) with an isochronous
 endpoint each way. The device is installed before the engine link is built, so
 a host sees it in the first second whatever state the gateware is in.
 
@@ -450,10 +450,10 @@ The output latency, from a frame's arrival to the synth's outputs, is those
 frames and what follows them: the return's ring, which the task fills three
 chunks (1 ms) before the bus sends them, and the gateware's change of rate
 from 48 to 96 kHz, whose half-band FIR delays by 31 of its samples
-(0.32 ms). That is 3.7 ms, and the playback's streaming interface states it
-as its delay, 4 frames of the bus (`bDelay`, USB Device Class Definition
-for Audio Devices 1.0, 3.4), where the capture's states the one frame every
-function has.
+(0.32 ms). That is 3.7 ms. USB Audio 2.0 carries no delay field in the streaming
+descriptors: the control interface holds one fixed 48 kHz internal clock
+source, and the computer reads that frequency from the clock source entity
+and may set it to the same value.
 
 The console's `usbaudio` counts the frames lost and made up, the times the
 playback ran out and the chunks thrown away. It also shows what

@@ -29,6 +29,9 @@ enum Interface : uint8_t {
     interface_count,
 };
 
+// The clock source entity in the audio control interface.
+inline constexpr uint8_t audio_clock_entity = 5;
+
 // Install the device stack and attach to the bus. Call once, after the MIDI
 // parser and the network interface exist: the host's first bytes go to them.
 void init();
