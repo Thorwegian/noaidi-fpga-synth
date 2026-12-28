@@ -4,7 +4,7 @@
 
 ![Three built Noaidi boards on a desk: the one on the left is switched on with its cables in, and two more lie beside it with their modules fitted](docs/images/three-boards.jpg)
 
-<a href="https://thj.no/synth/"><img src="docs/images/button-website-v5.png" width="177" height="48" alt="Official website"></a>
+<a href="https://noaidi.no/"><img src="docs/images/button-website-v5.png" width="177" height="48" alt="Official website"></a>
 
 A hardware **virtual analog synthesizer with a massive sound**, built
 from a [Sipeed Tang Nano 20K](https://wiki.sipeed.com/tang-nano-20k)
@@ -80,7 +80,7 @@ Elsewhere:
 
 - The circuit board:
   [noaidi-fpga-synth-kicad](https://github.com/Thorwegian/noaidi-fpga-synth-kicad).
-- The instrument: [thj.no/synth](https://thj.no/synth/).
+- The instrument: [noaidi.no](https://noaidi.no/).
 - Sipeed's pages for the Tang Nano 20K: [about](https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/nano-20k.html), [instructions](https://wiki.sipeed.com/hardware/en/tang/tang-nano-20k/example/unbox.html), [code examples](https://github.com/sipeed/TangNano-20K-example/).
 
 ## Questions
