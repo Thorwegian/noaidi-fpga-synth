@@ -401,12 +401,36 @@ frame more or fewer in a packet as TinyUSB's FIFO runs full or low. That
 FIFO holds four packets and aims at two: when it holds less than a packet
 TinyUSB sends an empty one, and when it is full a chunk written to it pushes
 its oldest frames out. `usbaudio` counts the packets by size and the frames
-pushed out. Playback
-arrives at the computer's rate, and nothing converts between the two: the
-frames that wait are kept inside a window (`PlaybackPacer` in
-`usb_audio_core.hpp`, tested on the host) by dropping a chunk when more than
-12 ms wait and by falling silent, until 6 ms wait again, when they run out.
-Each is heard, and the console's `usbaudio` counts both. It also shows what
+pushed out.
+
+Playback arrives at the computer's rate, which is some parts in a million
+off the synth's, so the frames that wait would slowly run out or pile up.
+They are held at a set number instead, 256, by making up or losing one
+frame at a time (`PlaybackPacer` and `Slide` in `usb_audio_core.hpp`, tested
+on the host):
+
+- **The fill** is what the pacer steers by: the frames in the FIFO and,
+  beside them, what the computer has made of its next packet since the last
+  one landed, from the two times. A packet brings 48 frames at once and the
+  bus takes 16 at a time, so the frames in the FIFO alone move in steps of
+  16; the fill moves by fractions of a frame.
+- **A slide** starts when the fill, smoothed over 128 chunks (43 ms), is
+  more than 2 frames from the mark and no slide is under way. For 256 frames
+  (5.3 ms) the playback is read between two neighbouring frames, a 256th
+  further along at every frame, and at the end it is a whole frame behind
+  (one frame fewer was read) or ahead (one more). There is no step in the
+  sound, and between slides the computer's frames pass as they are. One
+  slide after another mends 187 frames a second; a clock at the limit of
+  what USB allows (500 parts in a million) asks for 24.
+- **The start** is on the mark: the bus waits until the fill reaches it and
+  throws away what is over.
+- **What a slide cannot mend** is left as it was: with less than a chunk
+  and a frame waiting the bus falls silent and starts over, and with more
+  than the FIFO can hold two packets beyond, a chunk is thrown away. Each is
+  heard.
+
+The console's `usbaudio` counts the frames lost and made up, the times the
+playback ran out and the chunks thrown away. It also shows what
 the computer delivers, which is what the window has to take up: the
 playback's packets by size, the fewest and the most frames that waited when
 the bus took a chunk, the packets that came more than a frame and a half

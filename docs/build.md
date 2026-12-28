@@ -84,9 +84,9 @@ on the socket marked `COM` and do not move.
   channels of 16 bits at 48 kHz each way. Recording from it gives the synth's
   output; what is played to it comes out of the synth's outputs with the
   synth's own sound, through the master limiter. The synth's sample clock
-  and the computer's are two clocks and nothing converts between them yet,
-  so playback drops a third of a millisecond or falls silent for a few
-  milliseconds now and then; the console's `usbaudio` counts how often.
+  and the computer's are two clocks: the playback stays in step by making
+  up or losing a frame at a time, with no step in the sound, and the
+  console's `usbaudio` counts the frames.
 
 The synth presents as `Model 1` under `cafe:4015`, TinyUSB's example vendor
 and a made-up product number: a prototype identity, so that nobody mistakes

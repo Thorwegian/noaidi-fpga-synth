@@ -95,7 +95,10 @@ sixty a second that a surface's meter is sent
 - **The USB sound card:** `usbaudio` prints which of the two streams the
   computer has open, the frames each has carried, how many frames of
   playback wait, and the playback's underruns and drops: the times it ran
-  out and fell silent, and the times it threw a chunk away to keep up. For
+  out and fell silent, and the times it threw a chunk away because the FIFO
+  was nearly full. It prints how many frames the playback holds between
+  the computer's clock and the bus, and how many it has lost and made up,
+  one at a time, to stay in step with the computer. For
   each stream it prints the packets by their size (empty, 47, 48 or 49
   frames, another size) and the fewest and the most frames its FIFO held
   since `usbaudio` was last asked; for the capture also the frames its FIFO

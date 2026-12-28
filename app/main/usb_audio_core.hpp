@@ -7,16 +7,20 @@
 // computer records the synth's output and plays into its mix, 16 bits at
 // 48 kHz each way. This file holds what is arithmetic in that: the stream's
 // figures, a sample's way to and from the TDM bus's words, the pacing of
-// the playback, the sorting of packets by their size and what counts as a
-// late one.
+// the playback and the slide that keeps it in step with the computer's
+// clock, the sorting of packets by their size and what counts as a late
+// one.
 // usb_audio.cpp hands TinyUSB's bytes to it and
 // app/test/usb_audio_test.cpp runs it on the host.
 
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <span>
 
 namespace usb_audio {
 
@@ -108,43 +112,188 @@ constexpr int32_t mixed(int32_t wet, int32_t playback) {
     return static_cast<int32_t>(sum);
 }
 
-// The playback's pacing. The computer sends frames at its own clock's
-// 48 kHz and the bus takes them at the synth's, and nothing converts
-// between the two rates: the frames that wait between the two ends are
-// kept inside a window instead. The bus starts taking once `start_frames`
-// wait, falls silent and starts over when fewer than a chunk are left, and
-// drops a chunk's worth when more than `limit_frames` wait. Each of the two
+// ── The playback against the computer's clock ──────────────────────
+// The computer sends frames at its own clock's 48 kHz and the bus takes
+// them at the synth's. The two differ by some parts in a million, so the
+// frames that wait between the two ends would slowly run out or pile up.
+// They are held at a set number instead, by making up or losing one frame
+// at a time, each over a slide that leaves no step in the sound.
+
+// A slide: for `slide_frames` the playback is read between two neighbouring
+// frames, a little further from the newer one at every frame (to make a
+// frame up) or a little nearer to it (to lose one). At a slide's end the
+// read is a whole frame behind or ahead of where it was, and frames pass
+// as they are again. A slide is a multiple of the bus's chunk long and
+// starts with a chunk.
+constexpr int slide_shift          = 8;
+constexpr std::size_t slide_frames = std::size_t{1} << slide_shift;
+using Frame                        = std::array<Sample, channel_count>;
+
+class Slide {
+public:
+    constexpr bool under_way() const {
+        return step_ != 0;
+    }
+
+    // Starts making a frame up: the slide's last frame is the one before
+    // it over again, and one frame fewer is read.
+    constexpr void make_up() {
+        weight_ = 0;
+        step_   = 1;
+    }
+
+    // Starts losing a frame: `extra`, read from the FIFO beyond the
+    // chunks, takes the place of the frame played last.
+    constexpr void lose(const Frame &extra) {
+        previous_ = extra;
+        weight_   = static_cast<int32_t>(slide_frames);
+        step_     = -1;
+    }
+
+    // The frames the next chunk of `chunk_frames` needs from the FIFO.
+    constexpr std::size_t wanted(std::size_t chunk_frames) const {
+        const bool ends_here = weight_ + static_cast<int32_t>(chunk_frames)
+                               >= static_cast<int32_t>(slide_frames);
+        return step_ > 0 && ends_here ? chunk_frames - 1 : chunk_frames;
+    }
+
+    // Makes the chunk in place: `chunk` holds the `wanted()` frames read
+    // from the FIFO at its start, and is a whole chunk of sound after.
+    constexpr void render(std::span<Sample> chunk) {
+        if (!under_way()) {
+            std::copy(chunk.end() - channel_count, chunk.end(),
+                      previous_.begin());
+            return;
+        }
+        for (std::size_t at = 0; at + channel_count <= chunk.size();
+             at += channel_count) {
+            const std::span<Sample> frame = chunk.subspan(at, channel_count);
+            if (step_ > 0
+                && weight_ + 1 == static_cast<int32_t>(slide_frames)) {
+                // The made-up frame: nothing was read for it.
+                std::copy(previous_.begin(), previous_.end(), frame.begin());
+                weight_ = 0;
+                step_   = 0;
+                continue;
+            }
+            weight_ += step_;
+            for (std::size_t channel = 0; channel < channel_count; ++channel) {
+                const int32_t newer = frame[channel];
+                const int32_t older = previous_[channel];
+                previous_[channel]  = frame[channel];
+                frame[channel] =
+                        static_cast<Sample>(newer
+                                            + (((older - newer) * weight_
+                                                + (1 << (slide_shift - 1)))
+                                               >> slide_shift));
+            }
+            if (weight_ == 0) {
+                step_ = 0;
+            }
+        }
+    }
+
+    // The stream ended: the next one starts with no slide under way.
+    constexpr void stop() {
+        weight_ = 0;
+        step_   = 0;
+    }
+
+private:
+    Frame previous_{};   // the frame read last
+    int32_t weight_ = 0; // of the older frame, in 1/slide_frames
+    int32_t step_   = 0; // what the weight moves by at a frame
+};
+
+// The fill: the frames between the computer's clock and the bus, in
+// 1/256 frames. It is what waits in the FIFO and, beside it, what the
+// computer has made of its next packet since the last one landed: a packet
+// brings a millisecond's frames at once, and counted this way the fill
+// moves by fractions of a frame instead of by packets and chunks.
+constexpr int fill_shift    = 8;
+constexpr uint32_t frame_us = 1000; // a full-speed frame of the bus
+// What the computer makes in a microsecond, in 1/256 frames, times 2^16.
+constexpr uint32_t fill_per_us_16 = static_cast<uint32_t>(
+        ((static_cast<uint64_t>(sample_rate_hz) << (fill_shift + 16)) + 500'000)
+        / 1'000'000);
+
+constexpr int32_t fill(std::size_t waiting_frames, uint32_t since_packet_us) {
+    const uint32_t made_us =
+            since_packet_us < frame_us ? since_packet_us : frame_us;
+    return static_cast<int32_t>((waiting_frames << fill_shift)
+                                + ((made_us * fill_per_us_16) >> 16));
+}
+
+// The playback's pacing: what the bus does for each chunk. It starts once
+// the fill reaches the number of frames to hold, throwing away what is
+// over so that it starts on the mark. From then on the fill is smoothed
+// and compared with the mark, and when it is more than `band` away and no
+// slide is under way, a slide starts that brings it one frame back. Two
+// things are left for what a slide cannot mend: under a chunk and a frame
+// the bus falls silent and starts over (an underrun), and above
+// `limit_frames` a chunk's worth is thrown away (a drop). Each of the two
 // is heard, so both are counted.
 class PlaybackPacer {
 public:
-    enum class Step : uint8_t {
-        silence,       // nothing is taken; the chunk is silent
-        play,          // the chunk's frames are taken
-        drop_and_play, // a chunk's worth is thrown away, then the chunk taken
+    enum class Correction : uint8_t { none, make_up, lose };
+
+    struct Take {
+        bool play                  = false; // false: the chunk is silent
+        std::size_t discard_frames = 0;     // thrown away before the chunk
+        Correction slide           = Correction::none; // to start with it
     };
 
-    constexpr PlaybackPacer(std::size_t start_frames, std::size_t limit_frames)
-        : start_frames_(start_frames), limit_frames_(limit_frames) {}
+    // How far the smoothed fill may be from the mark before a slide
+    // starts, and over how many chunks it is smoothed (2 to this power).
+    static constexpr int32_t band     = 2 << fill_shift;
+    static constexpr int smooth_shift = 7;
+
+    constexpr PlaybackPacer(std::size_t hold_frames, std::size_t limit_frames)
+        : hold_frames_(hold_frames), limit_frames_(limit_frames) {}
 
     // What the bus does for the chunk of `chunk_frames` that is due, with
-    // `waiting_frames` sent by the computer and not yet taken.
-    constexpr Step step(std::size_t waiting_frames, std::size_t chunk_frames) {
+    // `waiting_frames` in the FIFO, the last packet `since_packet_us` old
+    // and a slide under way or not.
+    constexpr Take step(std::size_t waiting_frames, uint32_t since_packet_us,
+                        std::size_t chunk_frames, bool sliding) {
+        const int32_t mark = static_cast<int32_t>(hold_frames_ << fill_shift);
+        int32_t now        = fill(waiting_frames, since_packet_us);
+        Take take;
+        // A chunk, and the frame more that a slide may read.
+        const std::size_t needed_frames = chunk_frames + 1;
         if (!playing_) {
-            if (waiting_frames < start_frames_) {
-                return Step::silence;
+            if (now < mark || waiting_frames < needed_frames) {
+                return take;
             }
             playing_ = true;
+            take.discard_frames =
+                    std::min(static_cast<std::size_t>(now - mark) >> fill_shift,
+                             waiting_frames - needed_frames);
+            now -= static_cast<int32_t>(take.discard_frames << fill_shift);
+            smoothed_ = now << smooth_shift;
+        } else if (waiting_frames > limit_frames_) {
+            ++drops_;
+            take.discard_frames = chunk_frames;
+            now -= static_cast<int32_t>(chunk_frames << fill_shift);
+            smoothed_ -= static_cast<int32_t>(chunk_frames << fill_shift)
+                         << smooth_shift;
         }
-        if (waiting_frames < chunk_frames) {
+        if (waiting_frames < take.discard_frames + needed_frames) {
             playing_ = false;
             ++underruns_;
-            return Step::silence;
+            return Take{};
         }
-        if (waiting_frames > limit_frames_) {
-            ++drops_;
-            return Step::drop_and_play;
+        take.play = true;
+        smoothed_ += now - (smoothed_ >> smooth_shift);
+        const int32_t error = (smoothed_ >> smooth_shift) - mark;
+        if (!sliding && error > band) {
+            take.slide = Correction::lose;
+            ++lost_;
+        } else if (!sliding && error < -band) {
+            take.slide = Correction::make_up;
+            ++made_up_;
         }
-        return Step::play;
+        return take;
     }
 
     // The computer closed the stream: the next one starts from silence, and
@@ -156,19 +305,32 @@ public:
     constexpr bool playing() const {
         return playing_;
     }
+    constexpr std::size_t hold_frames() const {
+        return hold_frames_;
+    }
     constexpr uint32_t underruns() const {
         return underruns_;
     }
     constexpr uint32_t drops() const {
         return drops_;
     }
+    // The frames lost and made up by slides.
+    constexpr uint32_t lost() const {
+        return lost_;
+    }
+    constexpr uint32_t made_up() const {
+        return made_up_;
+    }
 
 private:
-    std::size_t start_frames_;
+    std::size_t hold_frames_;
     std::size_t limit_frames_;
     bool playing_       = false;
+    int32_t smoothed_   = 0; // the fill, times 2^smooth_shift
     uint32_t underruns_ = 0;
     uint32_t drops_     = 0;
+    uint32_t lost_      = 0;
+    uint32_t made_up_   = 0;
 };
 
 } // namespace usb_audio

@@ -9,13 +9,14 @@
 // as that FIFO runs full or low. This file is what stands between those two
 // FIFOs and the TDM task, and the class's callbacks.
 //
-// Nothing converts between the computer's rate and the synth's yet, so the
-// playback is paced by dropping and waiting (PlaybackPacer,
-// usb_audio_core.hpp): the console's `usbaudio` counts both. It counts the
-// capture's packets by their size too, and the frames the capture's FIFO
-// lost: a click in a recording is one of the two, or it is not the synth's.
-// Of the playback it shows what the computer delivers: its packets by
-// their size, the late ones, and how few and how many frames waited.
+// The playback is kept in step with the computer's clock by making up or
+// losing a frame at a time (PlaybackPacer and Slide, usb_audio_core.hpp),
+// and falls silent or drops a chunk only when that cannot mend it: the
+// console's `usbaudio` counts all four. It counts the capture's packets by
+// their size too, and the frames the capture's FIFO lost: a click in a
+// recording is one of the two, or it is not the synth's. Of the playback
+// it shows what the computer delivers: its packets by their size, the late
+// ones, and how few and how many frames waited.
 
 #include "usb_audio.hpp"
 
@@ -40,22 +41,22 @@ using namespace usb_audio;
 static_assert(CFG_TUD_AUDIO_FUNC_1_EP_IN_SZ_MAX == packet_bytes_max);
 static_assert(CFG_TUD_AUDIO_FUNC_1_EP_OUT_SZ_MAX == packet_bytes_max);
 
-// The playback's window, in frames that wait in the class's FIFO: the bus
-// starts taking at 6 ms and drops above 12 ms. A packet arrives whole, 48
-// frames at once, and the bus takes 16 at a time, so the window is several
-// packets wide; the FIFO holds the window and a packet more.
-constexpr std::size_t frames_per_ms = sample_rate_hz / 1000;
-constexpr std::size_t start_frames  = 6 * frames_per_ms;
-constexpr std::size_t limit_frames  = 12 * frames_per_ms;
-static_assert(CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ
-              >= (limit_frames + packet_frames_max) * frame_bytes);
+// The playback's frames in the class's FIFO: the number held between the
+// computer's clock and the bus, and the number above which a chunk is
+// thrown away, which leaves the FIFO room for two packets more.
+constexpr std::size_t fifo_frames =
+        CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ / frame_bytes;
+constexpr std::size_t hold_frames  = 256;
+constexpr std::size_t limit_frames = fifo_frames - 2 * packet_frames_max;
+static_assert(hold_frames + 2 * packet_frames_max < limit_frames);
 
 // The streams the computer has open, set on TinyUSB's task.
 std::atomic<bool> playback_open{false};
 std::atomic<bool> capture_open{false};
 
 // The TDM task's own.
-PlaybackPacer pacer{start_frames, limit_frames};
+PlaybackPacer pacer{hold_frames, limit_frames};
+Slide slide;
 
 // The fewest and the most frames a FIFO held since the console last asked.
 // The TDM task notes, the console takes.
@@ -86,6 +87,8 @@ struct Status {
     std::atomic<uint32_t> waiting_frames{0};
     std::atomic<uint32_t> underruns{0};
     std::atomic<uint32_t> drops{0};
+    std::atomic<uint32_t> lost{0};
+    std::atomic<uint32_t> made_up{0};
     Extremes playback_waiting;
     PacketCounts playback_packets{};
     std::atomic<uint32_t> late_packets{0};
@@ -97,6 +100,12 @@ Status status;
 // The playback's packets as they come, for the time between two: set when
 // the computer opens the stream, whose first packet follows none.
 std::atomic<bool> first_packet{true};
+
+// When the playback's last packet landed, and how many have: the TDM task
+// reads the FIFO and this time as a pair, and the count tells it when a
+// packet came between the two readings.
+std::atomic<uint32_t> packet_us{0};
+std::atomic<uint32_t> packet_count{0};
 
 // The one sampling frequency, as an endpoint's control carries it: three
 // bytes, the low one first.
@@ -155,6 +164,10 @@ int cmd_usbaudio(int argc, char **argv) {
                                                               : "closed",
                 count(status.played_frames), count(status.waiting_frames),
                 count(status.underruns), count(status.drops));
+    std::printf("  its clock: %u frames held; %lu frames lost and %lu made "
+                "up to stay in step with the computer\n",
+                static_cast<unsigned>(hold_frames), count(status.lost),
+                count(status.made_up));
     print_packets(status.playback_packets);
     const Range playback_range = taken(status.playback_waiting);
     std::printf("  its FIFO: since this was last asked %lu to %lu frames of "
@@ -228,6 +241,8 @@ extern "C" bool tud_audio_rx_done_isr(uint8_t rhport, uint16_t n_bytes_received,
     const uint32_t now_us = static_cast<uint32_t>(esp_timer_get_time());
     const uint32_t gap_us = now_us - previous_us;
     previous_us           = now_us;
+    packet_us.store(now_us, std::memory_order_relaxed);
+    packet_count.fetch_add(1, std::memory_order_relaxed);
     if (first_packet.exchange(false, std::memory_order_relaxed)) {
         return true;
     }
@@ -298,25 +313,53 @@ bool playback(std::span<Sample> frames) {
     if (!playback_open.load(std::memory_order_relaxed)
         || !tud_audio_mounted()) {
         pacer.stop();
+        slide.stop();
         status.waiting_frames.store(0, std::memory_order_relaxed);
         return false;
     }
-    const std::size_t chunk_frames   = frames.size() / channel_count;
-    const std::size_t waiting_frames = tud_audio_available() / frame_bytes;
-    const uint16_t chunk_bytes     = static_cast<uint16_t>(frames.size_bytes());
-    const PlaybackPacer::Step step = pacer.step(waiting_frames, chunk_frames);
+    // The FIFO and the last packet's time, read with no packet between.
+    std::size_t waiting_frames = 0;
+    uint32_t since_packet_us   = 0;
+    for (uint32_t before = packet_count.load(std::memory_order_relaxed);;) {
+        waiting_frames  = tud_audio_available() / frame_bytes;
+        since_packet_us = static_cast<uint32_t>(esp_timer_get_time())
+                          - packet_us.load(std::memory_order_relaxed);
+        const uint32_t after = packet_count.load(std::memory_order_relaxed);
+        if (after == before) {
+            break;
+        }
+        before = after;
+    }
+    const std::size_t chunk_frames = frames.size() / channel_count;
+    const PlaybackPacer::Take take = pacer.step(
+            waiting_frames, since_packet_us, chunk_frames, slide.under_way());
     status.waiting_frames.store(static_cast<uint32_t>(waiting_frames),
                                 std::memory_order_relaxed);
     status.underruns.store(pacer.underruns(), std::memory_order_relaxed);
     status.drops.store(pacer.drops(), std::memory_order_relaxed);
-    if (step == PlaybackPacer::Step::silence) {
+    status.lost.store(pacer.lost(), std::memory_order_relaxed);
+    status.made_up.store(pacer.made_up(), std::memory_order_relaxed);
+    if (!take.play) {
+        slide.stop();
         return false;
     }
     status.playback_waiting.note(static_cast<uint32_t>(waiting_frames));
-    if (step == PlaybackPacer::Step::drop_and_play) {
-        tud_audio_read(frames.data(), chunk_bytes);
+    for (std::size_t left = take.discard_frames; left > 0;) {
+        const std::size_t now = std::min(left, chunk_frames);
+        tud_audio_read(frames.data(), static_cast<uint16_t>(now * frame_bytes));
+        left -= now;
     }
-    tud_audio_read(frames.data(), chunk_bytes);
+    if (take.slide == PlaybackPacer::Correction::make_up) {
+        slide.make_up();
+    } else if (take.slide == PlaybackPacer::Correction::lose) {
+        Frame extra;
+        tud_audio_read(extra.data(), static_cast<uint16_t>(frame_bytes));
+        slide.lose(extra);
+    }
+    tud_audio_read(
+            frames.data(),
+            static_cast<uint16_t>(slide.wanted(chunk_frames) * frame_bytes));
+    slide.render(frames);
     status.played_frames.fetch_add(static_cast<uint32_t>(chunk_frames),
                                    std::memory_order_relaxed);
     return true;
