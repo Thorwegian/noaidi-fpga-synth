@@ -96,10 +96,12 @@ sixty a second that a surface's meter is sent
   computer has open, the frames each has carried, how many frames of
   playback wait, and the playback's underruns and drops: the times it ran
   out and fell silent, and the times it threw a chunk away to keep up. For
-  the capture it prints the packets sent by their size (empty, 47, 48 or 49
-  frames, another size), the frames its FIFO lost because it was full, and
-  the fewest and the most frames the FIFO held since `usbaudio` was last
-  asked.
+  each stream it prints the packets by their size (empty, 47, 48 or 49
+  frames, another size) and the fewest and the most frames its FIFO held
+  since `usbaudio` was last asked; for the capture also the frames its FIFO
+  lost because it was full, and for the playback the packets that came more
+  than a frame and a half after the one before them and the longest time
+  between two, both since it was last asked.
 - **The tempo clock:** `tempo` shows the tempo in use, which source drives
   it (the internal BPM, or MIDI clock from any input, falling back to the
   internal BPM after 1.5 s of silence) and running or stopped;

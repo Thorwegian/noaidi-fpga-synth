@@ -7,7 +7,8 @@
 // computer records the synth's output and plays into its mix, 16 bits at
 // 48 kHz each way. This file holds what is arithmetic in that: the stream's
 // figures, a sample's way to and from the TDM bus's words, the pacing of
-// the playback and the sorting of the capture's packets by their size.
+// the playback, the sorting of packets by their size and what counts as a
+// late one.
 // usb_audio.cpp hands TinyUSB's bytes to it and
 // app/test/usb_audio_test.cpp runs it on the host.
 
@@ -31,30 +32,42 @@ constexpr std::size_t frame_bytes = channel_count * sizeof(Sample);
 constexpr std::size_t packet_frames_max = sample_rate_hz / 1000 + 1;
 constexpr std::size_t packet_bytes_max  = packet_frames_max * frame_bytes;
 
-// A packet of the capture, by what it carried. TinyUSB sends a millisecond's
-// frames, one fewer or one more to keep its FIFO near half full, and
-// nothing at all when the FIFO holds less than a packet
-// (audio_device.c, audiod_tx_packet_size): the frames are then late, not
-// lost, and the computer's stream has a millisecond with no sound in it.
-// `other` is any size that is none of those.
-enum class CapturePacket : uint8_t { empty, fewer, nominal, more, other };
-constexpr std::size_t capture_packet_kinds = 5;
+// A packet, by what it carried: a millisecond's frames, or one fewer or one
+// more as its sender keeps to its own clock. For the capture the sender is
+// TinyUSB, which keeps its FIFO near half full that way and sends nothing
+// at all when the FIFO holds less than a packet (audio_device.c,
+// audiod_tx_packet_size): the frames are then late, not lost, and the
+// computer's stream has a millisecond with no sound in it. For the playback
+// the sender is the computer. `other` is any size that is none of those.
+enum class PacketSize : uint8_t { empty, fewer, nominal, more, other };
+constexpr std::size_t packet_sizes = 5;
 
-constexpr CapturePacket capture_packet(std::size_t bytes) {
+constexpr PacketSize packet_size(std::size_t bytes) {
     constexpr std::size_t nominal_bytes = (packet_frames_max - 1) * frame_bytes;
     if (bytes == 0) {
-        return CapturePacket::empty;
+        return PacketSize::empty;
     }
     if (bytes == nominal_bytes - frame_bytes) {
-        return CapturePacket::fewer;
+        return PacketSize::fewer;
     }
     if (bytes == nominal_bytes) {
-        return CapturePacket::nominal;
+        return PacketSize::nominal;
     }
     if (bytes == nominal_bytes + frame_bytes) {
-        return CapturePacket::more;
+        return PacketSize::more;
     }
-    return CapturePacket::other;
+    return PacketSize::other;
+}
+
+// Whether a packet of the playback that came `gap_us` after the one before
+// it is late. The computer sends one in every frame of the bus, anywhere in
+// the frame (USB 2.0, 5.12.5), so two that follow each other are less than
+// two frames apart; half a frame over one is taken as late, which a frame
+// with no packet in it always is.
+constexpr uint32_t packet_late_us = 1500;
+
+constexpr bool packet_late(uint32_t gap_us) {
+    return gap_us > packet_late_us;
 }
 
 // The frames a write of `chunk_bytes` pushes out of a FIFO with

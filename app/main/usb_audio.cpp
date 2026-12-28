@@ -14,6 +14,8 @@
 // usb_audio_core.hpp): the console's `usbaudio` counts both. It counts the
 // capture's packets by their size too, and the frames the capture's FIFO
 // lost: a click in a recording is one of the two, or it is not the synth's.
+// Of the playback it shows what the computer delivers: its packets by
+// their size, the late ones, and how few and how many frames waited.
 
 #include "usb_audio.hpp"
 
@@ -23,6 +25,7 @@
 #include <cstdint>
 #include <cstdio>
 
+#include "esp_timer.h"
 #include "tusb.h"
 
 #include "console.h"
@@ -54,21 +57,46 @@ std::atomic<bool> capture_open{false};
 // The TDM task's own.
 PlaybackPacer pacer{start_frames, limit_frames};
 
+// The fewest and the most frames a FIFO held since the console last asked.
+// The TDM task notes, the console takes.
+struct Extremes {
+    std::atomic<uint32_t> fewest{UINT32_MAX};
+    std::atomic<uint32_t> most{0};
+
+    void note(uint32_t frames) {
+        if (frames < fewest.load(std::memory_order_relaxed)) {
+            fewest.store(frames, std::memory_order_relaxed);
+        }
+        if (frames > most.load(std::memory_order_relaxed)) {
+            most.store(frames, std::memory_order_relaxed);
+        }
+    }
+};
+
+using PacketCounts = std::array<std::atomic<uint32_t>, packet_sizes>;
+
 // What the console reads. The TDM task is the only writer, but for the
-// packets, which TinyUSB's interrupt counts as each is sent.
+// packets, which TinyUSB's interrupt counts as each is sent or received.
 struct Status {
     std::atomic<uint32_t> captured_frames{0};
     std::atomic<uint32_t> written_over_frames{0};
-    std::atomic<uint32_t> lowest_waiting_frames{UINT32_MAX};
-    std::atomic<uint32_t> highest_waiting_frames{0};
-    std::array<std::atomic<uint32_t>, capture_packet_kinds> packets{};
+    Extremes capture_waiting;
+    PacketCounts capture_packets{};
     std::atomic<uint32_t> played_frames{0};
     std::atomic<uint32_t> waiting_frames{0};
     std::atomic<uint32_t> underruns{0};
     std::atomic<uint32_t> drops{0};
+    Extremes playback_waiting;
+    PacketCounts playback_packets{};
+    std::atomic<uint32_t> late_packets{0};
+    std::atomic<uint32_t> longest_gap_us{0};
 };
 
 Status status;
+
+// The playback's packets as they come, for the time between two: set when
+// the computer opens the stream, whose first packet follows none.
+std::atomic<bool> first_packet{true};
 
 // The one sampling frequency, as an endpoint's control carries it: three
 // bytes, the low one first.
@@ -92,23 +120,33 @@ int cmd_usbaudio(int argc, char **argv) {
                 capture_open.load(std::memory_order_relaxed) ? "open"
                                                              : "closed",
                 count(status.captured_frames));
-    const auto packets = [&count](CapturePacket kind) {
-        return count(status.packets[static_cast<std::size_t>(kind)]);
+    const auto print_packets = [&count](const PacketCounts &packets) {
+        const auto of = [&](PacketSize size) {
+            return count(packets[static_cast<std::size_t>(size)]);
+        };
+        std::printf("  its packets: %lu empty, %lu of 47 frames, %lu of 48, "
+                    "%lu of 49, %lu of another size\n",
+                    of(PacketSize::empty), of(PacketSize::fewer),
+                    of(PacketSize::nominal), of(PacketSize::more),
+                    of(PacketSize::other));
     };
-    std::printf("  its packets: %lu empty, %lu of 47 frames, %lu of 48, %lu of "
-                "49, %lu of another size\n",
-                packets(CapturePacket::empty), packets(CapturePacket::fewer),
-                packets(CapturePacket::nominal), packets(CapturePacket::more),
-                packets(CapturePacket::other));
-    const uint32_t lowest = status.lowest_waiting_frames.exchange(
-            UINT32_MAX, std::memory_order_relaxed);
-    const uint32_t highest = status.highest_waiting_frames.exchange(
-            0, std::memory_order_relaxed);
+    // The fewest and the most, and the watch starts over.
+    struct Range {
+        unsigned long fewest, most;
+    };
+    const auto taken = [](Extremes &extremes) {
+        const uint32_t fewest =
+                extremes.fewest.exchange(UINT32_MAX, std::memory_order_relaxed);
+        const uint32_t most =
+                extremes.most.exchange(0, std::memory_order_relaxed);
+        return Range{fewest == UINT32_MAX ? 0 : fewest, most};
+    };
+    print_packets(status.capture_packets);
+    const Range capture_range = taken(status.capture_waiting);
     std::printf("  its FIFO: %lu frames lost to a full one; since this was "
                 "last asked it held %lu to %lu frames of %u\n",
-                count(status.written_over_frames),
-                static_cast<unsigned long>(lowest == UINT32_MAX ? 0 : lowest),
-                static_cast<unsigned long>(highest),
+                count(status.written_over_frames), capture_range.fewest,
+                capture_range.most,
                 static_cast<unsigned>(CFG_TUD_AUDIO_FUNC_1_EP_IN_SW_BUF_SZ
                                       / frame_bytes));
     std::printf("  playback %s, %lu frames played, %lu waiting, %lu "
@@ -117,14 +155,27 @@ int cmd_usbaudio(int argc, char **argv) {
                                                               : "closed",
                 count(status.played_frames), count(status.waiting_frames),
                 count(status.underruns), count(status.drops));
+    print_packets(status.playback_packets);
+    const Range playback_range = taken(status.playback_waiting);
+    std::printf("  its FIFO: since this was last asked %lu to %lu frames of "
+                "%u waited when the bus took a chunk; %lu packets came late, "
+                "the longest time between two %lu us\n",
+                playback_range.fewest, playback_range.most,
+                static_cast<unsigned>(CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ
+                                      / frame_bytes),
+                static_cast<unsigned long>(status.late_packets.exchange(
+                        0, std::memory_order_relaxed)),
+                static_cast<unsigned long>(status.longest_gap_us.exchange(
+                        0, std::memory_order_relaxed)));
     return 0;
 }
 
 const console_cmd_t usbaudio_command = {
         "usbaudio", "",
         "the USB sound card: which streams the computer has open, the frames "
-        "each has carried, the capture's packets by size and what its FIFO "
-        "lost, and the playback's underruns and drops",
+        "each has carried, each one's packets by size, what the capture's "
+        "FIFO lost, the playback's underruns and drops, how few and how many "
+        "frames waited and the packets that came late",
         cmd_usbaudio, nullptr};
 
 } // namespace
@@ -139,6 +190,7 @@ extern "C" bool tud_audio_set_itf_cb(uint8_t rhport,
     const bool open         = tu_u16_low(request->wValue) != 0;
     if (interface == usb_device::interface_audio_playback) {
         playback_open.store(open, std::memory_order_relaxed);
+        first_packet.store(true, std::memory_order_relaxed);
     } else if (interface == usb_device::interface_audio_capture) {
         capture_open.store(open, std::memory_order_relaxed);
     }
@@ -154,8 +206,37 @@ extern "C" bool tud_audio_tx_done_isr(uint8_t rhport, uint16_t n_bytes_sent,
     (void) func_id;
     (void) ep_in;
     (void) cur_alt_setting;
-    status.packets[static_cast<std::size_t>(capture_packet(n_bytes_sent))]
+    status.capture_packets[static_cast<std::size_t>(packet_size(n_bytes_sent))]
             .fetch_add(1, std::memory_order_relaxed);
+    return true;
+}
+
+// A packet of the playback has come from the computer: counted by its size,
+// and timed against the one before it. TinyUSB calls this in its interrupt,
+// the only place that touches `previous_us`.
+extern "C" bool tud_audio_rx_done_isr(uint8_t rhport, uint16_t n_bytes_received,
+                                      uint8_t func_id, uint8_t ep_out,
+                                      uint8_t cur_alt_setting) {
+    (void) rhport;
+    (void) func_id;
+    (void) ep_out;
+    (void) cur_alt_setting;
+    static uint32_t previous_us = 0;
+    status.playback_packets[static_cast<std::size_t>(
+                                    packet_size(n_bytes_received))]
+            .fetch_add(1, std::memory_order_relaxed);
+    const uint32_t now_us = static_cast<uint32_t>(esp_timer_get_time());
+    const uint32_t gap_us = now_us - previous_us;
+    previous_us           = now_us;
+    if (first_packet.exchange(false, std::memory_order_relaxed)) {
+        return true;
+    }
+    if (packet_late(gap_us)) {
+        status.late_packets.fetch_add(1, std::memory_order_relaxed);
+    }
+    if (gap_us > status.longest_gap_us.load(std::memory_order_relaxed)) {
+        status.longest_gap_us.store(gap_us, std::memory_order_relaxed);
+    }
     return true;
 }
 
@@ -202,15 +283,7 @@ void capture(std::span<const Sample> frames) {
     // The FIFO takes the whole chunk, at the cost of its oldest frames when
     // it is full.
     const tu_fifo_t *const fifo = tud_audio_get_ep_in_ff();
-    const uint32_t waiting      = tu_fifo_count(fifo) / frame_bytes;
-    if (waiting
-        < status.lowest_waiting_frames.load(std::memory_order_relaxed)) {
-        status.lowest_waiting_frames.store(waiting, std::memory_order_relaxed);
-    }
-    if (waiting
-        > status.highest_waiting_frames.load(std::memory_order_relaxed)) {
-        status.highest_waiting_frames.store(waiting, std::memory_order_relaxed);
-    }
+    status.capture_waiting.note(tu_fifo_count(fifo) / frame_bytes);
     status.written_over_frames.fetch_add(
             static_cast<uint32_t>(frames_written_over(tu_fifo_remaining(fifo),
                                                       frames.size_bytes())),
@@ -239,6 +312,7 @@ bool playback(std::span<Sample> frames) {
     if (step == PlaybackPacer::Step::silence) {
         return false;
     }
+    status.playback_waiting.note(static_cast<uint32_t>(waiting_frames));
     if (step == PlaybackPacer::Step::drop_and_play) {
         tud_audio_read(frames.data(), chunk_bytes);
     }

@@ -188,20 +188,23 @@ int main() {
                       + std::to_string(slow.underruns) + " underruns)");
     }
 
-    // The capture's packets by size: 48 frames of four bytes is nominal.
-    check(usb_audio::capture_packet(0) == usb_audio::CapturePacket::empty
-                  && usb_audio::capture_packet(188)
-                             == usb_audio::CapturePacket::fewer
-                  && usb_audio::capture_packet(192)
-                             == usb_audio::CapturePacket::nominal
-                  && usb_audio::capture_packet(196)
-                             == usb_audio::CapturePacket::more
-                  && usb_audio::capture_packet(64)
-                             == usb_audio::CapturePacket::other
-                  && usb_audio::capture_packet(184)
-                             == usb_audio::CapturePacket::other,
-          "capture: a packet is empty, of 47, 48 or 49 frames, or another "
-          "size");
+    // Packets by size: 48 frames of four bytes is nominal.
+    check(usb_audio::packet_size(0) == usb_audio::PacketSize::empty
+                  && usb_audio::packet_size(188) == usb_audio::PacketSize::fewer
+                  && usb_audio::packet_size(192)
+                             == usb_audio::PacketSize::nominal
+                  && usb_audio::packet_size(196) == usb_audio::PacketSize::more
+                  && usb_audio::packet_size(64) == usb_audio::PacketSize::other
+                  && usb_audio::packet_size(184)
+                             == usb_audio::PacketSize::other,
+          "packets: one is empty, of 47, 48 or 49 frames, or another size");
+    // A packet a frame after the one before is on time wherever in their
+    // frames the two came; one two frames after it is late.
+    check(!usb_audio::packet_late(1000) && !usb_audio::packet_late(1500)
+                  && usb_audio::packet_late(1501)
+                  && usb_audio::packet_late(2000),
+          "playback: a packet more than a frame and a half after the one "
+          "before is late");
     check(usb_audio::frames_written_over(64, 64) == 0
                   && usb_audio::frames_written_over(784, 64) == 0
                   && usb_audio::frames_written_over(0, 64) == 16

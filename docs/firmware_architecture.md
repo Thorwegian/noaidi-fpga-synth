@@ -406,7 +406,13 @@ arrives at the computer's rate, and nothing converts between the two: the
 frames that wait are kept inside a window (`PlaybackPacer` in
 `usb_audio_core.hpp`, tested on the host) by dropping a chunk when more than
 12 ms wait and by falling silent, until 6 ms wait again, when they run out.
-Each is heard, and the console's `usbaudio` counts both.
+Each is heard, and the console's `usbaudio` counts both. It also shows what
+the computer delivers, which is what the window has to take up: the
+playback's packets by size, the fewest and the most frames that waited when
+the bus took a chunk, the packets that came more than a frame and a half
+after the one before them and the longest time between two. The class
+writes a packet into the FIFO in the USB interrupt, where the packet is
+counted and timed too.
 
 **The network.** `usb_network` makes the cable a network of its own,
 10.98.76.48/29, with the synth at 10.98.76.54: an lwIP interface with a fixed
