@@ -766,33 +766,6 @@ output {
     margin: 0;
 }
 
-/* ---- the USB sound card ------------------------------------------------- */
-
-/* The settings are rows, each a name on the left and its value on the
-   right, and the names are as wide as the widest. */
-.settings {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 0.5rem 1rem;
-    align-items: center;
-}
-
-.setting {
-    display: contents;
-}
-
-.setting .value {
-    display: flex;
-    gap: 0.5rem;
-    align-items: center;
-    min-height: 2rem;
-}
-
-.setting select {
-    font-variant-numeric: tabular-nums;
-    letter-spacing: 0;
-}
-
 /* ---- the limiter's meter ------------------------------------------------ */
 
 /* A slot the height of the page. The reduction falls from its top, as a

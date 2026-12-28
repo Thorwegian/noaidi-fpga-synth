@@ -101,15 +101,16 @@ constexpr uint8_t isochronous_asynchronous =
         | static_cast<uint8_t>(TUSB_ISO_EP_ATT_ASYNCHRONOUS);
 
 // One streaming interface: its idle setting without an endpoint, and its
-// one stream.
+// one stream. `delay` is what the function adds to the stream, in frames of
+// the bus.
 #define AUDIO_STREAM_LENGTH                                                    \
     (TUD_AUDIO10_DESC_STD_AS_LEN + TUD_AUDIO10_DESC_STD_AS_LEN                 \
      + TUD_AUDIO10_DESC_CS_AS_INT_LEN + TUD_AUDIO10_DESC_TYPE_I_FORMAT_LEN(1)  \
      + TUD_AUDIO10_DESC_STD_AS_ISO_EP_LEN + TUD_AUDIO10_DESC_CS_AS_ISO_EP_LEN)
-#define AUDIO_STREAM(interface, terminal, endpoint, attributes)                \
+#define AUDIO_STREAM(interface, terminal, delay, endpoint, attributes)         \
     TUD_AUDIO10_DESC_STD_AS_INT(interface, 0, 0, 0),                           \
             TUD_AUDIO10_DESC_STD_AS_INT(interface, 1, 1, 0),                   \
-            TUD_AUDIO10_DESC_CS_AS_INT(terminal, 1,                            \
+            TUD_AUDIO10_DESC_CS_AS_INT(terminal, delay,                        \
                                        AUDIO10_DATA_FORMAT_TYPE_I_PCM),        \
             TUD_AUDIO10_DESC_TYPE_I_FORMAT(                                    \
                     usb_audio::channel_count, sizeof(usb_audio::Sample),       \
@@ -171,8 +172,9 @@ const uint8_t configuration_descriptor[] = {
                                      AUDIO_TERM_TYPE_USB_STREAMING, 0,
                                      terminal_capture_line, 0),
         AUDIO_STREAM(interface_audio_playback, terminal_playback_stream,
-                     endpoint_audio_playback, isochronous_adaptive),
-        AUDIO_STREAM(interface_audio_capture, terminal_capture_stream,
+                     usb_audio::output_delay_frames, endpoint_audio_playback,
+                     isochronous_adaptive),
+        AUDIO_STREAM(interface_audio_capture, terminal_capture_stream, 1,
                      endpoint_audio_capture, isochronous_asynchronous),
 };
 static_assert(sizeof(configuration_descriptor) == configuration_length,

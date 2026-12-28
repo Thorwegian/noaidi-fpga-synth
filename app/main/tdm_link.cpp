@@ -77,7 +77,7 @@ constexpr uint32_t sample_rate_hz = 48000;
 // frames, 1.3 ms of bus, which is one cycle of the save sound.
 constexpr int dma_desc_num  = 4;
 constexpr int dma_frame_num = 16;
-// The output latency a surface is told counts the ring as it is filled.
+// The USB playback's output latency counts the ring as it is filled.
 static_assert((dma_desc_num - 1) * dma_frame_num
               == usb_audio::return_ring_frames);
 static_assert(dma_desc_num * dma_frame_num == save_sound::ring_frames,

@@ -39,8 +39,8 @@ void check(bool ok, const std::string &what) {
 // The firmware's figures (usb_audio.cpp, tdm_link.cpp).
 constexpr std::size_t chunk_frames  = 16;
 constexpr std::size_t packet_frames = 48;
-constexpr std::size_t hold_frames   = 256;
 constexpr std::size_t limit_frames  = 686;
+using usb_audio::hold_frames;
 
 using Chunk = std::array<Sample, chunk_frames * usb_audio::channel_count>;
 
@@ -109,11 +109,16 @@ struct Run {
 
 // What happens to the bus and the computer in a run, by the second.
 struct Events {
-    int skipped_packet_at  = -1; // the computer lets a frame pass with none
-    int stalled_at         = -1; // the bus misses three chunks, as in a save
-    int resized_at         = -1; // the buffer is set to `resized_to` frames
-    std::size_t resized_to = 0;
+    int skipped_packet_at = -1; // the computer lets a frame pass with none
+    int stalled_at        = -1; // the bus misses three chunks, as in a save
+    // For ten seconds from this one, the first packet of each second lands
+    // as much later in its frame than the others as the bus allows.
+    int late_packets_from = -1;
 };
+
+// A frame of the bus less what a packet takes of it on the wire (USB 2.0,
+// 5.11.3), in the run's thirds of a microsecond.
+constexpr double late_time = 3.0 * 840;
 
 // The bus takes chunks for `seconds` of its own time while a computer
 // whose clock is `host_ppm` parts in a million fast sends a packet of 48
@@ -134,6 +139,8 @@ Run run(int64_t host_ppm, int seconds, std::size_t hold = hold_frames,
     std::size_t waiting = 0;
     double next_packet  = 0;
     double last_packet  = 0;
+    double late_packet  = -1; // when the one that is late lands
+    int late_second     = events.late_packets_from;
     for (int64_t n = 0; n < seconds * chunks_a_second; ++n) {
         const int64_t now = n * chunk_time;
         while (next_packet <= static_cast<double>(now)) {
@@ -142,19 +149,26 @@ Run run(int64_t host_ppm, int seconds, std::size_t hold = hold_frames,
                     && next_packet >= events.skipped_packet_at * 3e6
                     && next_packet
                                < events.skipped_packet_at * 3e6 + packet_time;
-            if (!skipped) {
+            const bool late = events.late_packets_from >= 0
+                              && late_second < events.late_packets_from + 10
+                              && next_packet >= late_second * 3e6;
+            if (late) {
+                late_packet = next_packet + late_time;
+                ++late_second;
+            } else if (!skipped) {
                 waiting += packet_frames;
                 last_packet = next_packet;
             }
             next_packet += packet_time;
         }
+        if (late_packet >= 0 && late_packet <= static_cast<double>(now)) {
+            waiting += packet_frames;
+            last_packet = late_packet;
+            late_packet = -1;
+        }
         if (events.stalled_at >= 0 && n >= events.stalled_at * chunks_a_second
             && n < events.stalled_at * chunks_a_second + 3) {
             continue;
-        }
-        if (events.resized_at >= 0
-            && n == events.resized_at * chunks_a_second) {
-            pacer.hold(events.resized_to);
         }
         const uint32_t since_us = static_cast<uint32_t>(
                 (static_cast<double>(now) - last_packet) / 3.0);
@@ -411,15 +425,38 @@ int main() {
                       + told(fast) + told(slow));
     }
 
-    // A packet that stays away takes 48 frames out, and a bus that misses
-    // three chunks leaves 48 in: slides bring the frames back to the mark
-    // with no underrun and no drop.
+    // A packet may land anywhere in its frame: ten that land as late in
+    // theirs as the bus allows, among packets that land early, at ten
+    // places in the bus's chunk (the computer's clock is off, so the two
+    // slip past each other). The frames held ride that out, and a chunk
+    // fewer would not.
+    {
+        const Run late = run(100, 30, hold_frames, {.late_packets_from = 10});
+        check(late.underruns == 0 && late.drops == 0,
+              "late packets: no underrun and no drop" + told(late));
+        const Run slow = run(-500, 30, hold_frames, {.late_packets_from = 10});
+        check(slow.underruns == 0 && slow.drops == 0,
+              "late packets from the slowest computer: no underrun and no "
+              "drop" + told(slow));
+        const Run fewer = run(100, 30, hold_frames - chunk_frames,
+                              {.late_packets_from = 10});
+        check(fewer.underruns > 0,
+              "late packets: with a chunk fewer held the playback runs out"
+                      + told(fewer));
+    }
+
+    // A packet that stays away takes 48 frames out, which is all that is
+    // held over a packet and a chunk: by where in the bus's chunk it was
+    // due, its frames are made up or the playback runs out once and starts
+    // over. A bus that misses three chunks leaves 48 in, and slides bring
+    // the frames back to the mark with no underrun and no drop.
     {
         const Run skipped = run(0, 30, hold_frames, {.skipped_packet_at = 10});
-        check(skipped.underruns == 0 && skipped.drops == 0
-                      && skipped.made_up - skipped.lost >= 46
+        check(skipped.underruns <= 1 && skipped.drops == 0
                       && skipped.made_up - skipped.lost <= 50,
-              "a skipped packet: its frames are made up" + told(skipped));
+              "a skipped packet: its frames are made up, or the playback "
+              "runs out once"
+                      + told(skipped));
         const Run stalled = run(0, 30, hold_frames, {.stalled_at = 10});
         check(stalled.underruns == 0 && stalled.drops == 0
                       && stalled.lost - stalled.made_up >= 46
@@ -427,61 +464,13 @@ int main() {
               "a stalled bus: the frames left over are lost" + told(stalled));
     }
 
-    // The buffer's sizes are a chunk apart, from the smallest to the largest
-    // the firmware names.
-    check(usb_audio::hold_frames_valid(80, 544)
-                  && usb_audio::hold_frames_valid(256, 544)
-                  && usb_audio::hold_frames_valid(544, 544)
-                  && !usb_audio::hold_frames_valid(64, 544)
-                  && !usb_audio::hold_frames_valid(560, 544)
-                  && !usb_audio::hold_frames_valid(250, 544),
-          "buffer: a size is a multiple of 16 from 80 to the largest");
-
-    // The output latency is the buffer, the return's ring of 48 frames and
-    // the 31 samples at 96 kHz of the gateware's change of rate.
-    check(usb_audio::output_latency_us(80) == 2990
-                  && usb_audio::output_latency_us(128) == 3990
-                  && usb_audio::output_latency_us(256) == 6656
-                  && usb_audio::output_latency_us(544) == 12656,
-          "output latency: 3.0 ms at 80 frames, 4.0 at 128, 6.7 at 256, 12.7 "
-          "at 544");
-
-    // The smallest buffer holds against a computer that sends on time, at
-    // the most its clock may be off, and so does the largest.
-    {
-        const std::size_t lowest = usb_audio::hold_frames_lowest;
-        for (const int64_t ppm : {-500, 0, 500}) {
-            const Run small = run(ppm, 60, lowest);
-            check(small.underruns == 0 && small.drops == 0
-                          && small.least >= chunk_frames + 1
-                          && small.most <= lowest + 8,
-                  "smallest buffer, " + std::to_string(ppm)
-                          + " ppm: no underrun and no drop" + told(small));
-            const Run large = run(ppm, 60, 544);
-            check(large.underruns == 0 && large.drops == 0
-                          && large.least >= 544 - packet_frames - 8
-                          && large.most <= 544 + 8,
-                  "largest buffer, " + std::to_string(ppm)
-                          + " ppm: no underrun and no drop" + told(large));
-        }
-    }
-
-    // A buffer set smaller or larger while the computer plays: slides take
-    // the frames there, with no underrun and no drop.
-    {
-        const Run smaller =
-                run(0, 30, hold_frames, {.resized_at = 10, .resized_to = 96});
-        check(smaller.underruns == 0 && smaller.drops == 0
-                      && smaller.lost - smaller.made_up >= 158
-                      && smaller.lost - smaller.made_up <= 162,
-              "a smaller buffer: the frames over are lost" + told(smaller));
-        const Run larger =
-                run(0, 30, 96, {.resized_at = 10, .resized_to = 256});
-        check(larger.underruns == 0 && larger.drops == 0
-                      && larger.made_up - larger.lost >= 158
-                      && larger.made_up - larger.lost <= 162,
-              "a larger buffer: the frames short are made up" + told(larger));
-    }
+    // The output latency: the frames held and the return's ring at 48 kHz,
+    // and 31 samples at 96 kHz, which the streaming interface states in
+    // whole frames of the bus.
+    check(usb_audio::output_latency_us == 3656
+                  && usb_audio::output_delay_frames == 4,
+          "output latency: 160 frames and the change of rate, 4 frames of "
+          "the bus");
 
     // Packets by size: 48 frames of four bytes is nominal.
     check(usb_audio::packet_size(0) == usb_audio::PacketSize::empty

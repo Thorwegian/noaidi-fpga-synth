@@ -86,11 +86,11 @@ on the socket marked `COM` and do not move.
   synth's own sound, through the master limiter. The synth's sample clock
   and the computer's are two clocks: the playback stays in step by making
   up or losing a frame at a time, with no step in the sound, and the
-  console's `usbaudio` counts the frames. How many frames the playback
-  holds is a setting, its buffer size: 256 samples as the synth comes
-  (an output latency of 6.7 ms), from 80 (3.0 ms) to 544 (12.7 ms) in
-  steps of 16, set in the panel's mixer page or with
-  `usbaudio buffer <frames>`.
+  console's `usbaudio` counts the frames. The playback holds 112 frames
+  between the two clocks, which is what the bus's rules let a packet come
+  late by and no more; its output latency, from a frame's arrival to the
+  synth's outputs, is 3.7 ms, and its descriptor states a delay of 4
+  frames of the bus.
 
 The synth presents as `Model 1` under `cafe:4015`, TinyUSB's example vendor
 and a made-up product number: a prototype identity, so that nobody mistakes

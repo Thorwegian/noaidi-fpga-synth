@@ -25,7 +25,6 @@
 #include "preset_file.h"
 #include "save_sound.hpp"
 #include "storage.h"
-#include "system_settings.hpp"
 #include "task_priority.h"
 #include "voice_alloc.h"
 
@@ -39,13 +38,7 @@ constexpr int task_stack   = 6144; // a preset_t and the TOML parse live on it
 constexpr int queue_length = 8;
 
 struct Work {
-    enum class Kind : uint8_t {
-        program_change,
-        banks,
-        programs,
-        edit,
-        settings
-    } kind;
+    enum class Kind : uint8_t { program_change, banks, programs, edit } kind;
     int bank;
     uint8_t program; // of an edit, its op
     uint8_t channel;
@@ -189,9 +182,6 @@ void library_task(void *) {
                  work.source);
             break;
         }
-        case Work::Kind::settings:
-            system_settings::store();
-            break;
         }
     }
 }
@@ -238,10 +228,6 @@ bool received(std::span<const uint8_t> payload, uint8_t source) {
           request->bank, 0, 0, source, nullptr},
          "a request");
     return true;
-}
-
-void store_settings() {
-    post({Work::Kind::settings, 0, 0, 0, 0, nullptr}, "the settings' save");
 }
 
 banks::Outcome edit(const banks::Edit &edit, int channel) {

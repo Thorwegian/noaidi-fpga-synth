@@ -12,16 +12,13 @@
 
 #pragma once
 
-#include <cstdint>
 #include <span>
 
 #include "usb_audio_core.hpp"
 
 namespace usb_audio {
 
-// Register the console's `usbaudio` and take the buffer's size from the
-// instrument's settings. Call once, after the storage is mounted and before
-// the device stack.
+// Register the console's `usbaudio`. Call once, before the device stack.
 void init();
 
 // Whether the computer has the capture stream open: someone may be
@@ -35,22 +32,5 @@ void capture(std::span<const Sample> frames);
 // A chunk of what the computer plays: whole frames, left then right. False,
 // and `frames` untouched, when there is nothing to play in this chunk.
 bool playback(std::span<Sample> frames);
-
-// The playback's buffer: the frames held between the computer's clock and
-// the bus (usb_audio_core.hpp), the sizes there are to choose from, and the
-// output latency the size it has gives.
-struct Buffer {
-    uint32_t frames;
-    uint32_t lowest;
-    uint32_t highest;
-    uint32_t step;
-    uint32_t output_latency_us;
-};
-Buffer buffer();
-
-// Sets the buffer's size. The playback goes to it by slides, with no step
-// in the sound. False, and nothing set, if `frames` is not one of the
-// sizes.
-bool set_buffer(uint32_t frames);
 
 } // namespace usb_audio

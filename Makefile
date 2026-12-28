@@ -146,8 +146,6 @@ CONSOLE_TEST = $(HOST_DIR)/console_test
 CONSOLE_TEST_CXX = app/test/console_test.cpp
 USB_AUDIO_TEST = $(HOST_DIR)/usb_audio_test
 USB_AUDIO_TEST_CXX = app/test/usb_audio_test.cpp
-SYSTEM_SETTINGS_TEST = $(HOST_DIR)/system_settings_test
-SYSTEM_SETTINGS_TEST_CXX = app/test/system_settings_test.cpp app/main/safe_file.cpp
 FILE_DUMP_TEST = $(HOST_DIR)/file_dump_test
 FILE_DUMP_TEST_CXX = app/test/file_dump_test.cpp
 # The firmware's file system, in the copy the firmware build fetches with
@@ -288,9 +286,6 @@ fw-test: format-check $(FW_TEST_C) $(FW_TEST_CXX) $(LITTLEFS_C)
 	$(CONSOLE_TEST)
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(USB_AUDIO_TEST) $(USB_AUDIO_TEST_CXX)
 	$(USB_AUDIO_TEST)
-	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(SYSTEM_SETTINGS_TEST) $(SYSTEM_SETTINGS_TEST_CXX) \
-	    $(HOST_DIR)/tomlc17.o
-	$(SYSTEM_SETTINGS_TEST) app/storage/system.toml
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(FILE_DUMP_TEST) $(FILE_DUMP_TEST_CXX)
 	$(FILE_DUMP_TEST)
 	$(HOST_CXX) -std=c++20 -fno-exceptions $(HOST_FLAGS) -o $(LIBRARY_TEST) $(LIBRARY_TEST_CXX)

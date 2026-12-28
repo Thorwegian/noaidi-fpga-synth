@@ -23,7 +23,6 @@
 #include "library.hpp"
 #include "limiter_meter_core.hpp"
 #include "midi_out.h"
-#include "usb_audio.hpp"
 
 namespace {
 
@@ -58,13 +57,6 @@ void send_limiter(uint32_t gain, midi_recipients_t recipients) {
     send_frame(std::to_array<uint8_t>({MIDI_SYSEX_OP_LIMITER, septets[0],
                                        septets[1], septets[2]}),
                recipients);
-}
-
-// A number of up to 14 bits as a frame carries it: two septets, the higher
-// first.
-constexpr std::array<uint8_t, 2> septets(uint32_t number) {
-    return {static_cast<uint8_t>((number >> 7) & 0x7F),
-            static_cast<uint8_t>(number & 0x7F)};
 }
 
 bool ours(const uint8_t *payload, uint8_t length) {
@@ -156,30 +148,6 @@ void midi_sysex_received(const uint8_t *payload, uint8_t length,
         midi_sysex_send_test_tone(midi_out_all_but(source));
         break;
     }
-    case MIDI_SYSEX_OP_PLAYBACK_BUFFER: {
-        // frames, two septets
-        if (length < signature_length + 3) {
-            ESP_LOGW(tag, "playback buffer: too short (%u bytes)",
-                     static_cast<unsigned>(length));
-            break;
-        }
-        const uint32_t frames =
-                static_cast<uint32_t>(payload[signature_length + 1]) << 7
-                | payload[signature_length + 2];
-        if (!usb_audio::set_buffer(frames)) {
-            ESP_LOGW(tag, "playback buffer: %u frames is not one of the sizes",
-                     static_cast<unsigned>(frames));
-            // The surface that asked shows what holds instead.
-            midi_sysex_send_playback_buffer(midi_out_only(source));
-            break;
-        }
-        // Every surface shows what this one set, and the one that set it
-        // the output latency its size gives; the next power-on starts with
-        // it.
-        midi_sysex_send_playback_buffer(midi_out_all_but(MIDI_SOURCE_INTERNAL));
-        library::store_settings();
-        break;
-    }
     case MIDI_SYSEX_OP_METERS: {
         // on (1) or off (0)
         if (length < signature_length + 2) {
@@ -228,20 +196,6 @@ void midi_sysex_send_test_tone(midi_recipients_t recipients) {
                        {MIDI_SYSEX_OP_TEST_TONE,
                         static_cast<uint8_t>(
                                 engine_link_test_tone_is_on() ? 1 : 0)}),
-               recipients);
-}
-
-void midi_sysex_send_playback_buffer(midi_recipients_t recipients) {
-    const usb_audio::Buffer buffer = usb_audio::buffer();
-    const auto frames              = septets(buffer.frames);
-    const auto lowest              = septets(buffer.lowest);
-    const auto highest             = septets(buffer.highest);
-    const auto latency             = septets(buffer.output_latency_us);
-    send_frame(std::to_array<uint8_t>({MIDI_SYSEX_OP_PLAYBACK_BUFFER, frames[0],
-                                       frames[1], lowest[0], lowest[1],
-                                       highest[0], highest[1],
-                                       static_cast<uint8_t>(buffer.step),
-                                       latency[0], latency[1]}),
                recipients);
 }
 

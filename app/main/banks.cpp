@@ -28,6 +28,18 @@ std::optional<int> number_of(std::string_view key, int highest) {
     return number;
 }
 
+// A TOML basic string.
+std::string quoted(std::string_view text) {
+    std::string out = "\"";
+    for (const char character : text) {
+        if (character == '"' || character == '\\') {
+            out += '\\';
+        }
+        out += character;
+    }
+    return out + "\"";
+}
+
 } // namespace
 
 bool parse(std::string_view text, BankMap &banks, std::string &error) {
@@ -92,9 +104,9 @@ std::string to_text(const BankMap &banks) {
     std::string text = "format = " + std::to_string(file_format) + "\n";
     for (const auto &[number, bank] : banks) {
         text += "\n[bank." + std::to_string(number) + "]\n";
-        text += "name = " + toml::quoted(bank.name) + "\n";
+        text += "name = " + quoted(bank.name) + "\n";
         for (const auto &[row, preset] : bank.programs) {
-            text += std::to_string(row) + " = " + toml::quoted(preset) + "\n";
+            text += std::to_string(row) + " = " + quoted(preset) + "\n";
         }
     }
     return text;

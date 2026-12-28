@@ -187,11 +187,11 @@ the way a hardware synth's panel does.
   after the LFOs. `app/test/cc_map_test.cpp` round-trips all 128 values
   of every preset CC and of the strip's four: apply, dump, apply, the same
   preset and the same strip.
-- **What belongs to no part.** The effects scene, the test tone and the USB
-  sound card's playback buffer have no CC, so they travel as the SysEx
-  frames that set them (ops `0x20`, `0x21`, `0x30` and `0x31` below): after
-  the CCs in every state response, and whenever a surface or the console
-  changes one of them. A surface that shows them reads those frames.
+- **What belongs to no part.** The effects scene and the test tone have no
+  CC, so they travel as the SysEx frames that set them (ops `0x20`, `0x21`,
+  `0x30` below): after the CCs in every state response, and whenever a
+  surface or the console changes one of them. A surface that shows them reads
+  those frames.
 - **Which program a channel holds.** The standard way: Bank Select (CC 0,
   then CC 32) and a Program Change on the channel. They go out when a
   Program Change has loaded a preset, to every surface but the one it came
@@ -206,9 +206,8 @@ the way a hardware synth's panel does.
 ## SysEx
 
 The frame, the state request, the effect ops (0x20, 0x21), the test tone
-(0x30), the playback buffer (0x31), the library's ops (0x40 to 0x50) and
-the meters (0x60, 0x61) are implemented; the raw ops are decided, not
-implemented.
+(0x30), the library's ops (0x40 to 0x50) and the meters (0x60, 0x61) are
+implemented; the raw ops are decided, not implemented.
 
 Frame: `F0 7D 4E 4F <op> <payload…> F7` — `7D` is the
 educational/non-commercial manufacturer ID, `4E 4F` = "NO" as a
@@ -223,11 +222,10 @@ engine link can do, addressable from a sequencer):
 | 0x01 | partial, word, w32 | partial parameter write (rides the page swap) |
 | 0x02 | register, w32 | register or sink-word write (queued, applied at the swap) |
 | 0x03 | pc, w36 | CSP program word write (while the CSP is held) |
-| 0x10 | — | **state request** (implemented): the synth answers the surface that asked, on the output the request came through and no other, with every part's preset and its channel's strip as CCs ("Parameter feedback" above), then the effects scene as `0x20` and `0x21` frames and the test tone as a `0x30` frame and the playback buffer as a `0x31` frame (they belong to no part, so no CC carries them); the O.S.C. runner sends it after it links, the panel's SYNC button too |
+| 0x10 | — | **state request** (implemented): the synth answers the surface that asked, on the output the request came through and no other, with every part's preset and its channel's strip as CCs ("Parameter feedback" above), then the effects scene as `0x20` and `0x21` frames and the test tone as a `0x30` frame (they belong to no part, so no CC carries them); the O.S.C. runner sends it after it links, the panel's SYNC button too |
 | 0x20 | send (1..2), effect (0..3) | **effect select**: the send's slot runs the effect — 0 off, 1 delay, 2 reverb, 3 chorus; selecting loads the effect's defaults (Delay: 1/4 left, 1/8 right, feedback 0.35; Reverb: decay 1.50 s; Chorus: 0.60 Hz). There is one Reverb: a send that selects it takes it from the send that has it, whose slot goes off. The synth then sends the whole effects scene, both sends' `0x20` and `0x21` frames, to every surface, the asking one too: the defaults and the other send's slot are news to all of them |
 | 0x21 | send (1..2), param (0..7), value (0..127) | **effect parameter**: Delay 0 time left, 1 time right (division index 0..9), 2 feedback (0..127 → 0..0.95), 3 low-pass and 4 high-pass of its loop; Reverb 0 decay (0.3..2.0 s), 1 low-pass, 2 high-pass; a low-pass is 500 Hz..20 kHz and a high-pass 20 Hz..2 kHz, both logarithmic; Chorus 0 rate (0..127 → 0.05..2.0 Hz). The synth sends the frame on to every other surface |
 | 0x30 | on (0..1) | **test tone**: 1 puts the gateware's full-scale 1500 Hz sine on both outputs in place of everything the synth plays, 0 takes it off (64-sample period at 96 kHz — midband so coupling caps don't skew it; lands exactly on bin 32 of a 1024-pt FFT at 48 kHz). Test infrastructure, not a musical control. The synth sends the frame on to every other surface, and it is part of a state response |
-| 0x31 | frames (2 septets); from the synth also lowest (2 septets), highest (2 septets), step, output latency in µs (2 septets) | **playback buffer** (implemented): how many frames the USB sound card's playback holds between the computer's clock and the synth's (`docs/firmware_architecture.md`, "USB"): fewer are less delay, more ride out more of what a computer does late. A surface sends the frames alone. The synth's frame goes on with the smallest and the largest size and the step between sizes, so that a surface can offer them, and with the output latency the size it holds gives: the time from a frame's coming from the computer to the outputs' carrying it. The synth sends its frame to every surface when a size is set, in a state response, and to a surface whose size it refused; a size that is set is stored in `system.toml` |
 | 0x40 | — | **banks request** (implemented): answered to the surface that asked with a `0x41` for each bank and a `0x44` ("The library" below) |
 | 0x41 | bank (2 septets), programs (2 septets), name (packed) | **bank**: its number, how many presets it holds, and its name |
 | 0x42 | bank (2 septets) | **programs request** (implemented): answered to the surface that asked with the bank's `0x41` and then its programs as `0x43` frames |

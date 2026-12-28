@@ -167,10 +167,6 @@ const STATE_REQUEST = [...SYSEX, 0x10, 0xF7];
 const EFFECT_SELECT = 0x20;
 const EFFECT_PARAMETER = 0x21;
 const TEST_TONE = 0x30;
-// The USB sound card's playback buffer: the samples it holds, two septets;
-// from the synth with the smallest and the largest size, the step, and the
-// output latency in microseconds, two septets.
-const PLAYBACK_BUFFER = 0x31;
 // The library: the banks and their programs, by name.
 const BANKS_REQUEST = 0x40;
 const BANK = 0x41;
@@ -363,10 +359,6 @@ function hear(message) {
                 show(`parameter/${unit}/${effect}/${parameter}`, value);
             } else if (op === TEST_TONE) {
                 testTone.ariaPressed = fields[0] > 0;
-            } else if (op === PLAYBACK_BUFFER) {
-                showBuffer(number14(fields, 0), number14(fields, 2),
-                           number14(fields, 4), fields[6],
-                           number14(fields, 7));
             } else if (op === LIMITER) {
                 showLimiter(fields[0] << 14 | fields[1] << 7 | fields[2]);
             }
@@ -1711,58 +1703,6 @@ for (let number = 1; number <= SENDS; ++number) {
     });
     document.getElementById("rack").append(unit);
 }
-
-// ---- the USB sound card ----------------------------------------------------
-
-// A setting is a row: its name on the left, and on the right its value,
-// with the unit the value is in.
-function setting(name, ...value) {
-    const row = clone("setting");
-    row.querySelector(".name").textContent = name;
-    row.querySelector(".value").append(...value);
-    return row;
-}
-
-// The playback's buffer: how many samples the synth holds of what the
-// computer plays through it (docs/midi_schema.md, op 0x31), worded and laid
-// out as audio software does it: the size in a menu, in samples, and the
-// latency it gives on a line of its own. Fewer samples are less delay;
-// more ride out more of what a computer does late. The synth names the
-// sizes there are and the output latency of the one it holds, in its
-// state, when a surface or the console sets the size, and when it refuses
-// one: the rows show what it reports.
-const usbAudio = clone("unit");
-usbAudio.id = "usb-audio";
-usbAudio.querySelector("h2").textContent = "USB audio";
-const bufferMenu = document.createElement("select");
-const outputLatency = document.createElement("output");
-outputLatency.className = "as-written";
-const settings = document.createElement("div");
-settings.className = "settings";
-settings.append(setting("Buffer Size", bufferMenu, "Samples"),
-                setting("Output Latency", outputLatency));
-usbAudio.append(settings);
-document.getElementById("rack").append(usbAudio);
-
-function showBuffer(samples, lowest, highest, step, latencyMicroseconds) {
-    const sizes = [];
-    for (let size = lowest; step > 0 && size <= highest; size += step) {
-        sizes.push(size);
-    }
-    const shown = Array.from(bufferMenu.options, (option) => Number(option.value));
-    if (sizes.length !== shown.length
-        || sizes.some((size, at) => size !== shown[at])) {
-        bufferMenu.replaceChildren(
-                ...sizes.map((size) => new Option(size, size)));
-    }
-    bufferMenu.value = samples;
-    outputLatency.value = `${(latencyMicroseconds / 1000).toFixed(1)} ms`;
-}
-
-bufferMenu.addEventListener("change", () => {
-    send([...SYSEX, PLAYBACK_BUFFER, ...septets(Number(bufferMenu.value)),
-          0xF7]);
-});
 
 turnTo(channel);
 connect();

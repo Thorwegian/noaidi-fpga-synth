@@ -405,9 +405,9 @@ pushed out.
 
 Playback arrives at the computer's rate, which is some parts in a million
 off the synth's, so the frames that wait would slowly run out or pile up.
-They are held at a set number instead, the playback's buffer, by making up
-or losing one frame at a time (`PlaybackPacer` and `Slide` in
-`usb_audio_core.hpp`, tested on the host):
+They are held at a set number instead, 112, by making up or losing one
+frame at a time (`PlaybackPacer` and `Slide` in `usb_audio_core.hpp`, tested
+on the host):
 
 - **The fill** is what the pacer steers by: the frames in the FIFO and,
   beside them, what the computer has made of its next packet since the last
@@ -429,24 +429,31 @@ or losing one frame at a time (`PlaybackPacer` and `Slide` in
   than the FIFO can hold two packets beyond, a chunk is thrown away. Each is
   heard.
 
-The buffer's size is the user's to set: fewer frames are less delay, more
-ride out more of what a computer does late. The sizes are 16 frames apart.
-The smallest, 80, is what a computer that sends every packet on time
-needs: just before a packet lands all but a packet's worth of the fill is
-in the FIFO, which has to be a chunk and a frame at least, with the band
-and the 5 frames a packet was measured to come late (48 + 17 + 2 + 5 = 72).
-The largest, 544, leaves the FIFO room for what a storage write leaves
-behind (up to 116 frames measured) under the number where a chunk is
-thrown away. It is 256 as the synth comes. The output latency a size gives
-is the buffer and what follows it on the way to the outputs: the return's
-ring, which the task fills three chunks (1 ms) before the bus sends them,
-and the gateware's change of rate from 48 to 96 kHz, whose half-band FIR
-delays by 31 of its samples (0.32 ms). At 128 frames that is 4.0 ms. A
-surface sets it with a SysEx
-frame (`docs/midi_schema.md`, op `0x31`) and the console with
-`usbaudio buffer`; the playback goes to a new size by slides, and
-`system_settings` stores it in `system.toml` from the library's task, since
-the task a frame arrives on may not wait for the storage.
+The 112 frames are the playback's buffer and the delay it adds, so they are
+what the bus's own rules ask for and no more. A computer may move a packet
+at any time in its frame, and at another time in the next (USB 2.0,
+5.12.5); the packet takes up to 0.16 ms of the frame's millisecond on the
+wire (5.11.3), so one packet can land 0.84 ms, 41 frames, later in its
+frame than those before it did. Just before a packet lands all but a
+packet's worth of the fill is in the FIFO, and with the packet that late
+that still has to be the chunk and the frame the bus takes, and the 3
+frames by which the fewest waiting was measured under its place while the
+instrument was played: 48 + 41 + 17 + 3 = 109, held as 112, which is seven
+chunks. A packet that stays away altogether is beyond the rules: by where
+in the bus's chunk it was due, its frames are made up or the playback runs
+out once. For a moment after a storage write the fewest waiting was
+measured 8 frames under its place, as the slides that work off what the
+write left behind run past the mark: a packet as late as can be in that
+moment finds the playback 2 frames short.
+
+The output latency, from a frame's arrival to the synth's outputs, is those
+frames and what follows them: the return's ring, which the task fills three
+chunks (1 ms) before the bus sends them, and the gateware's change of rate
+from 48 to 96 kHz, whose half-band FIR delays by 31 of its samples
+(0.32 ms). That is 3.7 ms, and the playback's streaming interface states it
+as its delay, 4 frames of the bus (`bDelay`, USB Device Class Definition
+for Audio Devices 1.0, 3.4), where the capture's states the one frame every
+function has.
 
 The console's `usbaudio` counts the frames lost and made up, the times the
 playback ran out and the chunks thrown away. It also shows what

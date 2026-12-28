@@ -525,16 +525,11 @@ Settings that belong to the instrument rather than to a sound.
 format = 1
 
 startup_preset = "Presets/Factory/Pads/Supersaw.toml"
-usb_playback_frames = 256
 ```
 
 | Key | Meaning |
 |---|---|
 | `startup_preset` | the preset loaded at power-on, as a path from the root; absent or missing file = the init preset |
-| `usb_playback_frames` | the USB sound card's playback buffer: the frames it holds between the computer's clock and the synth's, a multiple of 16 from 80 to 544; absent, or not one of the sizes = 256 |
-
-The synth saves the file when a setting is changed while it runs (the
-buffer, from a panel or the console), with the keys that are set.
 
 New instrument-wide settings are added here as keys.
 

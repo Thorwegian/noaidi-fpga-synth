@@ -224,39 +224,45 @@ constexpr int32_t fill(std::size_t waiting_frames, uint32_t since_packet_us) {
                                 + ((made_us * fill_per_us_16) >> 16));
 }
 
-// The frames to hold are the playback's buffer, which a user sets: fewer
-// frames are less delay, more frames ride out more of what a computer
-// does late. The sizes are a chunk apart. The smallest is what a computer
-// that sends every packet on time needs: just before a packet lands, all
-// but a packet's worth of the fill is in the FIFO, and that has to be a
-// chunk and a frame at least, with the pacer's band and the 5 frames a
-// packet was measured to come late (0.1 ms) beside it. That is
-// 48 + 17 + 2 + 5 = 72 frames, 80 on the chunk's grid.
-constexpr std::size_t hold_frames_step   = 16;
-constexpr std::size_t hold_frames_lowest = 80;
-
-// Whether `frames` is one of the sizes up to `highest_frames`.
-constexpr bool hold_frames_valid(std::size_t frames,
-                                 std::size_t highest_frames) {
-    return frames >= hold_frames_lowest && frames <= highest_frames
-           && frames % hold_frames_step == 0;
-}
+// The frames to hold, which is the playback's buffer and the delay it adds:
+// what the bus's own rules ask of a device, and no more. A computer may
+// move a packet at any time in its frame, and at another time in the next
+// (USB 2.0, 5.12.5). The packet takes up to 0.16 ms of the frame's
+// millisecond on the wire (5.11.3: 192 bytes at full speed), so one packet
+// can land 0.84 ms, 41 frames, later in its frame than those before it did.
+// Just before a packet lands all but a packet's worth of the fill is in the
+// FIFO. With the packet that late it still has to be the chunk and the
+// frame the bus takes, and the 3 frames by which the fewest waiting was
+// measured under its place while the instrument was played:
+// 48 + 41 + 17 + 3 = 109 frames, held as 112, which is seven chunks. A
+// packet that stays away altogether is beyond the rules: by where in the
+// bus's chunk it was due, its frames are made up or the playback runs out
+// once. For a moment after a storage write the fewest waiting was measured
+// 8 frames under its place, as the slides that work off what the write left
+// behind run past the mark: a packet as late as can be in that moment
+// finds the playback 2 frames short.
+constexpr std::size_t hold_frames = 112;
 
 // The output latency: how long after a frame has come from the computer
-// the outputs carry it. It is the buffer, the return's ring, which the bus
-// task fills three chunks before the bus sends them (tdm_link.cpp), and the
-// gateware's change of rate from the return's 48 kHz to its own 96 kHz, a
-// 63-tap half-band FIR that delays by 31 of its samples
+// the outputs carry it. It is the frames held, the return's ring, which the
+// bus task fills three chunks before the bus sends them (tdm_link.cpp), and
+// the gateware's change of rate from the return's 48 kHz to its own 96 kHz,
+// a 63-tap half-band FIR that delays by 31 of its samples
 // (rtl/dsp/halfband_resampler.sv).
 constexpr std::size_t return_ring_frames = 48;
 constexpr uint32_t rate_change_us        = (31 * 1'000'000 + 48'000) / 96'000;
-
-constexpr uint32_t output_latency_us(std::size_t hold_frames) {
-    const uint64_t frames = hold_frames + return_ring_frames;
-    return static_cast<uint32_t>((frames * 1'000'000 + sample_rate_hz / 2)
-                                 / sample_rate_hz)
-           + rate_change_us;
-}
+constexpr uint32_t output_latency_us =
+        static_cast<uint32_t>(
+                (static_cast<uint64_t>(hold_frames + return_ring_frames)
+                         * 1'000'000
+                 + sample_rate_hz / 2)
+                / sample_rate_hz)
+        + rate_change_us;
+// The same in the bus's frames, as the playback's streaming interface
+// states its delay (USB Device Class Definition for Audio Devices 1.0,
+// 3.4 and table 4-19).
+constexpr uint8_t output_delay_frames =
+        static_cast<uint8_t>((output_latency_us + frame_us / 2) / frame_us);
 
 // The playback's pacing: what the bus does for each chunk. It starts once
 // the fill reaches the number of frames to hold, throwing away what is
@@ -341,10 +347,6 @@ public:
     }
     constexpr std::size_t hold_frames() const {
         return hold_frames_;
-    }
-    // Another number of frames to hold: slides bring the fill to it.
-    constexpr void hold(std::size_t frames) {
-        hold_frames_ = frames;
     }
     constexpr uint32_t underruns() const {
         return underruns_;

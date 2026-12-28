@@ -20,7 +20,8 @@
 #include "esp_timer.h"
 
 #include "preset_file.h"
-#include "system_settings.hpp"
+#include "safe_file.hpp"
+#include "toml.hpp"
 
 namespace {
 
@@ -45,6 +46,27 @@ bool make_dir(const std::string &path) {
     }
     ESP_LOGE(tag, "mkdir %s: %s", path.c_str(), std::strerror(errno));
     return false;
+}
+
+// system.toml's startup_preset, a path from the root. Nothing if absent.
+std::optional<std::string> startup_preset() {
+    const std::optional<std::string> text =
+            safe_file::read(STORAGE_ROOT "/system.toml");
+    if (!text) {
+        ESP_LOGW(tag, "system.toml does not open");
+        return std::nullopt;
+    }
+    const toml::Document document(*text);
+    if (!document.ok()) {
+        ESP_LOGW(tag, "system.toml: %s", document.error());
+        return std::nullopt;
+    }
+    const auto preset = document.root().get("startup_preset");
+    const auto path   = preset ? preset->as_string() : std::nullopt;
+    if (!path) {
+        return std::nullopt;
+    }
+    return std::string(*path);
 }
 
 } // namespace
@@ -78,8 +100,6 @@ bool storage_init(void) {
                  removed == 1 ? "" : "s");
     }
 
-    system_settings::load();
-
     std::size_t total = 0;
     std::size_t used  = 0;
     if (storage_usage(&total, &used)) {
@@ -95,11 +115,12 @@ bool storage_usage(size_t *total, size_t *used) {
 }
 
 bool storage_load_startup(preset_t *p) {
-    const std::string &startup = system_settings::loaded().startup_preset;
-    if (startup.empty()) {
+    const std::optional<std::string> startup =
+            s_mounted ? startup_preset() : std::nullopt;
+    if (!startup) {
         return false;
     }
-    const std::string path = std::string(STORAGE_ROOT "/") + startup;
+    const std::string path = std::string(STORAGE_ROOT "/") + *startup;
     preset_t loaded;
     std::array<char, 200> error;
     const int64_t began = esp_timer_get_time();
@@ -110,7 +131,7 @@ bool storage_load_startup(preset_t *p) {
     }
     ESP_LOGI(tag, "%s loaded in %lld ms", path.c_str(),
              static_cast<long long>((esp_timer_get_time() - began) / 1000));
-    s_startup = startup;
+    s_startup = *startup;
     *p        = loaded;
     return true;
 }
