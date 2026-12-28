@@ -317,6 +317,33 @@ void tdm_task(void *) {
             continue;
         }
 
+        // Where this chunk is between the effects and the save sound. The
+        // effects stand still while the tone stands: they are sent nothing,
+        // nothing is taken from them, and their chunks are not counted, so
+        // that they take up where they stopped.
+        const save_sound::Crossfade::Chunk fade = crossfade.next(
+                save_sound::wanted(), usb_audio::recording(), dma_frame_num);
+        const bool fed = fade.feeds();
+
+        // The USB sound card (usb_audio.hpp): the chunk's output pair to
+        // the computer first, before the rest of the chunk's work, which is
+        // latency in the recording. The pair goes through the gain that has
+        // it silent for the whole of the save sound: a storage write is a
+        // hole in its stream.
+        UsbChunk recorded;
+        for (int i = 0; i < dma_frame_num; i++) {
+            const size_t frame = static_cast<size_t>(i) * tdm::slots_per_frame;
+            const size_t pair =
+                    static_cast<size_t>(i) * usb_audio::channel_count;
+            const int32_t gain = save_sound::capture_gain(fade.position(i));
+            const auto sample  = [gain](uint32_t word) {
+                return static_cast<usb_audio::Sample>(save_sound::scaled(
+                        usb_audio::sample_of_output(word), gain));
+            };
+            recorded[pair]     = sample(line0[frame + tdm::output_left]);
+            recorded[pair + 1] = sample(line0[frame + tdm::output_right]);
+        }
+        usb_audio::capture(recorded);
         // Any finished wet chunks go into the ring at their sequence. This
         // comes before the chunk's sends leave: the ring has return_lag
         // slots, so this chunk's wet and the wet due now share one, and the
@@ -327,14 +354,6 @@ void tdm_task(void *) {
             return_ring[slot]  = wc;
             return_ready[slot] = true;
         }
-
-        // Where this chunk is between the effects and the save sound. The
-        // effects stand still while the tone stands: they are sent nothing,
-        // nothing is taken from them, and their chunks are not counted, so
-        // that they take up where they stopped.
-        const save_sound::Crossfade::Chunk fade = crossfade.next(
-                save_sound::wanted(), usb_audio::recording(), dma_frame_num);
-        const bool fed = fade.feeds();
 
         // The chunk's sends to the effects task on core 1, through the gain
         // that closes their feed ahead of a storage write.
@@ -358,25 +377,7 @@ void tdm_task(void *) {
             }
         }
 
-        // The USB sound card (usb_audio.hpp): the chunk's output pair to
-        // the computer, and a chunk of what the computer plays. The pair
-        // goes through the gain that has it silent for the whole of the
-        // save sound: a storage write is a hole in its stream.
-        UsbChunk recorded;
         UsbChunk played;
-        for (int i = 0; i < dma_frame_num; i++) {
-            const size_t frame = static_cast<size_t>(i) * tdm::slots_per_frame;
-            const size_t pair =
-                    static_cast<size_t>(i) * usb_audio::channel_count;
-            const int32_t gain = save_sound::capture_gain(fade.position(i));
-            const auto sample  = [gain](uint32_t word) {
-                return static_cast<usb_audio::Sample>(save_sound::scaled(
-                        usb_audio::sample_of_output(word), gain));
-            };
-            recorded[pair]     = sample(line0[frame + tdm::output_left]);
-            recorded[pair + 1] = sample(line0[frame + tdm::output_right]);
-        }
-        usb_audio::capture(recorded);
         const bool have_playback = usb_audio::playback(played);
 
         const tdm::ReturnSource source =
