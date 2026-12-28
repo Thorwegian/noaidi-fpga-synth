@@ -52,6 +52,11 @@ bool received(std::span<const uint8_t> payload, uint8_t source);
 // milliseconds: not for the voice task.
 banks::Outcome edit(const banks::Edit &edit, int channel);
 
+// Stores the instrument's settings (system_settings.hpp) from the library's
+// task, which may wait for the storage where the caller's may not: a
+// surface's frame arrives on a MIDI input's task. Never blocks.
+void store_settings();
+
 // listener, if set, is called from the library's task after each Program
 // Change that loads a sound: with the preset's path, or with nullptr where
 // the row was empty and the init sound was loaded.

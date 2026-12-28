@@ -176,7 +176,9 @@ MIDI in ──► ESP32-S3 ──SPI master──► Tang Nano 20K (GW2AR-18C)
   effects return, which arrives at 48 kHz, goes up by 2, all through one
   63-tap half-band FIR (`rtl/dsp/halfband_resampler.sv`): flat to
   20 kHz, 78 dB down from 28 kHz, computed serially with one multiplier
-  and the words' histories in one block RAM. A plainer change of rate (a
+  and the words' histories in one block RAM. A pass through it delays by
+  31 samples at 96 kHz, which the firmware counts in the output latency
+  it tells of the USB playback (`usb_audio_core.hpp`). A plainer change of rate (a
   pair's average on the way down, a repeat or a mean on the way up) is
   only a few dB down at 24 kHz, so the upper partials fold back into the
   band as inharmonic mirrors, or stand above it as images.

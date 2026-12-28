@@ -405,9 +405,9 @@ pushed out.
 
 Playback arrives at the computer's rate, which is some parts in a million
 off the synth's, so the frames that wait would slowly run out or pile up.
-They are held at a set number instead, 256, by making up or losing one
-frame at a time (`PlaybackPacer` and `Slide` in `usb_audio_core.hpp`, tested
-on the host):
+They are held at a set number instead, the playback's buffer, by making up
+or losing one frame at a time (`PlaybackPacer` and `Slide` in
+`usb_audio_core.hpp`, tested on the host):
 
 - **The fill** is what the pacer steers by: the frames in the FIFO and,
   beside them, what the computer has made of its next packet since the last
@@ -428,6 +428,25 @@ on the host):
   and a frame waiting the bus falls silent and starts over, and with more
   than the FIFO can hold two packets beyond, a chunk is thrown away. Each is
   heard.
+
+The buffer's size is the user's to set: fewer frames are less delay, more
+ride out more of what a computer does late. The sizes are 16 frames apart.
+The smallest, 80, is what a computer that sends every packet on time
+needs: just before a packet lands all but a packet's worth of the fill is
+in the FIFO, which has to be a chunk and a frame at least, with the band
+and the 5 frames a packet was measured to come late (48 + 17 + 2 + 5 = 72).
+The largest, 544, leaves the FIFO room for what a storage write leaves
+behind (up to 116 frames measured) under the number where a chunk is
+thrown away. It is 256 as the synth comes. The output latency a size gives
+is the buffer and what follows it on the way to the outputs: the return's
+ring, which the task fills three chunks (1 ms) before the bus sends them,
+and the gateware's change of rate from 48 to 96 kHz, whose half-band FIR
+delays by 31 of its samples (0.32 ms). At 128 frames that is 4.0 ms. A
+surface sets it with a SysEx
+frame (`docs/midi_schema.md`, op `0x31`) and the console with
+`usbaudio buffer`; the playback goes to a new size by slides, and
+`system_settings` stores it in `system.toml` from the library's task, since
+the task a frame arrives on may not wait for the storage.
 
 The console's `usbaudio` counts the frames lost and made up, the times the
 playback ran out and the chunks thrown away. It also shows what

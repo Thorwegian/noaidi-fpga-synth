@@ -188,7 +188,8 @@ void sync_part(uint8_t channel, midi_recipients_t recipients) {
 }
 
 // The whole state: every part's program and preset, then what belongs to
-// no part, the effects' frames and the test tone's (midi_sysex.h). The
+// no part, the frames of the effects, the test tone and the playback's
+// buffer (midi_sysex.h). The
 // program goes before the preset's CCs, so that the state played back into
 // the synth loads the program and then makes the edits.
 void sync_state(midi_recipients_t recipients) {
@@ -198,6 +199,7 @@ void sync_state(midi_recipients_t recipients) {
     }
     midi_sysex_send_effects(recipients);
     midi_sysex_send_test_tone(recipients);
+    midi_sysex_send_playback_buffer(recipients);
 }
 
 // A state sync is queued in one go from above the sender's priority: the
@@ -206,7 +208,7 @@ static_assert(part_count
                                       * (program_messages
                                          + cc_map::dump_messages
                                          + cc_map::strip_messages)
-                              + effects::sends * (1 + effects::param_count) + 1
+                              + effects::sends * (1 + effects::param_count) + 2
                       <= MIDI_OUT_QUEUE_LENGTH,
               "a state sync does not fit the MIDI output queue");
 

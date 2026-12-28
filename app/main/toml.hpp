@@ -6,7 +6,9 @@
 // tomlc17 ships a C++ wrapper (tomlcpp.hpp), but it relies on exceptions,
 // which the firmware builds without. This is the part we use, on the C
 // API: a Document owns a parse result; a Value reads one node, giving
-// std::nullopt where the node is missing or of another type.
+// std::nullopt where the node is missing or of another type. Beside the
+// reading there is what every writer of a file needs: a string as TOML
+// writes it.
 
 #pragma once
 
@@ -118,5 +120,17 @@ public:
 private:
     toml_result_t result_;
 };
+
+// A TOML basic string.
+inline std::string quoted(std::string_view text) {
+    std::string out = "\"";
+    for (const char character : text) {
+        if (character == '"' || character == '\\') {
+            out += '\\';
+        }
+        out += character;
+    }
+    return out + "\"";
+}
 
 } // namespace toml

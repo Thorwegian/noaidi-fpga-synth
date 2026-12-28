@@ -18,6 +18,12 @@
 //         (0..127); sent on to every other output
 //   0x30  test tone — 1 on, 0 off: the gateware's sine in place of both
 //         outputs. It belongs to no part, so no CC carries it
+//   0x31  playback buffer — the frames the USB sound card's playback holds
+//         (usb_audio.hpp), two septets. From the synth the frame goes on
+//         with the smallest and the largest size, two septets each, the
+//         step between sizes, and the output latency the size gives in
+//         microseconds, two septets; sent to every output, and stored in
+//         system.toml
 //   0x40, 0x42  the banks request and the programs request, which go on to
 //         library.hpp; it answers with 0x41, 0x43 and 0x44
 //   0x60  meters — 1 asks for the synth's meters, 0 ends it: a surface is
@@ -36,12 +42,13 @@
 extern "C" {
 #endif
 
-#define MIDI_SYSEX_OP_STATE_REQUEST 0x10
-#define MIDI_SYSEX_OP_EFFECT_SELECT 0x20
-#define MIDI_SYSEX_OP_EFFECT_PARAM  0x21
-#define MIDI_SYSEX_OP_TEST_TONE     0x30
-#define MIDI_SYSEX_OP_METERS        0x60
-#define MIDI_SYSEX_OP_LIMITER       0x61
+#define MIDI_SYSEX_OP_STATE_REQUEST   0x10
+#define MIDI_SYSEX_OP_EFFECT_SELECT   0x20
+#define MIDI_SYSEX_OP_EFFECT_PARAM    0x21
+#define MIDI_SYSEX_OP_TEST_TONE       0x30
+#define MIDI_SYSEX_OP_PLAYBACK_BUFFER 0x31
+#define MIDI_SYSEX_OP_METERS          0x60
+#define MIDI_SYSEX_OP_LIMITER         0x61
 
 // A complete SysEx frame's payload (the bytes between F0 and F7), from the
 // source it came through (midi_source_t).
@@ -55,6 +62,7 @@ void midi_sysex_received(const uint8_t *payload, uint8_t length,
 // and then its parameters.
 void midi_sysex_send_effects(midi_recipients_t recipients);
 void midi_sysex_send_test_tone(midi_recipients_t recipients);
+void midi_sysex_send_playback_buffer(midi_recipients_t recipients);
 
 // The gain the master limiter applies (limiter_meter_core.hpp) has
 // changed: the surfaces that asked for the meters are told.

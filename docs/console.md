@@ -98,7 +98,10 @@ sixty a second that a surface's meter is sent
   out and fell silent, and the times it threw a chunk away because the FIFO
   was nearly full. It prints how many frames the playback holds between
   the computer's clock and the bus, and how many it has lost and made up,
-  one at a time, to stay in step with the computer. For
+  one at a time, to stay in step with the computer.
+  `usbaudio buffer <frames>` sets how many it holds (a multiple of 16 from
+  80 to 544; 256 as the synth comes), prints the output latency that
+  gives, tells the panels and stores the setting in `system.toml`. For
   each stream it prints the packets by their size (empty, 47, 48 or 49
   frames, another size) and the fewest and the most frames its FIFO held
   since `usbaudio` was last asked; for the capture also the frames its FIFO

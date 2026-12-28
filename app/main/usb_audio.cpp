@@ -23,39 +23,56 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <charconv>
 #include <cstdint>
 #include <cstdio>
+#include <string_view>
 
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "tusb.h"
 
 #include "console.h"
+#include "midi_out.h"
+#include "midi_sysex.h"
+#include "system_settings.hpp"
 #include "usb_device.hpp"
 
 namespace {
 
 using namespace usb_audio;
 
+constexpr const char *tag = "usb_audio";
+
 // The class's figures are the build's (app/main/CMakeLists.txt), since
 // TinyUSB is compiled with them: they are the stream's.
 static_assert(CFG_TUD_AUDIO_FUNC_1_EP_IN_SZ_MAX == packet_bytes_max);
 static_assert(CFG_TUD_AUDIO_FUNC_1_EP_OUT_SZ_MAX == packet_bytes_max);
 
-// The playback's frames in the class's FIFO: the number held between the
-// computer's clock and the bus, and the number above which a chunk is
-// thrown away, which leaves the FIFO room for two packets more.
+// The playback's frames in the class's FIFO: the number above which a
+// chunk is thrown away, which leaves the FIFO room for two packets more,
+// and the buffer's sizes. The largest leaves room under that limit for
+// what a storage write leaves behind, up to 116 frames as measured.
 constexpr std::size_t fifo_frames =
         CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ / frame_bytes;
-constexpr std::size_t hold_frames  = 256;
 constexpr std::size_t limit_frames = fifo_frames - 2 * packet_frames_max;
-static_assert(hold_frames + 2 * packet_frames_max < limit_frames);
+constexpr std::size_t stall_frames = 128;
+constexpr std::size_t hold_frames_highest =
+        (limit_frames - stall_frames) / hold_frames_step * hold_frames_step;
+constexpr std::size_t hold_frames_default = 256;
+static_assert(hold_frames_valid(hold_frames_default, hold_frames_highest));
+// A surface is told the output latency in two septets (midi_sysex.h).
+static_assert(output_latency_us(hold_frames_highest) < (1U << 14));
 
 // The streams the computer has open, set on TinyUSB's task.
 std::atomic<bool> playback_open{false};
 std::atomic<bool> capture_open{false};
 
+// The buffer's size as it was last set, by whoever set it.
+std::atomic<uint32_t> hold_frames{hold_frames_default};
+
 // The TDM task's own.
-PlaybackPacer pacer{hold_frames, limit_frames};
+PlaybackPacer pacer{hold_frames_default, limit_frames};
 Slide slide;
 
 // The fewest and the most frames a FIFO held since the console last asked.
@@ -115,10 +132,35 @@ constexpr std::array<uint8_t, 3> sampling_frequency = {
         static_cast<uint8_t>(sample_rate_hz >> 16),
 };
 
+// `usbaudio buffer <frames>`: the buffer's size set, the surfaces told and
+// the setting stored, as when a surface sets it (midi_sysex.cpp).
+int set_buffer_from_console(std::string_view text) {
+    uint32_t frames         = 0;
+    const char *const last  = text.data() + text.size();
+    const auto [end, fault] = std::from_chars(text.data(), last, frames);
+    if (fault != std::errc{} || end != last || !set_buffer(frames)) {
+        const Buffer sizes = buffer();
+        std::printf("usbaudio buffer: %u to %u frames, in steps of %u\n",
+                    static_cast<unsigned>(sizes.lowest),
+                    static_cast<unsigned>(sizes.highest),
+                    static_cast<unsigned>(sizes.step));
+        return 1;
+    }
+    midi_sysex_send_playback_buffer(midi_out_all_but(MIDI_SOURCE_INTERNAL));
+    const unsigned tenths_ms =
+            static_cast<unsigned>((output_latency_us(frames) + 50) / 100);
+    std::printf("  the playback holds %u frames; output latency %u.%u ms%s\n",
+                static_cast<unsigned>(frames), tenths_ms / 10, tenths_ms % 10,
+                system_settings::store() ? "" : "; the setting is not stored");
+    return 0;
+}
+
 int cmd_usbaudio(int argc, char **argv) {
-    (void) argv;
+    if (argc == 3 && std::string_view(argv[1]) == "buffer") {
+        return set_buffer_from_console(argv[2]);
+    }
     if (argc != 1) {
-        std::printf("usage: usbaudio\n");
+        std::printf("usage: usbaudio [buffer <frames>]\n");
         return 1;
     }
     const auto count = [](const std::atomic<uint32_t> &value) {
@@ -166,7 +208,7 @@ int cmd_usbaudio(int argc, char **argv) {
                 count(status.underruns), count(status.drops));
     std::printf("  its clock: %u frames held; %lu frames lost and %lu made "
                 "up to stay in step with the computer\n",
-                static_cast<unsigned>(hold_frames), count(status.lost),
+                static_cast<unsigned>(buffer().frames), count(status.lost),
                 count(status.made_up));
     print_packets(status.playback_packets);
     const Range playback_range = taken(status.playback_waiting);
@@ -184,11 +226,12 @@ int cmd_usbaudio(int argc, char **argv) {
 }
 
 const console_cmd_t usbaudio_command = {
-        "usbaudio", "",
+        "usbaudio", "[buffer <frames>]",
         "the USB sound card: which streams the computer has open, the frames "
         "each has carried, each one's packets by size, what the capture's "
         "FIFO lost, the playback's underruns and drops, how few and how many "
-        "frames waited and the packets that came late",
+        "frames waited and the packets that came late; buffer <frames> sets "
+        "how many frames the playback holds",
         cmd_usbaudio, nullptr};
 
 } // namespace
@@ -285,6 +328,14 @@ namespace usb_audio {
 
 void init() {
     console_register(&usbaudio_command);
+    const auto stored = system_settings::loaded().usb_playback_frames;
+    if (stored && !set_buffer(*stored)) {
+        ESP_LOGW(tag,
+                 "system.toml: usb_playback_frames = %u is not a size of the "
+                 "buffer; it holds %u",
+                 static_cast<unsigned>(*stored),
+                 static_cast<unsigned>(buffer().frames));
+    }
 }
 
 bool recording() {
@@ -309,6 +360,21 @@ void capture(std::span<const Sample> frames) {
                                      std::memory_order_relaxed);
 }
 
+Buffer buffer() {
+    const uint32_t frames = hold_frames.load(std::memory_order_relaxed);
+    return {frames, static_cast<uint32_t>(hold_frames_lowest),
+            static_cast<uint32_t>(hold_frames_highest),
+            static_cast<uint32_t>(hold_frames_step), output_latency_us(frames)};
+}
+
+bool set_buffer(uint32_t frames) {
+    if (!hold_frames_valid(frames, hold_frames_highest)) {
+        return false;
+    }
+    hold_frames.store(frames, std::memory_order_relaxed);
+    return true;
+}
+
 bool playback(std::span<Sample> frames) {
     if (!playback_open.load(std::memory_order_relaxed)
         || !tud_audio_mounted()) {
@@ -331,6 +397,7 @@ bool playback(std::span<Sample> frames) {
         before = after;
     }
     const std::size_t chunk_frames = frames.size() / channel_count;
+    pacer.hold(hold_frames.load(std::memory_order_relaxed));
     const PlaybackPacer::Take take = pacer.step(
             waiting_frames, since_packet_us, chunk_frames, slide.under_way());
     status.waiting_frames.store(static_cast<uint32_t>(waiting_frames),

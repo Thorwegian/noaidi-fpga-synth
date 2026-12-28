@@ -109,8 +109,10 @@ struct Run {
 
 // What happens to the bus and the computer in a run, by the second.
 struct Events {
-    int skipped_packet_at = -1; // the computer lets a frame pass with none
-    int stalled_at        = -1; // the bus misses three chunks, as in a save
+    int skipped_packet_at  = -1; // the computer lets a frame pass with none
+    int stalled_at         = -1; // the bus misses three chunks, as in a save
+    int resized_at         = -1; // the buffer is set to `resized_to` frames
+    std::size_t resized_to = 0;
 };
 
 // The bus takes chunks for `seconds` of its own time while a computer
@@ -149,6 +151,10 @@ Run run(int64_t host_ppm, int seconds, std::size_t hold = hold_frames,
         if (events.stalled_at >= 0 && n >= events.stalled_at * chunks_a_second
             && n < events.stalled_at * chunks_a_second + 3) {
             continue;
+        }
+        if (events.resized_at >= 0
+            && n == events.resized_at * chunks_a_second) {
+            pacer.hold(events.resized_to);
         }
         const uint32_t since_us = static_cast<uint32_t>(
                 (static_cast<double>(now) - last_packet) / 3.0);
@@ -419,6 +425,62 @@ int main() {
                       && stalled.lost - stalled.made_up >= 46
                       && stalled.lost - stalled.made_up <= 50,
               "a stalled bus: the frames left over are lost" + told(stalled));
+    }
+
+    // The buffer's sizes are a chunk apart, from the smallest to the largest
+    // the firmware names.
+    check(usb_audio::hold_frames_valid(80, 544)
+                  && usb_audio::hold_frames_valid(256, 544)
+                  && usb_audio::hold_frames_valid(544, 544)
+                  && !usb_audio::hold_frames_valid(64, 544)
+                  && !usb_audio::hold_frames_valid(560, 544)
+                  && !usb_audio::hold_frames_valid(250, 544),
+          "buffer: a size is a multiple of 16 from 80 to the largest");
+
+    // The output latency is the buffer, the return's ring of 48 frames and
+    // the 31 samples at 96 kHz of the gateware's change of rate.
+    check(usb_audio::output_latency_us(80) == 2990
+                  && usb_audio::output_latency_us(128) == 3990
+                  && usb_audio::output_latency_us(256) == 6656
+                  && usb_audio::output_latency_us(544) == 12656,
+          "output latency: 3.0 ms at 80 frames, 4.0 at 128, 6.7 at 256, 12.7 "
+          "at 544");
+
+    // The smallest buffer holds against a computer that sends on time, at
+    // the most its clock may be off, and so does the largest.
+    {
+        const std::size_t lowest = usb_audio::hold_frames_lowest;
+        for (const int64_t ppm : {-500, 0, 500}) {
+            const Run small = run(ppm, 60, lowest);
+            check(small.underruns == 0 && small.drops == 0
+                          && small.least >= chunk_frames + 1
+                          && small.most <= lowest + 8,
+                  "smallest buffer, " + std::to_string(ppm)
+                          + " ppm: no underrun and no drop" + told(small));
+            const Run large = run(ppm, 60, 544);
+            check(large.underruns == 0 && large.drops == 0
+                          && large.least >= 544 - packet_frames - 8
+                          && large.most <= 544 + 8,
+                  "largest buffer, " + std::to_string(ppm)
+                          + " ppm: no underrun and no drop" + told(large));
+        }
+    }
+
+    // A buffer set smaller or larger while the computer plays: slides take
+    // the frames there, with no underrun and no drop.
+    {
+        const Run smaller =
+                run(0, 30, hold_frames, {.resized_at = 10, .resized_to = 96});
+        check(smaller.underruns == 0 && smaller.drops == 0
+                      && smaller.lost - smaller.made_up >= 158
+                      && smaller.lost - smaller.made_up <= 162,
+              "a smaller buffer: the frames over are lost" + told(smaller));
+        const Run larger =
+                run(0, 30, 96, {.resized_at = 10, .resized_to = 256});
+        check(larger.underruns == 0 && larger.drops == 0
+                      && larger.made_up - larger.lost >= 158
+                      && larger.made_up - larger.lost <= 162,
+              "a larger buffer: the frames short are made up" + told(larger));
     }
 
     // Packets by size: 48 frames of four bytes is nominal.
