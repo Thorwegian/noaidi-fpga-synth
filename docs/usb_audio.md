@@ -27,7 +27,7 @@ the gateware paths are in [design.md](design.md), "Audio outputs".
 The descriptors are in `app/main/usb_device.cpp`; the class requests and
 the stream handling in `app/main/usb_audio.cpp`.
 
-## The envelope
+## Scope and limits
 
 - Full Speed USB (12 Mbit/s), 1 ms frames; the controller has no
   High-Speed PHY. 48 kHz, 16-bit stereo each way; no 24-bit format and no
