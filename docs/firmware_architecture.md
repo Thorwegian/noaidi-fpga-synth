@@ -385,14 +385,15 @@ no half message crosses a packet boundary — and are published as
 that asked for it.
 
 **The sound card.** `usb_audio` is the audio function: two channels of 16
-bits at 48 kHz each way. What the computer records is the synth's output, the
-pair the TDM bus carries, and what it plays joins the effects' wet on the
-return line, and so the mix at the master limiter's input, after the FPGA's
-output low-pass: the effects' wet carries that filter's twin
-(`effects_engine.hpp`), the playback goes in as it is. A full-scale sample
-from the computer is the output's full scale there. The TDM task is the one
-caller of both directions, a chunk of 16 frames at a time: the bus's clock is
-the audio's.
+bits at 48 kHz each way. What the computer records is the synth's clean
+limited mix, the capture pair on line 1's slots 1 and 3, without the
+computer's playback. What it plays enters the outputs after the master
+limiter: the return line's slots 1 and 3 carry it to the FPGA, where it is
+added raw to the 48 kHz output and linearly interpolated to 96 kHz for the
+other outputs, saturating. It is neither limited nor captured. A full-scale
+sample from the computer is the output's full scale there. The TDM task is
+the one caller of both directions, a chunk of 16 frames at a time: the bus's
+clock is the audio's.
 
 The capture endpoint is asynchronous and the playback endpoint adaptive, the
 pair a class driver takes without a feedback endpoint, for which the
@@ -407,7 +408,12 @@ sixteen packets and aims at one and a chunk, 65 frames; before the
 computer's first packet the FIFO is held at that aim, discarding the oldest
 frames as they arrive. When the FIFO is full a chunk written to it pushes
 its oldest frames out. `usbaudio` counts the packets by size, the frames
-pushed out and the trim in parts per million.
+pushed out and the trim in parts per million. The capture reads the clean
+output pair on line 1's slots 1 and 3, the limited mix without the
+computer's playback; the playback arrives on the return line's slots 1
+and 3, is linearly interpolated to 96 kHz and joins the outputs after
+the limiter; the 48 kHz output pair gets it raw after the half-band
+resampler.
 
 Playback arrives at the computer's rate, which is some parts in a million
 off the synth's, so the frames that wait would slowly run out or pile up.
@@ -448,16 +454,22 @@ frames are made up or the playback runs out once.
 
 The output latency, from a frame's arrival to the synth's outputs, is those
 frames and what follows them: the return's ring, which the task fills three
-chunks (1 ms) before the bus sends them, and the gateware's change of rate
-from 48 to 96 kHz, whose half-band FIR delays by 31 of its samples
-(0.32 ms). That is 3.3 ms. USB Audio 2.0 carries no delay field in the streaming
+chunks (1 ms) before the bus sends them, and the playback route in the
+gateware: one 48 kHz frame meeting the right's TDM slot and three 96 kHz
+samples of linear interpolation, 0.05 ms. That is 3.05 ms. USB Audio 2.0 carries no delay field in the streaming
 descriptors: the control interface holds one fixed 48 kHz internal clock
 source, and the computer reads that frequency from the clock source entity
-and may set it to the same value. The control interface advertises Latency
-Control (USB Audio 2.0, 4.7.2 and 5.2.4.8); each terminal answers a read of
-its delay in nanoseconds: the speaker terminal states the playback path's
-3.32 ms and the line connector states the capture path's 3.03 ms, while the
-two streaming terminals state zero.
+and may set it to the same value. The control interface advertises no
+Latency Control; hosts use their own offsets for the device, as they do for
+interfaces that omit it.
+
+The capture path's delay, from the clean sample to the packet, is 3.03 ms:
+the half-band send filter (31 samples at 96 kHz, 0.32 ms), the RX DMA ring
+(4 × 16 frames, 1.33 ms), the capture FIFO aim (65 frames, 1.35 ms) and one
+48 kHz TDM frame (0.02 ms). Playback to the 96 kHz outputs is 3.05 ms: hold 96
+frames (2.00 ms), return ring 48 (1.00 ms), one 48 kHz frame for the TDM
+slot alignment (0.02 ms) and 5 samples at 96 kHz of interpolation and
+output register (0.05 ms). The 48 kHz output path is 3.02 ms.
 
 The console's `usbaudio` counts the frames lost and made up, the times the
 playback ran out and the chunks thrown away. It also shows what

@@ -177,8 +177,9 @@ MIDI in ──► ESP32-S3 ──SPI master──► Tang Nano 20K (GW2AR-18C)
   63-tap half-band FIR (`rtl/dsp/halfband_resampler.sv`): flat to
   20 kHz, 78 dB down from 28 kHz, computed serially with one multiplier
   and the words' histories in one block RAM. A pass through it delays by
-  31 samples at 96 kHz, which the firmware counts in the output latency
-  it tells of the USB playback (`usb_audio_core.hpp`). A plainer change of rate (a
+  31 samples at 96 kHz. The USB playback does not pass through it: it is
+  interpolated and added after the limiter, five 96 kHz samples from the
+  return word to the 96 kHz outputs (`rtl/top.sv`, `usb_audio_core.hpp`). A plainer change of rate (a
   pair's average on the way down, a repeat or a mean on the way up) is
   only a few dB down at 24 kHz, so the upper partials fold back into the
   band as inharmonic mirrors, or stand above it as images.
@@ -455,23 +456,34 @@ subtract = linear scaling) and just gains a sensitivity amount.
   | Slot | 0 | 1 | 2 | 3 |
   |---|---|---|---|---|
   | `tdm_apu_d[0]`, pin 77, out | output left | send 1 left | output right | send 1 right |
-  | `tdm_apu_d[1]`, pin 74, out | send 2 left | zero | send 2 right | zero |
-  | `tdm_esp_d0`, pin 73, in | return left | not read | return right | not read |
+  | `tdm_apu_d[1]`, pin 74, out | send 2 left | capture left | send 2 right | capture right |
+  | `tdm_esp_d0`, pin 73, in | return left | playback left | return right | playback right |
 
   A pair has its left word in the frame's first half and its right in the
   second, in the two slots an I2S receiver reads, so each line is also an
   I2S stream of its first pair. The output is the sample the 48 kHz
   S/PDIF output carries, its 24 bits at the top of the slot and the
   filter's own fraction in the 8 below. A send is its
-  sum as it stands, Q18.14 in 32 bits, and the return has the same
-  format. The return joins the mix at the master limiter's input: the
-  mix (Q4.14 + guard) and the return (Q18.14) share the 14 fraction
-  bits, so they add as they stand and the limiter takes the sum with
-  the dry mix. The return line carries what the ESP32 adds to the mix, its
-  effects' output and what a computer plays to the USB sound card
-  (`usb_audio.cpp`);
-  the mix is never on it. `CTRL[8:7]` = 3 puts the return alone on the
-  outputs (`memory_map.md`). The line in is pulled down, so it reads zeros while
+  sum as it stands, Q18.14 in 32 bits, and the return has the same format.
+  The playback pair has the output's format: the 16-bit sample in the top
+  16 bits of the slot, with zeros below. The capture pair is the output's
+  limited mix without the sound card's playback, for the USB sound card's
+  capture. The return
+  (slots 0 and 2) joins the mix at the master limiter's input: the mix
+  (Q4.14 + guard) and the return (Q18.14) share the 14 fraction bits, so
+  they add as they stand and the limiter takes the sum with the dry mix.
+  The return line carries the ESP32's effects output on slots 0 and 2 and
+  the computer's playback on slots 1 and 3; the mix is never on it. The
+  return's right word arrives one bit clock after the sample tick, so the
+  playback's left word is held one 48 kHz frame to meet it. The
+  half-band resampler converts the output pair and sends from 96 to
+  48 kHz and the return pair from 48 to 96 kHz. On the FPGA the playback
+  joins the 96 kHz outputs after the limiter by linear interpolation
+  between two neighbouring 48 kHz samples, saturating, so it is neither
+  limited nor in the capture; the 48 kHz output path gets it raw after
+  the resampler, while capture reads the clean 48 kHz pair before that add.
+  `CTRL[8:7]` = 3 puts the return alone on the outputs
+  (`memory_map.md`). The line in is pulled down, so it reads zeros while
   nothing drives it. On the ESP32 (`tdm_link.cpp`) the bus is two I2S
   controllers as slaves of these clocks: I2S0 full duplex (line 0 in, the
   return out) and I2S1 receiving line 1, four 32-bit slots in Philips TDM.

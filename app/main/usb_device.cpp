@@ -150,10 +150,10 @@ const uint8_t configuration_descriptor[] = {
                 endpoint_network_out, endpoint_network_in, 64, CFG_TUD_NET_MTU),
         TUD_AUDIO20_DESC_IAD(interface_audio_control, 3, 0),
         TUD_AUDIO20_DESC_STD_AC(interface_audio_control, 0, 0),
-        // Bit 0 of the header's controls says every terminal supports the
-        // Latency Control (USB Audio 2.0, 4.7.2 and 5.2.4.8).
+        // No terminal supports Latency Control, like most USB sound cards:
+        // hosts use their own offsets for the device.
         TUD_AUDIO20_DESC_CS_AC(0x0200, AUDIO20_FUNC_HEADSET,
-                               audio_controls_length, AUDIO20_CTRL_R),
+                               audio_controls_length, 0x00),
         TUD_AUDIO20_DESC_CLK_SRC(
                 terminal_clock, AUDIO20_CLOCK_SOURCE_ATT_INT_FIX_CLK,
                 AUDIO20_CTRL_R << AUDIO20_CLOCK_SOURCE_CTRL_CLK_FRQ_POS, 0, 0),

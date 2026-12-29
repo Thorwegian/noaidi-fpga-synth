@@ -19,7 +19,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <span>
 
 namespace usb_audio {
@@ -90,26 +89,11 @@ constexpr Sample sample_of_output(uint32_t word) {
     return static_cast<Sample>(static_cast<int32_t>(word) >> 16);
 }
 
-// Playback. The return's word is Q18.14, and the output's full scale is 0.5
-// there: a count of the sum the master limiter takes is ten bits up in the
-// outputs' 24-bit word (rtl/top.sv, rtl/dsp/master_limiter.sv). So a
-// sample's full scale, 2^15, is 2^13 in the return: the sample over four,
-// rounded to the nearest.
-constexpr int32_t return_of_sample(Sample sample) {
-    return (static_cast<int32_t>(sample) + 2) >> 2;
-}
-
-// The return's word for a frame: the effects' wet and the playback, summed
-// and held inside the word.
-constexpr int32_t mixed(int32_t wet, int32_t playback) {
-    const int64_t sum = static_cast<int64_t>(wet) + playback;
-    if (sum > std::numeric_limits<int32_t>::max()) {
-        return std::numeric_limits<int32_t>::max();
-    }
-    if (sum < std::numeric_limits<int32_t>::min()) {
-        return std::numeric_limits<int32_t>::min();
-    }
-    return static_cast<int32_t>(sum);
+// Playback. Its slots carry the output's format: the 16-bit sample in the
+// top 16 bits of the word, with zeros below, so the output takes it
+// without a shift or a rounding.
+constexpr int32_t playback_of_sample(Sample sample) {
+    return static_cast<int32_t>(sample) * 65536;
 }
 
 // ── The playback against the computer's clock ──────────────────────
@@ -308,19 +292,19 @@ constexpr std::size_t hold_frames = 96;
 
 // The output latency: how long after a frame has come from the computer
 // the outputs carry it. It is the frames held, the return's ring, which the
-// bus task fills three chunks before the bus sends them (tdm_link.cpp), and
-// the gateware's change of rate from the return's 48 kHz to its own 96 kHz,
-// a 63-tap half-band FIR that delays by 31 of its samples
-// (rtl/dsp/halfband_resampler.sv).
+// bus task fills three chunks before the bus sends them (tdm_link.cpp),
+// and the playback route in the gateware (rtl/top.sv): one 48 kHz frame
+// holding the left word to meet the right's slot and three 96 kHz samples
+// of linear interpolation, five 96 kHz samples in all.
 constexpr std::size_t return_ring_frames = 48;
-constexpr uint32_t rate_change_us        = (31 * 1'000'000 + 48'000) / 96'000;
+constexpr uint32_t playback_route_us     = (5 * 1'000'000 + 48'000) / 96'000;
 constexpr uint32_t output_latency_us =
         static_cast<uint32_t>(
                 (static_cast<uint64_t>(hold_frames + return_ring_frames)
                          * 1'000'000
                  + sample_rate_hz / 2)
                 / sample_rate_hz)
-        + rate_change_us;
+        + playback_route_us;
 // The capture path's delay from a frame at the TDM bus's output to the
 // packet that carries it to the computer, measured with the 300-impulse
 // loopback on the 112-frame playback build: 305.2 samples round trip less

@@ -221,26 +221,16 @@ int main() {
                   && usb_audio::sample_of_output(0xFFFF0000u) == -1,
           "capture: the word's low 16 bits are cut, not rounded");
 
-    // Playback: a quarter of the sample, to the nearest, so a full-scale
-    // sample is the output's full scale in the return (0.5, 2^13).
-    check(usb_audio::return_of_sample(32767) == 8192
-                  && usb_audio::return_of_sample(-32768) == -8192,
-          "playback: a full-scale sample is 0.5 in the return");
-    check(usb_audio::return_of_sample(0) == 0
-                  && usb_audio::return_of_sample(4) == 1
-                  && usb_audio::return_of_sample(-4) == -1
-                  && usb_audio::return_of_sample(2) == 1
-                  && usb_audio::return_of_sample(1) == 0
-                  && usb_audio::return_of_sample(-3) == -1,
-          "playback: a sample is rounded to the nearest return step");
-
-    // The return's two sources sum, and the sum stays in its word.
-    constexpr int32_t top    = std::numeric_limits<int32_t>::max();
-    constexpr int32_t bottom = std::numeric_limits<int32_t>::min();
-    check(usb_audio::mixed(1000, -250) == 750, "mixed: the two are summed");
-    check(usb_audio::mixed(top, 8192) == top
-                  && usb_audio::mixed(bottom, -8192) == bottom,
-          "mixed: a sum past the word's end stops at the end");
+    // Playback: the 16-bit sample at the top of the word, zeros below, so
+    // the output adds it without a shift or rounding loss.
+    check(usb_audio::playback_of_sample(32767) == 32767 * 65536
+                  && usb_audio::playback_of_sample(-32768) == -32768 * 65536,
+          "playback: a full-scale sample fills the output's top 16 bits");
+    check(usb_audio::playback_of_sample(0) == 0
+                  && usb_audio::playback_of_sample(4) == 4 * 65536
+                  && usb_audio::playback_of_sample(-4) == -4 * 65536
+                  && usb_audio::playback_of_sample(1) == 65536,
+          "playback: every sample keeps its 16 bits");
 
     // A slide at rest passes a chunk as it is.
     {
@@ -509,11 +499,11 @@ int main() {
     }
 
     // The output latency: the frames held and the return's ring at 48 kHz,
-    // and 31 samples at 96 kHz, which the streaming interface states in
-    // whole frames of the bus.
-    check(usb_audio::output_latency_us == 3323
+    // and five samples at 96 kHz for the playback route, which the
+    // streaming interface states in whole frames of the bus.
+    check(usb_audio::output_latency_us == 3052
                   && usb_audio::output_delay_frames == 3,
-          "output latency: 144 frames and the change of rate, 3 frames of "
+          "output latency: 144 frames and the playback route, 3 frames of "
           "the bus");
 
     // Packets by size: 48 frames of four bytes is nominal.

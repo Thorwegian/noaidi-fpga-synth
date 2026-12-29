@@ -82,13 +82,14 @@ on the socket marked `COM` and do not move.
   (`tools/lab/websocket_midi_pass.py` is the pass over it).
 - **A sound card** (USB Audio 2.0, a 48 kHz clock source and 16-bit stereo each way): two
   channels of 16 bits at 48 kHz each way. Recording from it gives the synth's
-  output; what is played to it comes out of the synth's outputs with the
-  synth's own sound, through the master limiter. The synth's sample clock
+  output after the limiter and effects, without the computer's playback; what
+  is played to it comes out of the synth's outputs with the synth's own
+  sound, added after the master limiter. The synth's sample clock
   and the computer's are two clocks: the playback stays in step by making
   up or losing a frame at a time, with no step in the sound, and the
   console's `usbaudio` counts the frames. The playback holds 96 frames
   between the two clocks; its output latency, from a frame's arrival to the
-  synth's outputs, is 3.3 ms.
+  synth's outputs, is 3.05 ms.
 
 The synth presents as `Model 1` under `cafe:4015`, TinyUSB's example vendor
 and a made-up product number: a prototype identity, so that nobody mistakes

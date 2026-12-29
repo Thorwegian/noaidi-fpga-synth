@@ -235,6 +235,14 @@ module top (
     logic signed [synth_pkg::SENDS-1:0][synth_pkg::SUM_W-1:0] send_left, send_right;   // the effects sends' sums, Q18.14
     logic signed [23:0] sample_left, sample_right;   // Q0.24: the limited mix, or the sum the monitor names
     logic signed [synth_pkg::SUM_W-1:0] return_left, return_right;   // the effects return from the bus, Q18.14
+    localparam int WORD_W = 32;
+    logic signed [1:0][WORD_W-1:0] playback_48;   // the sound card's pair, the output's format
+    wire signed [15:0] playback_left_sample  = playback_48[0][WORD_W-1 -: 16];
+    wire signed [15:0] playback_right_sample = playback_48[1][WORD_W-1 -: 16];
+    logic signed [1:0][15:0] playback_48_previous, playback_48_current;
+    logic signed [15:0] playback_48_left;   // left held one frame to meet the right's slot
+    logic signed [1:0][23:0] playback_96;   // 24-bit samples at 96 kHz
+    logic [1:0] playback_prime;
     logic [18:0] master_gain;                        // the master limiter's applied gain, UQ0.18
 
     csp_sink_area u_sink_area (
@@ -397,6 +405,65 @@ module top (
     always_ff @(posedge sysclk) tone_sine <= tone_sine_lut[tone_phase[23:14]];
     wire signed [23:0] tone_sample = {tone_sine, 8'b0};
 
+    // Sound-card playback joins the outputs after the limiter: it is not
+    // limited and does not enter the capture pair.
+    function automatic logic signed [23:0] add_playback(
+            input logic signed [23:0] synth,
+            input logic signed [23:0] playback);
+        logic signed [24:0] sum;
+        sum = {synth[23], synth} + {playback[23], playback};
+        if (sum[24] != sum[23]) begin
+            add_playback = sum[24] ? SAMPLE_MIN : SAMPLE_MAX;
+        end else begin
+            add_playback = sum[23:0];
+        end
+    endfunction
+
+    // Linear interpolation from 48 to 96 kHz: the midpoint of two
+    // neighbouring 16-bit samples, its sum shifted into the 24-bit sample.
+    function automatic logic signed [23:0] average_sample(
+            input logic signed [15:0] a,
+            input logic signed [15:0] b);
+        logic signed [16:0] sum;
+        sum = {a[15], a} + {b[15], b};
+        average_sample = {sum, 7'b0};
+    endfunction
+
+    // The 48 kHz output word carries the 24-bit sample at the top of 32
+    // bits with the filter's fraction below; the playback sample fills its
+    // 24 bits from the 16-bit sample.
+    function automatic logic signed [WORD_W-1:0] add_playback_48(
+            input logic signed [WORD_W-1:0] output_word,
+            input logic signed [23:0] playback);
+        logic signed [23:0] base;
+        logic signed [24:0] sum;
+        base = output_word[WORD_W-1 -: 24];
+        sum = {base[23], base} + {playback[23], playback};
+        if (sum[24] != sum[23]) begin
+            add_playback_48 = sum[24] ? {24'sh800000, 8'b0} : {24'sh7FFFFF, 8'b0};
+        end else begin
+            add_playback_48 = {sum[23:0], output_word[7:0]};
+        end
+    endfunction
+
+    logic signed [23:0] clean_left, clean_right;       // the outputs' pair without playback
+    logic signed [23:0] program_left, program_right;   // the outputs' pair with playback
+    always_comb begin
+        program_left = test_tone_sync ? tone_sample
+                                       : add_playback(sample_left, playback_96[0]);
+        program_right = test_tone_sync ? tone_sample
+                                        : add_playback(sample_right, playback_96[1]);
+    end
+    always_ff @(posedge sysclk or negedge rst_n) begin
+        if (!rst_n) begin
+            clean_left  <= '0;
+            clean_right <= '0;
+        end else if (sample_tick) begin
+            clean_left  <= test_tone_sync ? tone_sample : sample_left;
+            clean_right <= test_tone_sync ? tone_sample : sample_right;
+        end
+    end
+
     // The outputs' pair: the sum above, or the test tone in its place,
     // registered at the tick. The limiter publishes its pair some clocks
     // after the tick, and the resampler takes the words that go down
@@ -409,8 +476,8 @@ module top (
             out_left  <= '0;
             out_right <= '0;
         end else if (sample_tick) begin
-            out_left  <= test_tone_sync ? tone_sample : sample_left;
-            out_right <= test_tone_sync ? tone_sample : sample_right;
+            out_left  <= program_left;
+            out_right <= program_right;
         end
     end
 
@@ -448,7 +515,6 @@ module top (
     // top, a send and the return as their sums stand, Q18.14. A word is
     // one 48 kHz sample on its way, down or up.
     //----------------------------------------------------------------
-    localparam int WORD_W     = 32;
     localparam int WORDS_DOWN = 2 + 2 * synth_pkg::SENDS;   // the output's pair, then each send's
     localparam int WORDS_UP   = 2;                          // the return's pair
 
@@ -458,8 +524,8 @@ module top (
     logic signed [WORDS_DOWN-1:0][WORD_W-1:0] words_96, words_48;
     logic signed [WORDS_UP-1:0][WORD_W-1:0]   return_48, return_96;
     always_comb begin
-        words_96[0] = {out_left, 8'b0};
-        words_96[1] = {out_right, 8'b0};
+        words_96[0] = {clean_left, 8'b0};
+        words_96[1] = {clean_right, 8'b0};
         for (int send = 0; send < synth_pkg::SENDS; send++) begin
             words_96[2 + 2 * send]     = send_left[send];
             words_96[2 + 2 * send + 1] = send_right[send];
@@ -483,6 +549,50 @@ module top (
     assign return_left  = return_96[0];
     assign return_right = return_96[1];
 
+    always_ff @(posedge sysclk or negedge rst_n) begin
+        if (!rst_n) begin
+            playback_48_previous <= '0;
+            playback_48_current  <= '0;
+            playback_48_left     <= '0;
+            playback_96          <= '0;
+            playback_prime       <= '0;
+        end else begin
+            if (sample_tick48) begin
+                playback_48_left <= playback_left_sample;
+                if (playback_prime != 2'd3) begin
+                    playback_prime       <= playback_prime + 1'b1;
+                    playback_48_previous <= '0;
+                    playback_48_current  <= '0;
+                end else begin
+                    playback_48_previous <= playback_48_current;
+                    playback_48_current[0] <= playback_48_left;
+                    playback_48_current[1] <= playback_right_sample;
+                end
+            end
+            if (sample_tick) begin
+                for (int channel = 0; channel < 2; channel++) begin
+                    if (playback_prime != 2'd3) begin
+                        playback_96[channel] <= '0;
+                    end else if (sample_tick48) begin
+                        playback_96[channel] <= {playback_48_current[channel], 8'b0};
+                    end else begin
+                        playback_96[channel] <= average_sample(
+                                playback_48_previous[channel],
+                                playback_48_current[channel]);
+                    end
+                end
+            end
+        end
+    end
+
+    // The 48 kHz output path gets the playback raw, after the resampler;
+    // the clean pair goes to capture.
+    logic signed [WORD_W-1:0] output48_left, output48_right;
+    always_comb begin
+        output48_left  = add_playback_48(words_48[0], {playback_48_left, 8'b0});
+        output48_right = add_playback_48(words_48[1], {playback_right_sample, 8'b0});
+    end
+
     //----------------------------------------------------------------
     // The TDM bus to the ESP32 (tdm/tdm_transceiver.sv): a frame a
     // 48 kHz sample, four 32-bit slots a line, two lines out and one
@@ -491,21 +601,23 @@ module top (
     //
     //   slot              0             1             2              3
     //   tdm_apu_d[0]   output left   send 1 left   output right   send 1 right
-    //   tdm_apu_d[1]   send 2 left   zero          send 2 right   zero
-    //   tdm_esp_d0     return left   not read      return right   not read
+    //   tdm_apu_d[1]   send 2 left   capture left  send 2 right   capture right
+    //   tdm_esp_d0     return left   playback left return right   playback right
     //
     // A stereo pair has its left word in the frame's first half and its
     // right in the second, in the slots an I2S receiver reads, so each
     // line is also an I2S stream of its first pair. The words are the
-    // resampler's: the output is the sample the 48 kHz S/PDIF output
+    // resamplers': the output is the sample the 48 kHz S/PDIF output
     // carries in its top 24 bits, with the filter's own fraction in the 8
     // below; a send is its sum, Q18.14, and the return has the sends'
-    // format.
+    // format. The playback pair has the output's format (the sample in the
+    // top bits). The capture pair is the limited output without
+    // the playback, for the USB sound card's capture.
     //
     // The words out change at the 48 kHz tick and hold for the frame,
-    // and the transceiver takes slot 0 a bit after the tick. The
-    // return's pair is read at the tick, when slots 0 and 2 are both the
-    // frame's that ends there.
+    // and the transceiver takes slot 0 a bit after the tick. The return's
+    // pair is read at the tick, when slots 0 and 2 are both the frame's
+    // that ends there.
     //----------------------------------------------------------------
     localparam int TDM_SLOTS     = 4;
     localparam int TDM_SLOT_BITS = WORD_W;
@@ -519,15 +631,19 @@ module top (
     logic [TDM_LINES_IN-1:0][TDM_SLOTS-1:0][TDM_SLOT_BITS-1:0]  tdm_words_in;
     always_comb begin
         tdm_words_out       = '0;
-        tdm_words_out[0][0] = words_48[0];
+        tdm_words_out[0][0] = output48_left;
         tdm_words_out[0][1] = words_48[2];
-        tdm_words_out[0][2] = words_48[1];
+        tdm_words_out[0][2] = output48_right;
         tdm_words_out[0][3] = words_48[3];
         tdm_words_out[1][0] = words_48[4];
+        tdm_words_out[1][1] = words_48[0];
         tdm_words_out[1][2] = words_48[5];
+        tdm_words_out[1][3] = words_48[1];
     end
-    assign return_48[0] = tdm_words_in[0][0];
-    assign return_48[1] = tdm_words_in[0][2];
+    assign return_48[0]   = tdm_words_in[0][0];
+    assign return_48[1]   = tdm_words_in[0][2];
+    assign playback_48[0] = tdm_words_in[0][1];
+    assign playback_48[1] = tdm_words_in[0][3];
 
     tdm_transceiver #(
         .SLOTS            (TDM_SLOTS),
@@ -571,8 +687,8 @@ module top (
     //    channel's top 16 bits its high half and the right's its low
     //    half, straight onto the transmitter, unfiltered.
     //----------------------------------------------------------------
-    wire signed [23:0] dec48_l = words_48[0][WORD_W-1 -: 24];
-    wire signed [23:0] dec48_r = words_48[1][WORD_W-1 -: 24];
+    wire signed [23:0] dec48_l = output48_left[WORD_W-1 -: 24];
+    wire signed [23:0] dec48_r = output48_right[WORD_W-1 -: 24];
 
     logic [31:0] stream_word;
     logic [15:0] stream_frames;

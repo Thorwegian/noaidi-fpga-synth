@@ -81,7 +81,7 @@ inline constexpr int end_position = tone_stands + feed_frames;
 inline constexpr int32_t unity = 1 << 15;
 
 // The output's full scale in the return's word: 0.5 in Q18.14, as the
-// master limiter puts its sum out (usb_audio_core.hpp, return_of_sample).
+// master limiter puts its sum out.
 inline constexpr int32_t output_full_scale = 1 << 13;
 
 // The tone's level: what the wave's whole numbers are multiplied by. 11

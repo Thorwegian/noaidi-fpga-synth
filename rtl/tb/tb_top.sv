@@ -318,10 +318,10 @@ module tb_top;
         end
     endtask
 
-    // the line in: a pair a frame in slots 0 and 2, in a send's format, with words past
-    // the sample's rails among them, and words top does not read in slots 1 and 3.
-    // Silent until section 12 drives it: the return joins the mix, so before that
-    // the line's zeros leave every earlier test's mix as it was.
+    // the line in: the effects return in slots 0 and 2, in a send's format, with words past
+    // the sample's rails among them; slots 1 and 3 are the sound card's playback pair, here
+    // zero. Silent until section 12 drives it: the return joins the mix, so before that the
+    // line's zeros leave every earlier test's mix as it was.
     logic return_driving = 0;
     integer return_position = 0;             // the bit of the frame on the line in, the first slot's MSB at 0
     integer return_frames = 0;
@@ -379,14 +379,14 @@ module tb_top;
         tdm_bck_q <= tdm_bck;
         tdm_ws_q  <= tdm_ws;
         if (dut.slot == 10'd20) begin
-            tdm_expect[0][0] <= dut.words_48[0];       // the output's pair
+            tdm_expect[0][0] <= dut.output48_left;     // the output's pair
             tdm_expect[0][1] <= dut.words_48[2];       // the first send's
-            tdm_expect[0][2] <= dut.words_48[1];
+            tdm_expect[0][2] <= dut.output48_right;
             tdm_expect[0][3] <= dut.words_48[3];
             tdm_expect[1][0] <= dut.words_48[4];       // the second send's
-            tdm_expect[1][1] <= '0;
+            tdm_expect[1][1] <= dut.words_48[0];       // the clean capture pair's
             tdm_expect[1][2] <= dut.words_48[5];
-            tdm_expect[1][3] <= '0;
+            tdm_expect[1][3] <= dut.words_48[1];
         end
         if (tdm_bck && !tdm_bck_q) begin
             for (int line = 0; line < TDM_LINES; line++) begin
@@ -417,7 +417,7 @@ module tb_top;
                     return_left_sent  = '0;
                     return_right_sent = '0;
                 end
-                return_frame      = {return_left_sent, 32'hA5A5_5A5A, return_right_sent, 32'h5A5A_A5A5};
+                return_frame      = {return_left_sent, 32'b0, return_right_sent, 32'b0};
                 sent_left[return_frames]  = return_left_sent;
                 sent_right[return_frames] = return_right_sent;
                 return_frames    <= return_frames + 1;
@@ -843,13 +843,14 @@ module tb_top;
         end else $display("pass: %0d slots read off the bus in 64 frames", tdm_slots_checked);
         j = 0;
         for (int slot = 0; slot < TDM_SLOTS; slot++) if (tdm_sounding[0][slot] < 56) j++;
-        if (tdm_sounding[1][0] < 56 || tdm_sounding[1][2] < 56) j++;
+        if (tdm_sounding[1][0] < 56 || tdm_sounding[1][1] < 56 ||
+            tdm_sounding[1][2] < 56 || tdm_sounding[1][3] < 56) j++;
         if (j != 0) begin
-            $display("FAIL: the note is not in every slot that carries a sum (first line %0d %0d %0d %0d, second %0d and %0d of 64)",
-                     tdm_sounding[0][0], tdm_sounding[0][1], tdm_sounding[0][2], tdm_sounding[0][3], tdm_sounding[1][0], tdm_sounding[1][2]);
+            $display("FAIL: the note is not in every slot that carries a sum (first line %0d %0d %0d %0d, second %0d %0d %0d %0d of 64)",
+                     tdm_sounding[0][0], tdm_sounding[0][1], tdm_sounding[0][2], tdm_sounding[0][3],
+                     tdm_sounding[1][0], tdm_sounding[1][1], tdm_sounding[1][2], tdm_sounding[1][3]);
             errors = errors + 1;
-        end else $display("pass: the note sounds in the output's and both sends' slots, both sides");
-        checkn("the second line's two slots left over carry zeros", tdm_sounding[1][1] + tdm_sounding[1][3], 0);
+        end else $display("pass: the note sounds in the output's, sends' and capture slots, both sides");
         // the return: what the bench's sender put on the line in, held slot for slot at the
         // frame's end, taken up to 96 kHz and summed with the low-passed mix at the master
         // limiter's input. Every second sample at 96 kHz is the half-band's centre tap alone: the pair

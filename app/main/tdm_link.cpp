@@ -340,8 +340,8 @@ void tdm_task(void *) {
                 return static_cast<usb_audio::Sample>(save_sound::scaled(
                         usb_audio::sample_of_output(word), gain));
             };
-            recorded[pair]     = sample(line0[frame + tdm::output_left]);
-            recorded[pair + 1] = sample(line0[frame + tdm::output_right]);
+            recorded[pair]     = sample(line1[frame + tdm::capture_left]);
+            recorded[pair + 1] = sample(line1[frame + tdm::capture_right]);
         }
         usb_audio::capture(recorded);
         // Any finished wet chunks go into the ring at their sequence. This
@@ -395,21 +395,30 @@ void tdm_task(void *) {
             for (int i = 0; i < dma_frame_num; i++) {
                 const size_t frame =
                         static_cast<size_t>(i) * tdm::slots_per_frame;
-                const size_t pair =
-                        static_cast<size_t>(i) * usb_audio::channel_count;
                 int32_t left  = have_wet ? return_ring[due].left[i] : 0;
                 int32_t right = have_wet ? return_ring[due].right[i] : 0;
-                if (have_playback) {
-                    left = usb_audio::mixed(
-                            left, usb_audio::return_of_sample(played[pair]));
-                    right = usb_audio::mixed(right, usb_audio::return_of_sample(
-                                                            played[pair + 1]));
-                }
                 back[frame + tdm::return_left]  = static_cast<uint32_t>(left);
                 back[frame + tdm::return_right] = static_cast<uint32_t>(right);
             }
         } else {
             tdm::delay_return(back, *delay_line);
+        }
+        // The sound card's playback travels on the return line's other pair,
+        // separate from the effects return, so the FPGA adds it after the
+        // limiter and the capture pair never carries it.
+        for (int i = 0; i < dma_frame_num; i++) {
+            const size_t frame = static_cast<size_t>(i) * tdm::slots_per_frame;
+            const size_t pair =
+                    static_cast<size_t>(i) * usb_audio::channel_count;
+            const int32_t left =
+                    have_playback ? usb_audio::playback_of_sample(played[pair])
+                                  : 0;
+            const int32_t right =
+                    have_playback
+                            ? usb_audio::playback_of_sample(played[pair + 1])
+                            : 0;
+            back[frame + tdm::playback_left]  = static_cast<uint32_t>(left);
+            back[frame + tdm::playback_right] = static_cast<uint32_t>(right);
         }
         if (fed) {
             return_ready[due] = false;

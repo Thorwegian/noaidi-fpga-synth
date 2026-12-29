@@ -5,10 +5,11 @@
 //
 // What the bus carries (docs/design.md, "Audio outputs"): the FPGA makes a
 // frame a sample of four 32-bit slots on each line out. Line 0 carries the
-// output and send 1, line 1 send 2 in slots 0 and 2; the line in is the
-// effects return, one stereo pair in slots 0 and 2. tdm_link.cpp hands the
-// I2S driver's buffers to these functions and app/test/tdm_slots_test.cpp
-// runs them on the host. The count of the chunks a late interrupt never
+// output and send 1, line 1 send 2 in slots 0 and 2 and the clean capture
+// pair in slots 1 and 3; the line in carries the effects return in slots 0
+// and 2 and the sound card's playback pair in slots 1 and 3. tdm_link.cpp
+// hands the I2S driver's buffers to these functions and
+// app/test/tdm_slots_test.cpp runs them on the host. The count of the chunks a late interrupt never
 // handed over is here too, as it is arithmetic on times alone, and so is
 // the order of a DMA ring's buffers, which is arithmetic on their addresses.
 
@@ -27,14 +28,19 @@ namespace tdm {
 constexpr int slots_per_frame = 4;
 
 // Slot of each stream on the line that carries it.
-constexpr int output_left  = 0; // line 0
-constexpr int send1_left   = 1; // line 0
-constexpr int output_right = 2; // line 0
-constexpr int send1_right  = 3; // line 0
-constexpr int send2_left   = 0; // line 1
-constexpr int send2_right  = 2; // line 1
-constexpr int return_left  = 0; // the return
-constexpr int return_right = 2; // the return
+constexpr int output_left   = 0; // line 0
+constexpr int send1_left    = 1; // line 0
+constexpr int output_right  = 2; // line 0
+constexpr int send1_right   = 3; // line 0
+constexpr int send2_left    = 0; // line 1
+constexpr int send2_right   = 2; // line 1
+constexpr int capture_left  = 1; // line 1: the clean output, no playback
+constexpr int capture_right = 3; // line 1
+constexpr int return_left   = 0; // the return
+constexpr int return_right  = 2; // the return
+constexpr int playback_left =
+        1; // the return: the sound card's playback, output format
+constexpr int playback_right = 3; // the return
 
 // What goes back on the return line. A send's words are its sum in the
 // output's format (Q18.14 in 32 bits), and the return's format is the

@@ -316,40 +316,6 @@ tud_audio_get_req_entity_cb(uint8_t rhport,
                             tusb_control_request_t const *request) {
     const uint8_t entity  = tu_u16_high(request->wIndex);
     const uint8_t control = tu_u16_high(request->wValue);
-    // Latency Control (USB Audio 2.0, 5.2.4.8): the delay each terminal
-    // adds, in nanoseconds, read-only on channel 0. The two streaming
-    // terminals add none; the speaker's is the playback path and the line
-    // connector's is the capture path.
-    if (request->bRequest == AUDIO20_CS_REQ_CUR
-        && control == AUDIO20_TE_CTRL_LATENCY) {
-        uint32_t nanoseconds;
-        switch (static_cast<usb_device::Terminal>(entity)) {
-        // Logic aligns a recording by the input latency CoreAudio reads
-        // here; the capture terminal reports the capture path's latency and
-        // the playback terminal its path.
-        case usb_device::terminal_playback_speaker:
-            nanoseconds = output_latency_us * 1000;
-            break;
-        case usb_device::terminal_capture_line:
-            nanoseconds = capture_latency_us * 1000;
-            break;
-        case usb_device::terminal_playback_stream:
-        case usb_device::terminal_capture_stream:
-            nanoseconds = 0;
-            break;
-        default:
-            return false;
-        }
-        std::array<uint8_t, 4> answer = {
-                static_cast<uint8_t>(nanoseconds),
-                static_cast<uint8_t>(nanoseconds >> 8),
-                static_cast<uint8_t>(nanoseconds >> 16),
-                static_cast<uint8_t>(nanoseconds >> 24),
-        };
-        return tud_audio_buffer_and_schedule_control_xfer(
-                rhport, request, answer.data(),
-                static_cast<uint16_t>(answer.size()));
-    }
     if (entity != usb_device::terminal_clock) {
         return false;
     }
