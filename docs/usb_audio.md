@@ -16,32 +16,9 @@ the gateware paths are in [design.md](design.md), "Audio outputs".
   bytes (48 frames).
 - One fixed 48 kHz clock source. The host can read its frequency, its
   range and its validity, and may set it to the value it already has.
-- No Feature Unit: no USB volume or mute control. A host mixer scales in
-  software, or runs at full scale in an exclusive path.
-- No Latency Control, like most USB sound cards (the control header's
-  `bmControls` is zero). The physical path lengths are documented and
-  shown on the console, not advertised over USB.
-- No feedback endpoint. The playback stream is adaptive, the capture
-  stream asynchronous with its rate trimmed to the host's own; see below.
 
 The descriptors are in `app/main/usb_device.cpp`; the class requests and
 the stream handling in `app/main/usb_audio.cpp`.
-
-## Scope and limits
-
-- Full Speed USB (12 Mbit/s), 1 ms frames; the controller has no
-  High-Speed PHY. 48 kHz, 16-bit stereo each way; no 24-bit format and no
-  other sample rate.
-- The five transmit FIFOs are spent on MIDI, the network's two IN
-  endpoints, capture and control, so there is no room for a feedback
-  endpoint. Playback is adaptive and capture trims to the host in
-  firmware instead.
-- No hardware volume or mute (no Feature Unit) and no Latency Control
-  (no terminal advertises it).
-- The linear interpolator leaves the 28 kHz image at 20 kHz playback;
-  it is above 20 kHz and filtered by normal 48 kHz recording ADCs.
-- Tested as a class-compliant device on macOS and Linux; Windows is not
-  tested.
 
 ## The two paths
 
@@ -149,9 +126,8 @@ Checks of the figures:
   3.55 ms with a Snare preset on the lab board (`usbmon`), leaving
   0.52 ms for USB MIDI receipt, parsing, voice start and the limiter
   after the 3.03 ms capture path.
-- **CoreAudio and Logic Pro:** with no Latency Control advertised,
-  macOS reads its minimum offsets (input `inLat 74` frames, `inSafe 74`;
-  output `outLat 50`, `outSafe 50`). At a 128-sample buffer, Logic Pro
+- **CoreAudio and Logic Pro:** macOS reads its device offsets (input
+  `inLat 74` frames, `inSafe 74`; output `outLat 50`, `outSafe 50`). At a 128-sample buffer, Logic Pro
   shows 4.8 ms output and 10.5 ms round trip. A recorded Snare take lands
   36 samples (0.75 ms) after the Scarlett 18i20 channel of a dual-channel
   take on the same grid; a 48 kHz analog pulse lands 41 to 43 samples
@@ -213,7 +189,6 @@ component.
 ## To a DAW
 
 On macOS and Linux it is a class-compliant 48 kHz stereo card with no
-driver, no feedback endpoint and clean separation between what is
-recorded and what is played. The synth records at 3.03 ms and plays the
+driver and clean separation between what is recorded and what is played. The synth records at 3.03 ms and plays the
 computer's audio after the limiter at 3.05 ms; Logic Pro runs it at a
 32-sample buffer without dropouts.
