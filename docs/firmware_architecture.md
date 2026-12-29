@@ -385,7 +385,8 @@ no half message crosses a packet boundary — and are published as
 that asked for it.
 
 **The sound card.** `usb_audio` is the audio function: two channels of 16
-bits at 48 kHz each way. What the computer records is the synth's clean
+bits at 48 kHz each way. Its own document is [usb_audio.md](usb_audio.md).
+What the computer records is the synth's clean
 limited mix, the capture pair on line 1's slots 1 and 3, without the
 computer's playback. What it plays enters the outputs after the master
 limiter: the return line's slots 1 and 3 carry it to the FPGA, where it is

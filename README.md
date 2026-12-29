@@ -62,6 +62,8 @@ clock set and its preset storage written, once each:
     processor that computes every control signal.
   - [firmware_architecture.md](docs/firmware_architecture.md): the
     firmware's modules.
+  - [usb_audio.md](docs/usb_audio.md): the USB sound card, its clocks and
+    its measurements.
   - [midi_schema.md](docs/midi_schema.md),
     [control_map.md](docs/control_map.md) and
     [param_conventions.md](docs/param_conventions.md): the player's
