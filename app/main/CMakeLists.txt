@@ -29,7 +29,7 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE NOAIDI_BUILD="${NOAIDI_BUILD
 # compiled, by macros esp_tinyusb's configuration has no keys for, so they
 # go to its library from here, and from it to this component: one function
 # with a stream each way, a packet of at most 196 bytes (49 frames of two
-# 16-bit samples, usb_audio_core.hpp), four packets of FIFO for the capture
+# 16-bit samples, usb_audio_core.hpp), sixteen packets of FIFO for the capture
 # and sixteen for the playback, whose pacing needs the room.
 idf_component_get_property(tinyusb_lib espressif__esp_tinyusb COMPONENT_LIB)
 target_compile_definitions(${tinyusb_lib} PUBLIC
@@ -38,7 +38,7 @@ target_compile_definitions(${tinyusb_lib} PUBLIC
     CFG_TUD_AUDIO_ENABLE_EP_OUT=1
     CFG_TUD_AUDIO_FUNC_1_EP_IN_SZ_MAX=196
     CFG_TUD_AUDIO_FUNC_1_EP_OUT_SZ_MAX=196
-    CFG_TUD_AUDIO_FUNC_1_EP_IN_SW_BUF_SZ=784
+    CFG_TUD_AUDIO_FUNC_1_EP_IN_SW_BUF_SZ=3136
     CFG_TUD_AUDIO_FUNC_1_EP_OUT_SW_BUF_SZ=3136)
 
 # The format check runs ahead of this component's compilation, so every path

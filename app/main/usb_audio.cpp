@@ -12,11 +12,13 @@
 // The playback is kept in step with the computer's clock by making up or
 // losing a frame at a time (PlaybackPacer and Slide, usb_audio_core.hpp),
 // and falls silent or drops a chunk only when that cannot mend it: the
-// console's `usbaudio` counts all four. It counts the capture's packets by
-// their size too, and the frames the capture's FIFO lost: a click in a
-// recording is one of the two, or it is not the synth's. Of the playback
-// it shows what the computer delivers: its packets by their size, the late
-// ones, and how few and how many frames waited.
+// console's `usbaudio` counts all four. The capture, sent at the synth's
+// rate, is resampled to the computer's by a continuous trim (CaptureSlide),
+// driven by TinyUSB's 47- and 49-frame flow-control packets. It counts the
+// capture's packets by their size too, and the frames the capture's FIFO
+// lost: a click in a recording is one of the two, or it is not the synth's.
+// Of the playback it shows what the computer delivers: its packets by their
+// size, the late ones, and how few and how many frames waited.
 
 #include "usb_audio.hpp"
 
@@ -55,6 +57,17 @@ std::atomic<bool> capture_open{false};
 // The TDM task's own.
 PlaybackPacer pacer{hold_frames, limit_frames};
 Slide slide;
+CaptureSlide capture_slide;
+// The capture clock's trim: TinyUSB's flow control sends a packet of 47
+// frames when its FIFO is low and 49 when high; each one is a sample of the
+// rate error, which trims the capture's phase a few parts per million.
+std::atomic<int32_t> capture_packet_balance{0};
+std::atomic<int32_t> capture_step_ppm{0};
+std::atomic<bool> capture_reset{true};
+std::atomic<bool> capture_streaming{false};
+constexpr std::size_t capture_threshold_frames =
+        packet_bytes_max / frame_bytes + 16;
+constexpr int32_t capture_trim_ppm_per_packet = 2;
 
 // The fewest and the most frames a FIFO held since the console last asked.
 // The TDM task notes, the console takes.
@@ -158,6 +171,10 @@ int cmd_usbaudio(int argc, char **argv) {
                 capture_range.most,
                 static_cast<unsigned>(CFG_TUD_AUDIO_FUNC_1_EP_IN_SW_BUF_SZ
                                       / frame_bytes));
+    std::printf(
+            "  its clock: trim %d ppm, threshold %u\n",
+            static_cast<int>(capture_step_ppm.load(std::memory_order_relaxed)),
+            static_cast<unsigned>(tud_audio_n_get_ep_in_fifo_threshold(0)));
     std::printf("  playback %s, %lu frames played, %lu waiting, %lu "
                 "underruns, %lu drops\n",
                 playback_open.load(std::memory_order_relaxed) ? "open"
@@ -210,6 +227,18 @@ extern "C" bool tud_audio_set_itf_cb(uint8_t rhport,
         first_packet.store(true, std::memory_order_relaxed);
     } else if (interface == usb_device::interface_audio_capture) {
         capture_open.store(open, std::memory_order_relaxed);
+        capture_reset.store(true, std::memory_order_relaxed);
+        capture_streaming.store(false, std::memory_order_relaxed);
+        if (open) {
+            // The class aims its capture FIFO at half its depth; a packet
+            // and the TDM task's chunk hold it a chunk above a packet's
+            // wait, so that a chunk arriving after the frame's start cannot
+            // leave an empty packet, and the rest of the depth is room for a
+            // host that stops reading for a moment.
+            tud_audio_n_set_ep_in_fifo_threshold(
+                    0, static_cast<uint16_t>(capture_threshold_frames
+                                             * frame_bytes));
+        }
     }
     return true;
 }
@@ -223,8 +252,17 @@ extern "C" bool tud_audio_tx_done_isr(uint8_t rhport, uint16_t n_bytes_sent,
     (void) func_id;
     (void) ep_in;
     (void) cur_alt_setting;
-    status.capture_packets[static_cast<std::size_t>(packet_size(n_bytes_sent))]
-            .fetch_add(1, std::memory_order_relaxed);
+    const PacketSize sent = packet_size(n_bytes_sent);
+    status.capture_packets[static_cast<std::size_t>(sent)].fetch_add(
+            1, std::memory_order_relaxed);
+    if (n_bytes_sent > 0) {
+        capture_streaming.store(true, std::memory_order_relaxed);
+    }
+    if (sent == PacketSize::fewer) {
+        capture_packet_balance.fetch_add(1, std::memory_order_relaxed);
+    } else if (sent == PacketSize::more) {
+        capture_packet_balance.fetch_sub(1, std::memory_order_relaxed);
+    }
     return true;
 }
 
@@ -265,7 +303,7 @@ extern "C" bool tud_audio_rx_done_isr(uint8_t rhport, uint16_t n_bytes_received,
 extern "C" bool tud_audio_set_req_entity_cb(
         uint8_t rhport, tusb_control_request_t const *request, uint8_t *data) {
     (void) rhport;
-    return tu_u16_high(request->wIndex) == usb_device::audio_clock_entity
+    return tu_u16_high(request->wIndex) == usb_device::terminal_clock
            && tu_u16_high(request->wValue) == AUDIO20_CS_CTRL_SAM_FREQ
            && request->bRequest == AUDIO20_CS_REQ_CUR
            && request->wLength == sampling_frequency.size()
@@ -276,10 +314,45 @@ extern "C" bool tud_audio_set_req_entity_cb(
 extern "C" bool
 tud_audio_get_req_entity_cb(uint8_t rhport,
                             tusb_control_request_t const *request) {
-    if (tu_u16_high(request->wIndex) != usb_device::audio_clock_entity) {
+    const uint8_t entity  = tu_u16_high(request->wIndex);
+    const uint8_t control = tu_u16_high(request->wValue);
+    // Latency Control (USB Audio 2.0, 5.2.4.8): the delay each terminal
+    // adds, in nanoseconds, read-only on channel 0. The two streaming
+    // terminals add none; the speaker's is the playback path and the line
+    // connector's is the capture path.
+    if (request->bRequest == AUDIO20_CS_REQ_CUR
+        && control == AUDIO20_TE_CTRL_LATENCY) {
+        uint32_t nanoseconds;
+        switch (static_cast<usb_device::Terminal>(entity)) {
+        // Logic aligns a recording by the input latency CoreAudio reads
+        // here; the capture terminal reports the capture path's latency and
+        // the playback terminal its path.
+        case usb_device::terminal_playback_speaker:
+            nanoseconds = output_latency_us * 1000;
+            break;
+        case usb_device::terminal_capture_line:
+            nanoseconds = capture_latency_us * 1000;
+            break;
+        case usb_device::terminal_playback_stream:
+        case usb_device::terminal_capture_stream:
+            nanoseconds = 0;
+            break;
+        default:
+            return false;
+        }
+        std::array<uint8_t, 4> answer = {
+                static_cast<uint8_t>(nanoseconds),
+                static_cast<uint8_t>(nanoseconds >> 8),
+                static_cast<uint8_t>(nanoseconds >> 16),
+                static_cast<uint8_t>(nanoseconds >> 24),
+        };
+        return tud_audio_buffer_and_schedule_control_xfer(
+                rhport, request, answer.data(),
+                static_cast<uint16_t>(answer.size()));
+    }
+    if (entity != usb_device::terminal_clock) {
         return false;
     }
-    const uint8_t control = tu_u16_high(request->wValue);
     if (control == AUDIO20_CS_CTRL_SAM_FREQ
         && request->bRequest == AUDIO20_CS_REQ_CUR) {
         std::array<uint8_t, 4> answer = sampling_frequency;
@@ -325,18 +398,52 @@ void capture(std::span<const Sample> frames) {
     if (!recording()) {
         return;
     }
+    if (capture_reset.exchange(false, std::memory_order_relaxed)) {
+        capture_slide.reset();
+        capture_packet_balance.store(0, std::memory_order_relaxed);
+        capture_step_ppm.store(0, std::memory_order_relaxed);
+    }
+    const int32_t balance =
+            capture_packet_balance.exchange(0, std::memory_order_relaxed);
+    if (balance != 0) {
+        constexpr int64_t q32_per_ppm = (int64_t{1} << 32) / 1'000'000;
+        capture_slide.trim(-static_cast<int64_t>(balance)
+                           * capture_trim_ppm_per_packet * q32_per_ppm);
+        const int64_t difference =
+                capture_slide.step() - CaptureSlide::one_position;
+        capture_step_ppm.store(
+                static_cast<int32_t>((difference * 1'000'000)
+                                     / CaptureSlide::one_position),
+                std::memory_order_relaxed);
+    }
+    // A trimmed sink can add or leave out a frame of a chunk.
+    std::array<Sample, 33 * channel_count> adjusted{};
+    const std::size_t out_frames = capture_slide.process(frames, adjusted);
     // The FIFO takes the whole chunk, at the cost of its oldest frames when
     // it is full.
-    const tu_fifo_t *const fifo = tud_audio_get_ep_in_ff();
+    tu_fifo_t *const fifo = tud_audio_get_ep_in_ff();
     status.capture_waiting.note(tu_fifo_count(fifo) / frame_bytes);
+    const std::size_t chunk_bytes = out_frames * frame_bytes;
     status.written_over_frames.fetch_add(
-            static_cast<uint32_t>(frames_written_over(tu_fifo_remaining(fifo),
-                                                      frames.size_bytes())),
+            static_cast<uint32_t>(
+                    frames_written_over(tu_fifo_remaining(fifo), chunk_bytes)),
             std::memory_order_relaxed);
     const uint16_t written = tud_audio_write(
-            frames.data(), static_cast<uint16_t>(frames.size_bytes()));
+            adjusted.data(), static_cast<uint16_t>(chunk_bytes));
     status.captured_frames.fetch_add(written / frame_bytes,
                                      std::memory_order_relaxed);
+    // Before the computer's first packet the host may take a few
+    // milliseconds to open the stream. Hold the FIFO at its aim meanwhile,
+    // discarding the oldest frames, so the stream starts at the aim instead
+    // of hundreds of frames behind.
+    if (!capture_streaming.load(std::memory_order_relaxed)) {
+        const std::size_t held = tu_fifo_count(fifo) / frame_bytes;
+        if (held > capture_threshold_frames) {
+            tu_fifo_discard_n(fifo, static_cast<uint16_t>(
+                                            (held - capture_threshold_frames)
+                                            * frame_bytes));
+        }
+    }
 }
 
 bool playback(std::span<Sample> frames) {

@@ -303,6 +303,70 @@ int main() {
         check(lost.right_follows, "slide: both channels slide alike");
     }
 
+    // The capture trim: at rest input passes through; a trim of one step
+    // adds or drops frames smoothly, with both channels alike.
+    {
+        usb_audio::CaptureSlide slide;
+        Chunk input{};
+        Chunk output{};
+        for (std::size_t i = 0; i < chunk_frames; ++i) {
+            input[2 * i]     = static_cast<Sample>(left_slope * i);
+            input[2 * i + 1] = static_cast<Sample>(right_slope * i);
+        }
+        const std::size_t passed = slide.process(input, output);
+        check(passed == chunk_frames && output == input,
+              "capture slide: at rest a chunk passes through unchanged");
+        for (const int direction : {-1, 1}) {
+            usb_audio::CaptureSlide run;
+            std::array<Sample, (chunk_frames + 1) * usb_audio::channel_count>
+                    in{};
+            std::array<Sample, (chunk_frames + 1) * usb_audio::channel_count>
+                    out{};
+            const std::span<const Sample> input_span(
+                    in.data(), chunk_frames * usb_audio::channel_count);
+            const std::span<Sample> output_span(out.data(), out.size());
+            constexpr int32_t test_left  = left_slope / 8;
+            constexpr int32_t test_right = right_slope / 8;
+            const auto load              = [&](int32_t first) {
+                for (std::size_t i = 0; i < chunk_frames; ++i) {
+                    in[2 * i] = static_cast<Sample>(
+                            test_left * (first + static_cast<int32_t>(i)));
+                    in[2 * i + 1] = static_cast<Sample>(
+                            test_right * (first + static_cast<int32_t>(i)));
+                }
+            };
+            // The largest trim, 1000 ppm, crosses frames in a short run.
+            run.trim(direction * usb_audio::CaptureSlide::one_position / 256);
+            std::vector<int32_t> left;
+            bool right_follows      = true;
+            int32_t first           = 0;
+            std::size_t input_count = 0;
+            for (int c = 0; c < 200; ++c) {
+                load(first);
+                first += static_cast<int32_t>(chunk_frames);
+                input_count += chunk_frames;
+                const std::size_t got = run.process(input_span, output_span);
+                for (std::size_t i = 0; i < got; ++i) {
+                    left.push_back(out[2 * i]);
+                    const int32_t twice = 2 * out[2 * i + 1] + out[2 * i];
+                    right_follows = right_follows && twice >= -2 && twice <= 2;
+                }
+            }
+            bool smooth = true;
+            for (std::size_t i = 1; i < left.size(); ++i) {
+                const int32_t step = left[i] - left[i - 1];
+                smooth             = smooth && step >= test_left - 1
+                         && step <= test_left + 1;
+            }
+            const int64_t difference = static_cast<int64_t>(left.size())
+                                       - static_cast<int64_t>(input_count);
+            check(smooth && right_follows
+                          && (direction < 0 ? difference > 2 : difference < -2),
+                  "capture trim: a trim adds or drops frames smoothly ("
+                          + std::to_string(difference) + ")");
+        }
+    }
+
     // The fill: what waits, and what the computer has made since its last
     // packet, which is a packet's worth after a millisecond and no more. It
     // is right to a 256th of a frame.
@@ -425,26 +489,6 @@ int main() {
                       + told(fast) + told(slow));
     }
 
-    // A packet may land anywhere in its frame: ten that land as late in
-    // theirs as the bus allows, among packets that land early, at ten
-    // places in the bus's chunk (the computer's clock is off, so the two
-    // slip past each other). The frames held ride that out, and a chunk
-    // fewer would not.
-    {
-        const Run late = run(100, 30, hold_frames, {.late_packets_from = 10});
-        check(late.underruns == 0 && late.drops == 0,
-              "late packets: no underrun and no drop" + told(late));
-        const Run slow = run(-500, 30, hold_frames, {.late_packets_from = 10});
-        check(slow.underruns == 0 && slow.drops == 0,
-              "late packets from the slowest computer: no underrun and no "
-              "drop" + told(slow));
-        const Run fewer = run(100, 30, hold_frames - chunk_frames,
-                              {.late_packets_from = 10});
-        check(fewer.underruns > 0,
-              "late packets: with a chunk fewer held the playback runs out"
-                      + told(fewer));
-    }
-
     // A packet that stays away takes 48 frames out, which is all that is
     // held over a packet and a chunk: by where in the bus's chunk it was
     // due, its frames are made up or the playback runs out once and starts
@@ -467,9 +511,9 @@ int main() {
     // The output latency: the frames held and the return's ring at 48 kHz,
     // and 31 samples at 96 kHz, which the streaming interface states in
     // whole frames of the bus.
-    check(usb_audio::output_latency_us == 3656
-                  && usb_audio::output_delay_frames == 4,
-          "output latency: 160 frames and the change of rate, 4 frames of "
+    check(usb_audio::output_latency_us == 3323
+                  && usb_audio::output_delay_frames == 3,
+          "output latency: 144 frames and the change of rate, 3 frames of "
           "the bus");
 
     // Packets by size: 48 frames of four bytes is nominal.

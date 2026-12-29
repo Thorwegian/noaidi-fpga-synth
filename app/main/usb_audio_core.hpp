@@ -205,6 +205,75 @@ private:
     int32_t step_   = 0; // what the weight moves by at a frame
 };
 
+// The capture's side of the two clocks: the playback pacer follows the
+// computer's clock while the capture endpoint, asynchronous, sends the
+// synth's; they would drift apart by the parts per million between the two
+// clocks. The capture is resampled to the computer's rate by a continuous
+// phase: the frames per output frame, one at rest, is trimmed by a few
+// parts per million as the class's flow control shows its FIFO drifting.
+// One output frame is made up or lost when the phase crosses, spread
+// between neighbouring input frames, so the stream stays on the computer's
+// clock with no burst.
+class CaptureSlide {
+public:
+    static constexpr int64_t one_position = int64_t{1} << 32;
+    // A correction step beyond a thousand parts per million is a fault,
+    // not a clock.
+    static constexpr int64_t max_trim = one_position / 1000;
+
+    constexpr void reset() {
+        step_     = one_position;
+        position_ = one_position;
+        previous_ = {};
+    }
+
+    // Trims the input frames per output frame; negative makes more output
+    // frames (the FIFO's fill is low), positive fewer (its fill is high).
+    constexpr void trim(int64_t change) {
+        step_ = std::clamp(step_ + change, one_position - max_trim,
+                           one_position + max_trim);
+    }
+
+    constexpr int64_t step() const {
+        return step_;
+    }
+
+    // The next chunk's frames, and the frames to write to the FIFO. Returns
+    // the output frame count, the input count or one more or fewer when the
+    // phase crosses.
+    std::size_t process(std::span<const Sample> input,
+                        std::span<Sample> output) {
+        const std::size_t input_frames = input.size() / channel_count;
+        std::size_t written            = 0;
+        for (std::size_t i = 0; i < input_frames; ++i) {
+            Frame current{};
+            for (std::size_t c = 0; c < channel_count; ++c) {
+                current[c] = input[i * channel_count + c];
+            }
+            while (position_ <= one_position) {
+                for (std::size_t c = 0; c < channel_count; ++c) {
+                    const int64_t difference =
+                            static_cast<int64_t>(current[c]) - previous_[c];
+                    const int64_t moved =
+                            (difference * position_ + (int64_t{1} << 31)) >> 32;
+                    output[written * channel_count + c] =
+                            static_cast<Sample>(previous_[c] + moved);
+                }
+                ++written;
+                position_ += step_;
+            }
+            position_ -= one_position;
+            previous_ = current;
+        }
+        return written;
+    }
+
+private:
+    int64_t step_     = one_position;
+    int64_t position_ = one_position;
+    Frame previous_{};
+};
+
 // The fill: the frames between the computer's clock and the bus, in
 // 1/256 frames. It is what waits in the FIFO and, beside it, what the
 // computer has made of its next packet since the last one landed: a packet
@@ -225,23 +294,17 @@ constexpr int32_t fill(std::size_t waiting_frames, uint32_t since_packet_us) {
 }
 
 // The frames to hold, which is the playback's buffer and the delay it adds:
-// what the bus's own rules ask of a device, and no more. A computer may
-// move a packet at any time in its frame, and at another time in the next
-// (USB 2.0, 5.12.5). The packet takes up to 0.16 ms of the frame's
-// millisecond on the wire (5.11.3: 192 bytes at full speed), so one packet
-// can land 0.84 ms, 41 frames, later in its frame than those before it did.
-// Just before a packet lands all but a packet's worth of the fill is in the
-// FIFO. With the packet that late it still has to be the chunk and the
-// frame the bus takes, and the 3 frames by which the fewest waiting was
-// measured under its place while the instrument was played:
-// 48 + 41 + 17 + 3 = 109 frames, held as 112, which is seven chunks. A
-// packet that stays away altogether is beyond the rules: by where in the
-// bus's chunk it was due, its frames are made up or the playback runs out
-// once. For a moment after a storage write the fewest waiting was measured
-// 8 frames under its place, as the slides that work off what the write left
-// behind run past the mark: a packet as late as can be in that moment
-// finds the playback 2 frames short.
-constexpr std::size_t hold_frames = 112;
+// what the bus's own rules ask of a device, and no more. The computer sends
+// its packet at its frame's fixed place, as a pro audio interface assumes:
+// no allowance is made for a packet that slips to the other end of its
+// frame. Just before a packet lands all but a packet's worth of the fill is
+// in the FIFO; it still has to be the chunk and the frame the bus takes,
+// and the 3 frames by which the fewest waiting was measured under its place
+// while the instrument was played: 48 + 17 + 3 = 68 frames; with the 8-frame dip a storage write
+// leaves behind and some room, held as 96, which is six chunks. A packet that stays away altogether or lands far
+// from its place is beyond that: by where in the bus's chunk it was due,
+// its frames are made up or the playback runs out once.
+constexpr std::size_t hold_frames = 96;
 
 // The output latency: how long after a frame has come from the computer
 // the outputs carry it. It is the frames held, the return's ring, which the
@@ -258,6 +321,14 @@ constexpr uint32_t output_latency_us =
                  + sample_rate_hz / 2)
                 / sample_rate_hz)
         + rate_change_us;
+// The capture path's delay from a frame at the TDM bus's output to the
+// packet that carries it to the computer, measured with the 300-impulse
+// loopback on the 112-frame playback build: 305.2 samples round trip less
+// that playback path's 175.6 is 129.6 samples, 2700 us; the FIFO aim of a
+// packet and a chunk adds 16 frames, 3033 us. The terminal's Latency
+// Control reports it.
+constexpr uint32_t capture_latency_us = 3033;
+
 // The same in the bus's frames, as the playback's streaming interface
 // states its delay (USB Device Class Definition for Audio Devices 1.0,
 // 3.4 and table 4-19).

@@ -73,18 +73,6 @@ constexpr uint8_t endpoint_network_in           = 0x84;
 constexpr uint8_t endpoint_audio_playback       = 0x05;
 constexpr uint8_t endpoint_audio_capture        = 0x81;
 
-// The audio function's terminals, by the numbers its descriptors name them
-// with: the playback comes in from the computer and leaves at the synth's
-// outputs, the capture comes in from the synth's output and leaves to the
-// computer.
-enum : uint8_t {
-    terminal_playback_stream = 1,
-    terminal_playback_speaker,
-    terminal_capture_line,
-    terminal_capture_stream,
-    terminal_clock = audio_clock_entity,
-};
-
 // A terminal type TinyUSB's audio.h has no name for: a line connector (USB
 // Device Class Definition for Terminal Types, release 1.0, table 2-4).
 constexpr uint16_t terminal_type_line_connector = 0x0603;
@@ -162,8 +150,10 @@ const uint8_t configuration_descriptor[] = {
                 endpoint_network_out, endpoint_network_in, 64, CFG_TUD_NET_MTU),
         TUD_AUDIO20_DESC_IAD(interface_audio_control, 3, 0),
         TUD_AUDIO20_DESC_STD_AC(interface_audio_control, 0, 0),
+        // Bit 0 of the header's controls says every terminal supports the
+        // Latency Control (USB Audio 2.0, 4.7.2 and 5.2.4.8).
         TUD_AUDIO20_DESC_CS_AC(0x0200, AUDIO20_FUNC_HEADSET,
-                               audio_controls_length, AUDIO20_CTRL_NONE),
+                               audio_controls_length, AUDIO20_CTRL_R),
         TUD_AUDIO20_DESC_CLK_SRC(
                 terminal_clock, AUDIO20_CLOCK_SOURCE_ATT_INT_FIX_CLK,
                 AUDIO20_CTRL_R << AUDIO20_CLOCK_SOURCE_CTRL_CLK_FRQ_POS, 0, 0),

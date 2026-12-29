@@ -29,8 +29,17 @@ enum Interface : uint8_t {
     interface_count,
 };
 
-// The clock source entity in the audio control interface.
-inline constexpr uint8_t audio_clock_entity = 5;
+// The audio function's terminals, by the numbers its descriptors name them
+// with: the playback comes in from the computer and leaves at the synth's
+// outputs, the capture comes in from the synth's output and leaves to the
+// computer. The clock source follows them in the control interface.
+enum Terminal : uint8_t {
+    terminal_playback_stream = 1,
+    terminal_playback_speaker,
+    terminal_capture_line,
+    terminal_capture_stream,
+    terminal_clock,
+};
 
 // Install the device stack and attach to the bus. Call once, after the MIDI
 // parser and the network interface exist: the host's first bytes go to them.

@@ -396,16 +396,22 @@ the audio's.
 
 The capture endpoint is asynchronous and the playback endpoint adaptive, the
 pair a class driver takes without a feedback endpoint, for which the
-controller has no transmit FIFO left. Capture runs at the synth's rate, a
-frame more or fewer in a packet as TinyUSB's FIFO runs full or low. That
-FIFO holds four packets and aims at two: when it holds less than a packet
-TinyUSB sends an empty one, and when it is full a chunk written to it pushes
-its oldest frames out. `usbaudio` counts the packets by size and the frames
-pushed out.
+controller has no transmit FIFO left. Playback follows the computer's clock
+and capture's source is the synth's, some parts in a million away; the two
+would drift apart in a recording. Capture is therefore resampled to the
+computer's rate (`CaptureSlide` in `usb_audio_core.hpp`): its phase is
+trimmed as TinyUSB's flow control sends a packet of 47 frames (FIFO low) or
+49 (high), 2 ppm a packet, so every packet lands at the nominal 48 frames
+and the recorded stream stays on the computer's clock. Its FIFO holds
+sixteen packets and aims at one and a chunk, 65 frames; before the
+computer's first packet the FIFO is held at that aim, discarding the oldest
+frames as they arrive. When the FIFO is full a chunk written to it pushes
+its oldest frames out. `usbaudio` counts the packets by size, the frames
+pushed out and the trim in parts per million.
 
 Playback arrives at the computer's rate, which is some parts in a million
 off the synth's, so the frames that wait would slowly run out or pile up.
-They are held at a set number instead, 112, by making up or losing one
+They are held at a set number instead, 96, by making up or losing one
 frame at a time (`PlaybackPacer` and `Slide` in `usb_audio_core.hpp`, tested
 on the host):
 
@@ -429,31 +435,29 @@ on the host):
   than the FIFO can hold two packets beyond, a chunk is thrown away. Each is
   heard.
 
-The 112 frames are the playback's buffer and the delay it adds, so they are
-what the bus's own rules ask for and no more. A computer may move a packet
-at any time in its frame, and at another time in the next (USB 2.0,
-5.12.5); the packet takes up to 0.16 ms of the frame's millisecond on the
-wire (5.11.3), so one packet can land 0.84 ms, 41 frames, later in its
-frame than those before it did. Just before a packet lands all but a
-packet's worth of the fill is in the FIFO, and with the packet that late
-that still has to be the chunk and the frame the bus takes, and the 3
-frames by which the fewest waiting was measured under its place while the
-instrument was played: 48 + 41 + 17 + 3 = 109, held as 112, which is seven
-chunks. A packet that stays away altogether is beyond the rules: by where
-in the bus's chunk it was due, its frames are made up or the playback runs
-out once. For a moment after a storage write the fewest waiting was
-measured 8 frames under its place, as the slides that work off what the
-write left behind run past the mark: a packet as late as can be in that
-moment finds the playback 2 frames short.
+The 96 frames are the playback's buffer and the delay it adds, as a pro
+audio interface counts them: the computer sends its packet at the fixed
+place in its frame, and no allowance is made for a packet that slips to the
+other end of its frame. Just before a packet lands all but a packet's worth
+of the fill is in the FIFO, and it still has to be the chunk and the frame
+the bus takes, and the 3 frames by which the fewest waiting was measured
+under its place while the instrument was played: 48 + 17 + 3 = 68; with the 8-frame dip a
+storage write leaves behind and some room, held as 96, which is six chunks. A packet that stays away altogether or lands far
+from its place is beyond that: by where in the bus's chunk it was due, its
+frames are made up or the playback runs out once.
 
 The output latency, from a frame's arrival to the synth's outputs, is those
 frames and what follows them: the return's ring, which the task fills three
 chunks (1 ms) before the bus sends them, and the gateware's change of rate
 from 48 to 96 kHz, whose half-band FIR delays by 31 of its samples
-(0.32 ms). That is 3.7 ms. USB Audio 2.0 carries no delay field in the streaming
+(0.32 ms). That is 3.3 ms. USB Audio 2.0 carries no delay field in the streaming
 descriptors: the control interface holds one fixed 48 kHz internal clock
 source, and the computer reads that frequency from the clock source entity
-and may set it to the same value.
+and may set it to the same value. The control interface advertises Latency
+Control (USB Audio 2.0, 4.7.2 and 5.2.4.8); each terminal answers a read of
+its delay in nanoseconds: the speaker terminal states the playback path's
+3.32 ms and the line connector states the capture path's 3.03 ms, while the
+two streaming terminals state zero.
 
 The console's `usbaudio` counts the frames lost and made up, the times the
 playback ran out and the chunks thrown away. It also shows what
