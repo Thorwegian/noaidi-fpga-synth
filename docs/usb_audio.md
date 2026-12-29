@@ -27,6 +27,22 @@ the gateware paths are in [design.md](design.md), "Audio outputs".
 The descriptors are in `app/main/usb_device.cpp`; the class requests and
 the stream handling in `app/main/usb_audio.cpp`.
 
+## The envelope
+
+- Full Speed USB (12 Mbit/s), 1 ms frames; the controller has no
+  High-Speed PHY. 48 kHz, 16-bit stereo each way; no 24-bit format and no
+  other sample rate.
+- The five transmit FIFOs are spent on MIDI, the network's two IN
+  endpoints, capture and control, so there is no room for a feedback
+  endpoint. Playback is adaptive and capture trims to the host in
+  firmware instead.
+- No hardware volume or mute (no Feature Unit) and no Latency Control
+  (no terminal advertises it).
+- The linear interpolator leaves the 28 kHz image at 20 kHz playback;
+  it is above 20 kHz and filtered by normal 48 kHz recording ADCs.
+- Tested as a class-compliant device on macOS and Linux; Windows is not
+  tested.
+
 ## The two paths
 
 ```mermaid
@@ -194,18 +210,10 @@ component.
 
 ![Lab capture card Line input at 44.1 kHz while a 20 kHz sine plays, with the frequencies where the 28 and 76 kHz images would alias](images/usb-audio-lab-alias.png)
 
-## Limits
+## To a DAW
 
-- Full Speed USB (12 Mbit/s), 1 ms frames; the controller has no
-  High-Speed PHY. 48 kHz, 16-bit stereo each way; no 24-bit format and no
-  other sample rate.
-- The five transmit FIFOs are spent on MIDI, the network's two IN
-  endpoints, capture and control, so there is no room for a feedback
-  endpoint. Playback is adaptive and capture trims to the host in
-  firmware instead.
-- No hardware volume or mute (no Feature Unit) and no Latency Control
-  (no terminal advertises it).
-- The linear interpolator leaves the 28 kHz image at 20 kHz playback;
-  it is above 20 kHz and filtered by normal 48 kHz recording ADCs.
-- Tested as a class-compliant device on macOS and Linux; Windows is not
-  tested.
+On macOS and Linux it is a class-compliant 48 kHz stereo card with no
+driver, no feedback endpoint and clean separation between what is
+recorded and what is played. The synth records at 3.03 ms and plays the
+computer's audio after the limiter at 3.05 ms; Logic Pro runs it at a
+32-sample buffer without dropouts.
