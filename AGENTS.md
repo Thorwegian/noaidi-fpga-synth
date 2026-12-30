@@ -94,6 +94,10 @@ License: CERN-OHL-S v2
   - CIE XYZ and CIELAB, a colour as three numbers on an even scale; a sound's spectral shape and envelope (tristimulus, the mel scale).
   - A slow serial port's FIFO; the buffer between two stages of a DSP pipeline.
 
+- The goal is what the player hears, not exactness. Where the ear takes the level and the outline and not the detail, a stand-in of the right texture serves as well as the exact thing, and costs less: it will measure wrong as a waveform and sound right. Check it on the ear's terms (energy per band, the envelope over time, the attack, loudness) before it goes to the human, whose ear is the last check. The reverb's tail is noise under an envelope; Vorbis keeps a band's energy when its detail is lost; AV1 strips film grain and has the decoder paint new grain.
+
+- What an agent can check for itself is checked before a recording goes to the human. The human's ear is the last check, never the first.
+
 - A voice is a little monophonic synthesiser of its own that just happens to be controlled by the same channel as the others: they meet at the channel and nowhere else.
 
 - A channel is a little polyphonic synthesiser of its own that just happens to draw on the shared voice pool, just happens to share the MIDI cable with the synths beside it, and just happens to be plugged into the same mixing desk: they meet at those three and nowhere else, and nothing beyond the channel sets what it sounds like.
