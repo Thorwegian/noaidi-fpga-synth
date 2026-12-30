@@ -49,6 +49,10 @@ constexpr int32_t full =
 // (31.25 ms). The curve's progress runs 0 … glide_scale, so its scaled
 // quadratic coefficient stays inside a word for the longest glide too.
 constexpr float glide_knee_seconds = 0.015625f;
+// The knee's share of the glide is capped at 35%: a knee's clamped distance,
+// squared in a word, saturates above that fraction and bends the curve's
+// landing on the shortest glide settings.
+constexpr float glide_knee_max_fraction = 0.35f;
 // The progress runs 0 … glide_scale. Its top equals the word maximum, so a
 // saturated dword holds the progress at 8.0 and the glide stays on its note.
 constexpr float glide_scale       = 8.0f;
@@ -484,7 +488,11 @@ GlideCurveWords glide_curve_words(float glide_seconds) {
     GlideCurveWords out;
     const double glide = static_cast<double>(glide_seconds);
     const double k =
-            glide > 0.0 ? std::min(0.5, glide_knee_seconds / glide) : 0.5;
+            glide > 0.0
+                    ? std::min<double>(glide_knee_max_fraction,
+                                       static_cast<double>(glide_knee_seconds)
+                                               / glide)
+                    : glide_knee_max_fraction;
     const double v = 1.0 / (1.0 - k);
     const double d = v / (2.0 * k * glide_scale * glide_scale);
     out.d          = word(static_cast<float>(d));

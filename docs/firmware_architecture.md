@@ -158,7 +158,9 @@ CSP's memory or holds a voice number.
   A dword state advances by the channel's step, its high word reading 0 …
   the word maximum over the glide time; the program evaluates a soft-knee
   curve's linear part and curvature from four per-voice words, so the
-  pitch's slope is zero at both ends and constant through the middle.
+  pitch's slope is zero at both ends and constant through the middle (the
+  knee's share of the glide is capped at 35% so its squared distance fits
+  a word on the shortest settings).
   Pitch and key tracking both read the glided note. The progress's write
   is forced, as an envelope's level's, because the CSP has moved it since.
 - **Rewire and reload.** The first commit, and a commit of a tree with

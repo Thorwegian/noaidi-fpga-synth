@@ -149,8 +149,9 @@ last-note priority too, but every key starts the envelopes again, the
 return to a held key included. Glide slides the pitch in Legato and Mono
 only: the firmware writes the glide's start pitch word from where the voice
 was sounding and the control program runs a soft-knee curve to the note,
-linear through the middle with a quadratic bend at each end across a 15.625
-ms knee, its time the preset's `glide` in seconds, the same seconds whatever
+linear through the middle with a quadratic bend at each end (a knee of up
+to 15.625 ms, capped at 35% of the shortest glides), its time the preset's
+`glide` in seconds, the same seconds whatever
 the interval. Auto (CC 65) glides only between
 overlapping keys. A mono part's sustain pedal holds a released key in the
 engine's stack and, up, settles once on the newest key still down or
