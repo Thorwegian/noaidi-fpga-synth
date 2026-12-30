@@ -2,6 +2,8 @@
 
 - Seeds are a diagnostic of the tool, never part of the build. The seed sweep is a monitor, not a gate: it starts after the board take.
 
+- The AAC litmus test: anything that would get lost in a 320 kbps AAC encode of an exposed note is insignificant to the sound of the synth. It does not cover what costs headroom (DC offset, sub-20 Hz): inaudible, and still a defect.
+
 - Agents never source ESP-IDF's `export.sh`.
 
 - Agents use Numpy, Scipy and Essentia for audio analysis. Essentia is the agent's ear, not the human's: an agent hears nothing, so a description of the recording is all it has to judge a sound by. Reach for the perceptual descriptions first (log attack time, sensory dissonance, inharmonicity, tristimulus, EBU R128 loudness), which say what the sound is like, and the signal's own (pitch per frame, centroid, envelope) after them, which say only that the output is as expected.
