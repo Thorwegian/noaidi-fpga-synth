@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -14,6 +16,11 @@ extern "C" {
 // transmitting the effects return. Registers the console's `tdm` command.
 // Call once, after console_init().
 void tdm_link_init(void);
+
+// The audio clock: TDM frames elapsed since the bus started, extrapolated to
+// now from the last chunk's system time. The bus's frame rate is half the
+// design's sample rate; an audio frame is half a CSP pass.
+uint64_t tdm_audio_frames(void);
 
 #ifdef __cplusplus
 }

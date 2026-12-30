@@ -151,16 +151,16 @@ CSP's memory or holds a voice number.
   passes, set with the LFO's other words. The engine writes a voice's fades
   to nothing at its note-on, with the attack, and nothing after: a delay
   turned under a held note changes the slope from where the fade is.
-- **The glide.** The pitch's slide is the program's too: a voice's glide
-  state is a dword the program keeps (one pass's fraction of the distance
-  left, `glide += (note − glide) × rate`), the note word is the target,
-  and the channel's rate word is `csp::envelope_rate` of the preset's
-  `glide` over ln(1000), zero in Poly and with glide off. Pitch and key
-  tracking both read the glided note. The engine writes the state with a
-  note that does not glide (Poly, glide off, a key struck alone under
-  Auto, the first note of a silent voice) and leaves it with one that
-  does; the state's write is forced, as an envelope's level's, because the
-  CSP has moved it since.
+- **The glide.** The pitch's slide is the program's too. The firmware
+  writes the start pitch word at every note on, from the pitch the voice
+  was sounding (a running glide's position comes from the audio clock, the
+  TDM frames extrapolated from the last chunk), and the target note word.
+  A dword state advances by the channel's step, its high word reading 0 …
+  the word maximum over the glide time; the program evaluates a soft-knee
+  curve's linear part and curvature from four per-voice words, so the
+  pitch's slope is zero at both ends and constant through the middle.
+  Pitch and key tracking both read the glided note. The progress's write
+  is forced, as an envelope's level's, because the CSP has moved it since.
 - **Rewire and reload.** The first commit, and a commit of a tree with
   other paths than the wired ones, wires a graph for the tree's paths, has
   it build its program and loads it with every word the engine owns: a
@@ -172,7 +172,10 @@ CSP's memory or holds a voice number.
   the channel's own record.
 - **The link.** The words and the program go out through
   `SoundEngine::Link`, which the engine link implements and a host test
-  records (`make fw-test`).
+  records (`make fw-test`). The link also answers the audio clock
+  (`audio_frames`): the TDM task's frame count, anchored to the system
+  timer on each chunk and extrapolated between them, so the engine can place
+  an event in audio time.
 
 ## engine link
 

@@ -32,6 +32,7 @@
 #include "midi_sysex.h"
 #include "spi_link.hpp"
 #include "task_priority.h"
+#include "tdm_link.h"
 
 namespace {
 
@@ -468,6 +469,9 @@ void load_program(const csp::Image &program) {
 // lock the link never started, and what is sent is lost.
 class SoundEngineLink final : public SoundEngine::Link {
 public:
+    uint64_t audio_frames() const override {
+        return tdm_audio_frames();
+    }
     void write(std::span<const SoundEngine::Write> writes) override {
         if (lock == nullptr) {
             return;

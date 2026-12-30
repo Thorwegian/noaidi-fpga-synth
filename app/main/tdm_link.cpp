@@ -176,6 +176,13 @@ struct Status {
 
 Status status;
 
+// The audio clock's anchor: frames the task has read, and the system time
+// the last chunk came in. Extrapolated between chunks from the system timer;
+// the task writes the pair and the engine reads it.
+portMUX_TYPE audio_clock_mux = portMUX_INITIALIZER_UNLOCKED;
+uint64_t audio_anchor_frame  = 0;
+int64_t audio_anchor_us      = 0;
+
 // The slots the bus carries: four 32-bit slots a frame, Philips timing.
 i2s_tdm_slot_config_t slot_config() {
     constexpr i2s_tdm_slot_mask_t all_slots = static_cast<i2s_tdm_slot_mask_t>(
@@ -299,7 +306,8 @@ void tdm_task(void *) {
     Chunk line1 = {};
     Chunk back  = {};
     save_sound::Crossfade crossfade{dma_desc_num};
-    bool standing = false;
+    bool standing         = false;
+    uint64_t audio_frames = 0;
 
     for (;;) {
         size_t got0           = 0;
@@ -465,6 +473,12 @@ void tdm_task(void *) {
                     line1[last + slot], std::memory_order_relaxed);
         }
         status.frames.fetch_add(dma_frame_num, std::memory_order_relaxed);
+        audio_frames += static_cast<uint64_t>(dma_frame_num);
+        const int64_t anchor_us = esp_timer_get_time();
+        portENTER_CRITICAL(&audio_clock_mux);
+        audio_anchor_frame = audio_frames;
+        audio_anchor_us    = anchor_us;
+        portEXIT_CRITICAL(&audio_clock_mux);
     }
 }
 
@@ -592,6 +606,25 @@ const console_cmd_t tdm_command = {
         cmd_tdm, complete_tdm};
 
 } // namespace
+
+extern "C" uint64_t tdm_audio_frames(void) {
+    uint64_t anchor_frame = 0;
+    int64_t anchor_us     = 0;
+    portENTER_CRITICAL(&audio_clock_mux);
+    anchor_frame = audio_anchor_frame;
+    anchor_us    = audio_anchor_us;
+    portEXIT_CRITICAL(&audio_clock_mux);
+    if (anchor_us == 0) {
+        return anchor_frame;
+    }
+    const int64_t now_us = esp_timer_get_time();
+    if (now_us <= anchor_us) {
+        return anchor_frame;
+    }
+    const uint64_t extra = static_cast<uint64_t>(now_us - anchor_us)
+                           * static_cast<uint64_t>(sample_rate_hz) / 1000000;
+    return anchor_frame + extra;
+}
 
 void tdm_link_init(void) {
     // The delay line lives in the PSRAM, a second's worth of stereo frames.

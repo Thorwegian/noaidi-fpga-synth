@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <type_traits>
 
 #include "csp/envelope.hpp"
@@ -44,6 +45,15 @@ constexpr int32_t raw_word(double value) {
 constexpr int32_t full =
         raw_word(1.0); // an envelope's level at the attack's end
 
+// A glide's knee is half the time of the shortest glide the CC map reaches
+// (31.25 ms). The curve's progress runs 0 … glide_scale, so its scaled
+// quadratic coefficient stays inside a word for the longest glide too.
+constexpr float glide_knee_seconds = 0.015625f;
+// The progress runs 0 … glide_scale. Its top equals the word maximum, so a
+// saturated dword holds the progress at 8.0 and the glide stays on its note.
+constexpr float glide_scale       = 8.0f;
+constexpr int32_t glide_scale_raw = (1 << 17) - 2;
+
 // The waves' scales, and the sine's constants: the parabola's, and the
 // correction's.
 constexpr int32_t eighth  = raw_word(0.125);
@@ -68,7 +78,7 @@ enum {
     field_mod_cut_amount,
     field_mod_pit_amount,
     field_key_track,
-    field_glide_rate,
+    field_glide_step,
     field_lfos
 };
 
@@ -201,7 +211,7 @@ void wire_channel(Graph &graph, Wiring &wiring, int c) {
     channel.key_track      = graph.source();
     channel.mod_cut_amount = graph.source();
     channel.mod_pit_amount = graph.source();
-    channel.glide_rate     = graph.source(Width::dword);
+    channel.glide_step     = graph.source(Width::dword);
     // the cutoff and the tracking of the bend
     channel.cutoff = graph.sum(graph.multiply(channel.bend, channel.key_track),
                                channel.cutoff_base);
@@ -222,7 +232,7 @@ void wire_channel(Graph &graph, Wiring &wiring, int c) {
     fields.push_back(channel.mod_cut_amount);
     fields.push_back(channel.mod_pit_amount);
     fields.push_back(channel.key_track);
-    fields.push_back(channel.glide_rate);
+    fields.push_back(channel.glide_step);
     for (size_t l = 0; l < channel.swing.size(); ++l) {
         if (paths.moves[l].none()) {
             continue;
@@ -253,19 +263,40 @@ void wire_voice(Graph &graph, Wiring &wiring, int v) {
         channel_records.push_back(channel.record);
     }
     voice.channel = graph.pointer(channel_records);
-    voice.note    = graph.source(Width::dword);
-    // The voice's glided note: a one-pole on the note word toward the note
-    // the engine writes, at the channel's rate, in a dword as an envelope's
-    // level is. The engine writes the state with a note that does not glide
-    // and leaves it to slide with one that does; pitch and key tracking read
-    // the state's word.
-    const Wire sliding  = graph.delay(Width::dword);
-    const Wire distance = graph.difference(voice.note, sliding);
-    const Wire glided   = graph.multiply_add(
-            sliding, distance, graph.through(voice.channel, field_glide_rate));
-    graph.connect(sliding, glided);
-    voice.glide     = sliding;
-    const Wire note = graph.multiply(glided, graph.constant(full));
+    voice.note    = graph.source();
+    // The voice's glided note: a straight ramp in the log pitch from where
+    // it stands to the note, with a soft quadratic knee at each end, like a
+    // compressor's knee. Progress is a dword the engine restarts at every
+    // note on; a pass adds the channel's step, scaling it from 0 to
+    // glide_scale over the glide time. Where the progress is zero the start
+    // is the pitch already sounding. The curve is
+    //   B + A q + D (K − q)² − D (q − E)²
+    // with the squared terms clamped at zero, so its slope is zero at both
+    // ends and constant through the middle.
+    voice.glide_from  = graph.source();
+    voice.glide_phase = graph.delay(Width::dword);
+    voice.glide_a     = graph.source();
+    voice.glide_b     = graph.source();
+    voice.glide_d     = graph.source();
+    voice.glide_knee  = graph.source();
+    const Wire q      = graph.multiply(voice.glide_phase, graph.constant(full));
+    const Wire start  = graph.maximum(graph.difference(voice.glide_knee, q),
+                                      graph.constant(0));
+    const Wire end    = graph.maximum(
+            graph.sum(q, voice.glide_knee, graph.constant(-glide_scale_raw)),
+            graph.constant(0));
+    const Wire start2 = graph.multiply(start, start);
+    const Wire end2   = graph.multiply(end, end);
+    const Wire base   = graph.multiply_add(voice.glide_b, q, voice.glide_a);
+    const Wire shape  = graph.multiply_add(base, graph.difference(start2, end2),
+                                           voice.glide_d);
+    const Wire span   = graph.difference(voice.note, voice.glide_from);
+    const Wire glided = graph.multiply_add(voice.glide_from, span, shape);
+    const Wire phase =
+            graph.multiply_add(voice.glide_phase, wiring.one,
+                               graph.through(voice.channel, field_glide_step));
+    graph.connect(voice.glide_phase, phase);
+    const Wire note = glided;
     std::array<Wire, Wiring::envelope_count> envelope;
     for (size_t e = 0; e < envelope.size(); ++e) {
         voice.velocity[e] = graph.source();
@@ -426,10 +457,78 @@ void put(Writes &writes, int address, int32_t raw, bool force = false) {
     writes.push_back({address, raw, force});
 }
 
-// A MIDI note, in octaves from middle C, as a dword: the note word's own
-// value and the fraction below its smallest step.
-int64_t note_dword(int note) {
-    return dword(static_cast<float>(note - middle_c) / semitones_an_octave);
+// The pitch word of a MIDI note, in octaves from middle C (Q4.14).
+int32_t pitch_word(int note) {
+    return word(static_cast<float>(note - middle_c) / semitones_an_octave);
+}
+
+// A glide's curve words for its time in seconds: the progress step per pass
+// (zero when it does not glide), and the soft-knee curve's constants. The
+// progress runs 0 … glide_scale; with k the knee's fraction of the time and
+// v = 1/(1 − k), the curve is
+//   B + A q + D (k·s − q)² − D (q − (1 − k)·s)²
+// with the squares clamped at zero.
+struct GlideCurveWords {
+    int64_t step = 0;
+    int32_t a = 0, b = 0, d = 0, knee = 0;
+};
+
+int64_t floor_shift(int64_t value, int shift) {
+    if (value >= 0) {
+        return value >> shift;
+    }
+    return -(((-value) + (int64_t{1} << shift) - 1) >> shift);
+}
+
+GlideCurveWords glide_curve_words(float glide_seconds) {
+    GlideCurveWords out;
+    const double glide = static_cast<double>(glide_seconds);
+    const double k =
+            glide > 0.0 ? std::min(0.5, glide_knee_seconds / glide) : 0.5;
+    const double v = 1.0 / (1.0 - k);
+    const double d = v / (2.0 * k * glide_scale * glide_scale);
+    out.d          = word(static_cast<float>(d));
+    out.knee       = word(static_cast<float>(k * glide_scale));
+    // The linear part and offset are chosen to put the curve's endpoints
+    // on 0 and 1 through the CSP's truncating word arithmetic, so the start
+    // is exactly the pitch sounding and the end is the note. The CSP reads
+    // the progress's saturated high word, one word short of 8.0.
+    constexpr int64_t q_max     = (int64_t{1} << 17) - 1;
+    constexpr int64_t full_word = 16384;
+    const int64_t start2        = floor_shift(int64_t{out.knee} * out.knee, 14);
+    const int64_t c0            = floor_shift(start2 * out.d, 14);
+    const int64_t end_arg       = q_max + out.knee - glide_scale_raw;
+    const int64_t end2          = floor_shift(end_arg * end_arg, 14);
+    const int64_t nominal       = word(static_cast<float>(v / glide_scale));
+    int64_t best_a              = nominal;
+    int64_t best_b              = 0;
+    int64_t best_err            = std::numeric_limits<int64_t>::max();
+    for (int64_t a = nominal - 6; a <= nominal + 6; ++a) {
+        const int64_t c_end =
+                floor_shift(q_max * a, 14) + floor_shift(-end2 * out.d, 14);
+        const double middle =
+                static_cast<double>(-c0 + full_word - c_end) / 2.0;
+        for (int delta = -1; delta <= 1; ++delta) {
+            const int64_t b =
+                    static_cast<int64_t>(std::llround(middle)) + delta;
+            const int64_t error =
+                    std::max(std::abs(b + c0), std::abs(b + c_end - full_word));
+            if (error < best_err) {
+                best_err = error;
+                best_a   = a;
+                best_b   = b;
+            }
+        }
+    }
+    out.a = static_cast<int32_t>(std::clamp<int64_t>(best_a, -131072, 131071));
+    out.b = static_cast<int32_t>(std::clamp<int64_t>(best_b, -131072, 131071));
+    if (glide > 0.0) {
+        const double passes = glide * csp::pass_rate;
+        out.step            = static_cast<int64_t>(std::ceil(
+                static_cast<double>(glide_scale_raw)
+                * static_cast<double>(int64_t{1} << csp::word_bits) / passes));
+    }
+    return out;
 }
 
 // The voice of a channel that played its last note: the one struck last
@@ -872,7 +971,7 @@ void SoundEngine::commit_channel(int c, bool whole, Writes &writes) {
         pitch_bend(c, writes);
     }
     if (glide_changed) {
-        glide_rate(c, writes);
+        glide_curve(c, writes);
     }
     if (mode_changed) {
         // A change of play mode ends the notes the old mode held; the stack
@@ -980,17 +1079,27 @@ void SoundEngine::pitch_bend(int c, Writes &writes) const {
         octaves(committed_[static_cast<size_t>(c)].bend));
 }
 
-// The glide's rate: the envelopes' own rate word, its time a thousandth of
-// the interval (ln(1000) time constants). Poly has no glide, so its rate
-// is zero there.
-void SoundEngine::glide_rate(int c, Writes &writes) const {
-    const Channel &parameters = committed_[c];
+// The glide's channel step and the curve words of the voices sounding on
+// the channel. New notes get the curve words with their own note.
+void SoundEngine::glide_curve(int c, Writes &writes) const {
+    const Channel &parameters    = committed_[c];
+    const Wiring::Channel &wires = wiring().channels[c];
     const float glide =
             parameters.part.mode == PLAY_POLY ? 0.0f : parameters.part.glide;
-    const int64_t rate =
-            glide > 0.0f ? csp::envelope_rate(glide / csp::fall_time_constants)
-                         : 0;
-    wide(writes, address(wiring().channels[c].glide_rate), rate);
+    const GlideCurveWords curve = glide_curve_words(glide);
+    wide(writes, address(wires.glide_step), curve.step);
+    for (int v = 0; v < voice_count; ++v) {
+        const Voice &voice = voices_[static_cast<size_t>(v)];
+        if (voice.state == Voice::State::idle || voice.channel != c) {
+            continue;
+        }
+        const Wiring::Voice &voice_wires =
+                wiring().voices[static_cast<size_t>(v)];
+        put(writes, address(voice_wires.glide_a), curve.a);
+        put(writes, address(voice_wires.glide_b), curve.b);
+        put(writes, address(voice_wires.glide_d), curve.d);
+        put(writes, address(voice_wires.glide_knee), curve.knee);
+    }
 }
 
 // A channel's LFO: the shape, rate, destination and depth. Its record is
@@ -1203,18 +1312,77 @@ int SoundEngine::pick_voice() const {
     return *first(Voice::State::held, &Voice::struck);
 }
 
-// The note target and the glide's state. A note that glides writes only the
-// target, leaving the state to slide from where it stands; one that does
-// not writes both. The state is the CSP's own after the target: its write
-// is forced, as an envelope's level's.
-void SoundEngine::write_pitch(int v, int note, bool glide,
-                              Writes &writes) const {
+// The note target, the glide's start pitch word, its progress and its
+// soft-knee curve's words. Every note restarts the progress; the engine
+// writes the start from the pitch the voice was sounding, using the audio
+// clock for a glide already running. The progress's write is forced, as an
+// envelope's level's, because the CSP has moved it since.
+void SoundEngine::write_pitch(int v, int note, bool glide, int32_t from_word,
+                              uint64_t now_frame, Writes &writes) {
     const Wiring::Voice &wires = wiring().voices[static_cast<size_t>(v)];
-    const int64_t target       = note_dword(note);
-    wide(writes, address(wires.note), target);
-    if (!glide) {
-        wide(writes, address(wires.glide), target, true);
+    Voice &voice               = voices_[static_cast<size_t>(v)];
+    const int c                = voice.channel;
+    const Channel &parameters  = committed_[static_cast<size_t>(c)];
+    const float glide_seconds =
+            parameters.part.mode == PLAY_POLY ? 0.0f : parameters.part.glide;
+    const GlideCurveWords curve = glide_curve_words(glide_seconds);
+    const int32_t target_word   = pitch_word(note);
+    const int32_t start_word    = glide ? from_word : target_word;
+    put(writes, address(wires.note), target_word);
+    put(writes, address(wires.glide_from), start_word);
+    wide(writes, address(wires.glide_phase), 0, true);
+    put(writes, address(wires.glide_a), curve.a);
+    put(writes, address(wires.glide_b), curve.b);
+    put(writes, address(wires.glide_d), curve.d);
+    put(writes, address(wires.glide_knee), curve.knee);
+    voice.glide_from_word     = start_word;
+    voice.glide_started_frame = now_frame;
+    voice.gliding             = glide;
+}
+
+// Where the voice's pitch is at this audio frame, so a new note can start
+// its glide from the pitch the old one had reached.
+int32_t SoundEngine::sounding_pitch_word(int v, uint64_t frames) const {
+    const Voice &voice        = voices_[static_cast<size_t>(v)];
+    const int c               = voice.channel;
+    const Channel &parameters = committed_[static_cast<size_t>(c)];
+    const int32_t target      = pitch_word(voice.note);
+    if (!voice.gliding || parameters.part.mode == PLAY_POLY
+        || parameters.part.glide <= 0.0f) {
+        return target;
     }
+    const uint64_t elapsed = frames > voice.glide_started_frame
+                                     ? frames - voice.glide_started_frame
+                                     : 0;
+    // The TDM bus's frames are half the CSP's samples (its word select is
+    // half the design's sample rate); the CSP runs `samples_per_pass`
+    // samples a pass. So an audio frame is half a pass.
+    const double frame_rate = static_cast<double>(csp::sample_rate) / 2.0;
+    const double passes =
+            std::floor(static_cast<double>(elapsed)
+                       * static_cast<double>(csp::pass_rate) / frame_rate);
+    const GlideCurveWords curve = glide_curve_words(parameters.part.glide);
+    const double finish_passes  = static_cast<double>(parameters.part.glide)
+                                 * static_cast<double>(csp::pass_rate);
+    if (passes >= finish_passes) {
+        return target;
+    }
+    const int64_t phase =
+            std::min<int64_t>(curve.step * static_cast<int64_t>(passes),
+                              static_cast<int64_t>(glide_scale_raw) << 18);
+    const int64_t q_raw = phase >> 18;
+    const double q      = static_cast<double>(q_raw) / 16384.0;
+    const double a      = static_cast<double>(curve.a) / 16384.0;
+    const double b      = static_cast<double>(curve.b) / 16384.0;
+    const double d      = static_cast<double>(curve.d) / 16384.0;
+    const double knee   = static_cast<double>(curve.knee) / 16384.0;
+    const double scale  = static_cast<double>(glide_scale_raw) / 16384.0;
+    const double start  = std::max(knee - q, 0.0);
+    const double end    = std::max(q + knee - scale, 0.0);
+    const double shape  = b + a * q + d * (start * start - end * end);
+    const double from   = static_cast<double>(voice.glide_from_word);
+    const double span   = static_cast<double>(target) - from;
+    return clamp_word(static_cast<int64_t>(std::llround(from + span * shape)));
 }
 
 // One of the channel's keys on a voice. `restart` is a new attack, with its
@@ -1225,10 +1393,12 @@ void SoundEngine::move_voice(int v, int c, int note, float velocity,
                              bool restart, bool glide, Writes &writes) {
     Voice &voice               = voices_[static_cast<size_t>(v)];
     const Wiring::Voice &wires = wiring().voices[static_cast<size_t>(v)];
+    const uint64_t now         = link_.audio_frames();
+    const int32_t sounding     = sounding_pitch_word(v, now);
     if (!restart) {
         voice.note   = static_cast<uint8_t>(note);
         voice.struck = ++order_;
-        write_pitch(v, note, glide, writes);
+        write_pitch(v, note, glide, sounding, now, writes);
         return;
     }
     voice          = Voice{};
@@ -1245,7 +1415,7 @@ void SoundEngine::move_voice(int v, int c, int note, float velocity,
     link_.stroke(v);
     put(writes, address(wires.channel),
         graph().address(wiring().channels[static_cast<size_t>(c)].record));
-    write_pitch(v, note, glide, writes);
+    write_pitch(v, note, glide, sounding, now, writes);
     velocity_amounts(v, writes);
     for (size_t l = 0; l < wires.fade.size(); ++l) {
         if (wiring().paths.moves[l].any()) {
@@ -1275,7 +1445,7 @@ void SoundEngine::note_on(int c, int note, float velocity) {
     Writes writes;
     put(writes, address(wires.channel),
         graph().address(wiring().channels[static_cast<size_t>(c)].record));
-    write_pitch(v, note, false, writes);
+    write_pitch(v, note, false, 0, link_.audio_frames(), writes);
     velocity_amounts(v, writes);
     for (size_t l = 0; l < wires.fade.size(); ++l) {
         if (wiring().paths.moves[l].any()) {

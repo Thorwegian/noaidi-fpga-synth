@@ -50,8 +50,10 @@ a bit count follows only where a reader needs it.
   play one voice with last-note priority over the held keys
   ([midi_schema.md](midi_schema.md)).
 - **glide** (portamento) — the pitch's slide between notes in the two mono
-  modes, a fixed time; a pole of the control program on the voice's pitch
-  state.
+  modes, a fixed time: the firmware writes the start pitch word and the
+  control program runs a soft-knee curve to the note, linear through the
+  middle with a quadratic bend at each end (a 15.625 ms knee at short
+  times, a fraction of the glide at long ones).
 - **scope ladder** — **global** fans out to all channels, **channel** to all
   voices on one channel, **voice** to all partials of one voice. Nothing in
   the CSP is global by intent: every register the firmware calls "global"

@@ -47,13 +47,14 @@
 //               the pulse width, the gain), by a depth of its own; with the
 //               bend, the cutoff and the key tracking, the channel's cutoff
 //               for its voices
-//   a voice     two envelopes, amp and mod, a glide on its note (a one-pole
-//               sliding the pitch toward the note at the channel's rate), a
-//               fade for each of its channel's LFOs, rising from its note
-//               on, and through a movable wire to its channel, its sinks:
-//               the pitch, oscillator 2's pitch, the cutoff, the gain and
-//               each oscillator's pulse width, with the LFOs' swings in
-//               them, each weighed by the voice's fade
+//   a voice     two envelopes, amp and mod, a glide on its note (the
+//               engine's start pitch word and a soft-knee curve the program
+//               runs over the channel's progress step), a fade for each of
+//               its channel's LFOs, rising from its note on, and through a
+//               movable wire to its channel, its sinks: the pitch,
+//               oscillator 2's pitch, the cutoff, the gain and each
+//               oscillator's pulse width, with the LFOs' swings in them,
+//               each weighed by the voice's fade
 //
 // Every channel is wired alike and every voice alike, whatever its preset,
 // so the graph finds them to be copies and loops over them. Each of a
@@ -136,6 +137,13 @@ public:
         // is in.
         virtual void load(const csp::ProgramBuilder::Built &program,
                           std::span<const Write> writes) = 0;
+        // The audio clock's count of TDM frames since the bus started. It
+        // carries the audio's own time, for events that need where a running
+        // movement has got to (a glide's start, a voice's time in its
+        // envelopes). The host's tests override it.
+        virtual uint64_t audio_frames() const {
+            return 0;
+        }
     };
 
     // ---- parameters --------------------------------------------------------
@@ -207,6 +215,11 @@ public:
         float velocity    = 0.0f;
         uint32_t struck   = 0; // the order the notes came in
         uint32_t released = 0; // and went, in the same count
+        // The glide the voice is running: its start pitch word, the audio
+        // frame it started at, and whether its progress is still moving.
+        int32_t glide_from_word      = 0;
+        uint64_t glide_started_frame = 0;
+        bool gliding                 = false;
     };
 
     // The voices as they are, for a diagnostic to read.
@@ -316,9 +329,9 @@ public:
             // loads, and nothing writes it again
             std::array<Wire, channel_lfo_count> phase;
             Wire bend, cutoff_base, key_track, mod_cut_amount, mod_pit_amount;
-            // The glide's rate, a dword: the fraction of the distance left
-            // a pass, zero in Poly and with glide off.
-            Wire glide_rate;
+            // The glide's progress step per pass, a dword 1/(T·24000), zero
+            // in Poly and with glide off.
+            Wire glide_step;
             // the pulse widths, where an LFO moves them: what a voice's
             // swing is around
             std::array<Wire, PRESET_NUM_OSC> duty_base;
@@ -336,13 +349,15 @@ public:
 
         struct Voice {
             Wire channel; // movable: the address of a channel
-            // The note it is played at, a dword: the target the glide slides
-            // the state toward, on the channel's rate.
+            // The note it is played at, its pitch word: the target the
+            // glide slides toward.
             Wire note;
-            // The glided note, a dword the program keeps: the engine writes
-            // it to the note when the note does not glide, and leaves it to
-            // slide when it does.
-            Wire glide;
+            // Where the glide starts, its pitch word: the engine writes it
+            // at every note on, from the pitch the voice was sounding; its
+            // progress (a dword that runs to the saturating 8.0 over the
+            // glide time and stays there); and its soft-knee curve's linear
+            // part, curvature and knee.
+            Wire glide_from, glide_phase, glide_a, glide_b, glide_d, glide_knee;
             std::array<Wire, envelope_count> velocity; // an envelope's amount
             // How much of each of its channel's LFOs the voice takes, a
             // dword the program keeps: the engine writes it to nothing at a
@@ -478,13 +493,15 @@ private:
     void mod_envelope(int c, Writes &writes) const;
     void cutoff(int c, Writes &writes) const;
     void pitch_bend(int c, Writes &writes) const;
-    void glide_rate(int c, Writes &writes) const;
+    void glide_curve(int c, Writes &writes) const;
+    int32_t sounding_pitch_word(int v, uint64_t frames) const;
     void lfo(int c, int which, Writes &writes) const;
     void sound(int c, Writes &writes) const;
 
     // A voice's words.
     void velocity_amounts(int v, Writes &writes) const;
-    void write_pitch(int v, int note, bool glide, Writes &writes) const;
+    void write_pitch(int v, int note, bool glide, int32_t from_word,
+                     uint64_t now_frame, Writes &writes);
     void enter(int v, int stage, Writes &writes) const;
     void silence(int v, Writes &writes) const;
     void release(int v, Writes &writes);

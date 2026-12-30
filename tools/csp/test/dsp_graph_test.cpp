@@ -1452,11 +1452,11 @@ void test_todays_synth() {
           "the graph finds its voices and its channels, and loops over them");
     for (const Graph::CopySet &set : graph.copy_sets()) {
         if (set.looped) {
-            // a voice's body: its two envelopes, its glide's pole, and its
-            // sinks with what it takes of its channel's LFOs in each; a
-            // channel's: its two LFOs' phases and waves, and each one's
-            // swing of what it moves
-            check_equal(set.rows, set.copies == voice_count ? 50 : 60,
+            // a voice's body: its two envelopes, its glide's soft-knee
+            // curve, and its sinks with what it takes of its channel's LFOs
+            // in each; a channel's: its two LFOs' phases and waves, and
+            // each one's swing of what it moves
+            check_equal(set.rows, set.copies == voice_count ? 63 : 60,
                         "the instruction rows in the loop body of "
                                 + std::to_string(set.copies) + " copies");
         }
@@ -1722,9 +1722,10 @@ void test_the_noaidis_formulas() {
         played.pointer(
                 wired.channel,
                 synth.wiring().channels[static_cast<size_t>(a.channel)].record);
-        // the note and the glide's state at the same pitch: nothing slides
-        played.dword(wired.note, a.note);
-        played.dword(wired.glide, a.note);
+        // the note and the glide's start at the same pitch: nothing slides
+        played.word(wired.note, a.note);
+        played.word(wired.glide_from, a.note);
+        played.dword(wired.glide_phase, 0.0);
         played.word(wired.velocity[Wiring::envelope_amp], a.velocity);
         played.word(wired.velocity[Wiring::envelope_mod], 1.0);
         for (size_t l = 0; l < a.fade.size(); ++l) {
@@ -1936,9 +1937,9 @@ void test_the_noaidis_fade() {
           "and is all there again after the delay");
 }
 
-// The glide's pole, pass for pass by its formula: the glided note goes a
-// rate's share of the distance to the note the engine wrote, and pitch and
-// key tracking read the glided note.
+// The glide: a soft-knee curve, linear through the middle with a quadratic
+// bend at each end, pass for pass by its formula. It lands on the note at
+// its time and stays there; pitch and key tracking read the glided note.
 void test_the_glide() {
     Played played;
     if (!played.wire_and_build("the Noaidi, for the glide")) {
@@ -1947,10 +1948,66 @@ void test_the_glide() {
     const SoundEngine &synth       = *played.synth;
     const Wiring::Channel &channel = synth.wiring().channels[0];
     const Wiring::Voice &voice     = synth.wiring().voices[0];
-    constexpr double rate          = 0.0625;
     constexpr double from          = -0.5;
     constexpr double target        = 0.75;
-    played.dword(channel.glide_rate, rate);
+    constexpr double glide_seconds = 0.1;
+    constexpr double knee_seconds  = 0.015625;
+    constexpr double scale         = 8.0;
+    const double k = std::min(0.5, knee_seconds / glide_seconds);
+    const double v = 1.0 / (1.0 - k);
+    auto word_of   = [](double value) {
+        return static_cast<int32_t>(
+                std::llround(std::clamp(value, -8.0, 8.0) * 16384.0));
+    };
+    const double d              = v / (2.0 * k * scale * scale);
+    const int32_t d_raw         = word_of(d);
+    const int32_t knee_raw      = word_of(k * scale);
+    constexpr int64_t scale_raw = (int64_t{1} << 17) - 2;
+    constexpr int64_t q_max     = (int64_t{1} << 17) - 1;
+    auto floor_shift            = [](int64_t value, int shift) -> int64_t {
+        return value >= 0 ? value >> shift
+                                     : -(((-value) + (int64_t{1} << shift) - 1) >> shift);
+    };
+    const int32_t d_word  = d_raw;
+    const int64_t start2  = floor_shift(int64_t{knee_raw} * knee_raw, 14);
+    const int64_t c0      = floor_shift(start2 * d_word, 14);
+    const int64_t end_arg = q_max + knee_raw - scale_raw;
+    const int64_t end2    = floor_shift(end_arg * end_arg, 14);
+    const int32_t nominal = word_of(v / scale);
+    int64_t best_a = nominal, best_b = 0, best_err = (int64_t{1} << 62);
+    for (int64_t candidate = nominal - 6; candidate <= nominal + 6;
+         ++candidate) {
+        const int64_t c_end = floor_shift(q_max * candidate, 14)
+                              + floor_shift(-end2 * d_word, 14);
+        const double middle = static_cast<double>(-c0 + 16384 - c_end) / 2.0;
+        for (int delta = -1; delta <= 1; ++delta) {
+            const int64_t b =
+                    static_cast<int64_t>(std::llround(middle)) + delta;
+            const int64_t error =
+                    std::max(std::abs(b + c0), std::abs(b + c_end - 16384));
+            if (error < best_err) {
+                best_err = error;
+                best_a   = candidate;
+                best_b   = b;
+            }
+        }
+    }
+    const double a     = static_cast<double>(best_a) / 16384.0;
+    const double b     = static_cast<double>(best_b) / 16384.0;
+    const double d_fp  = static_cast<double>(d_raw) / 16384.0;
+    const double knee  = static_cast<double>(knee_raw) / 16384.0;
+    const int passes   = 2400; // 0.1 s at 24 kHz
+    const int64_t step = static_cast<int64_t>(std::ceil(
+            static_cast<double>(scale_raw)
+            * static_cast<double>(int64_t{1} << csp::word_bits) / passes));
+    played.dword(channel.glide_step,
+                 static_cast<double>(step)
+                         / static_cast<double>(int64_t{1}
+                                               << csp::wide_fraction_bits));
+    played.word(voice.glide_a, a);
+    played.word(voice.glide_b, b);
+    played.word(voice.glide_d, d_fp);
+    played.word(voice.glide_knee, knee);
     played.word(channel.bend, 0);
     played.word(channel.key_track, 1.0);
     played.word(channel.cutoff_base, 0);
@@ -1963,8 +2020,9 @@ void test_the_glide() {
         }
     }
     played.pointer(voice.channel, channel.record);
-    played.dword(voice.note, target);
-    played.dword(voice.glide, from);
+    played.word(voice.note, target);
+    played.word(voice.glide_from, from);
+    played.dword(voice.glide_phase, 0.0);
     played.word(voice.velocity[Wiring::envelope_amp], 1.0);
     played.word(voice.velocity[Wiring::envelope_mod], 1.0);
     played.dword(voice.level[Wiring::envelope_amp], 0);
@@ -1991,41 +2049,46 @@ void test_the_glide() {
                            + Wiring::VoiceSink::block * 0
                            + Wiring::VoiceSink::cutoff);
     };
-    auto state_of = [&]() {
-        return static_cast<double>(
-                       processor.read_wide(played.address(voice.glide)))
-               / static_cast<double>(int64_t{1} << csp::wide_fraction_bits);
-    };
-    double expected     = from;
     double worst        = 0;
-    double worst_pitch  = 0;
     double worst_cutoff = 0;
-    for (int n = 1; n <= 40; ++n) {
-        pass(processor, "the glide sliding");
-        expected += (target - expected) * rate;
-        const double state = state_of();
-        worst              = std::max(worst, std::fabs(state - expected));
-        // the upper word is what a word operator reads
-        const double word = std::floor(state * 16384.0) / 16384.0;
-        worst_pitch       = std::max(worst_pitch, std::fabs(pitch_of() - word));
-        worst_cutoff = std::max(worst_cutoff, std::fabs(cutoff_of() - word));
+    double at[2401]     = {};
+    for (int n = 0; n < passes; ++n) {
+        const double q = std::min(static_cast<double>(n) / passes, 1.0) * scale;
+        const double start = std::max(knee - q, 0.0);
+        const double end   = std::max(q + knee - scale, 0.0);
+        const double shape = b + a * q + d_fp * (start * start - end * end);
+        const double ramp  = from + (target - from) * shape;
+        pass(processor, "the glide running");
+        at[n + 1] = pitch_of();
+        worst     = std::max(worst, std::fabs(pitch_of() - ramp));
+        worst_cutoff =
+                std::max(worst_cutoff, std::fabs(cutoff_of() - pitch_of()));
     }
-    check(worst <= 0.001,
-          "the glide slides by the rate's share of the distance a pass: "
-          "largest difference "
+    check(worst <= 0.002,
+          "the glide follows its soft-knee curve: largest difference "
                   + std::to_string(worst));
-    check(worst_pitch <= 3.0 / 16384.0 && worst_cutoff <= 3.0 / 16384.0,
-          "pitch and key tracking read the glided note, not the target");
-    check(pitch_of() < target - 0.01 && pitch_of() > from + 0.5,
-          "and they are between the two pitches on the way");
-    // it lands within a word of the target and stops there
-    for (int n = 0; n < 400; ++n) {
-        pass(processor, "the glide landing");
+    check(worst_cutoff <= 3.0 / 16384.0,
+          "pitch and key tracking read the glided note");
+    check(std::fabs(at[passes] - target) <= 3.0 / 16384.0,
+          "the glide lands on the note at its time: "
+                  + std::to_string(at[passes] - target));
+    // the middle is linear: equal time, nearly equal pitch steps
+    const double early = at[1500] - at[1100];
+    const double late  = at[1900] - at[1500];
+    check(std::fabs(early - late) <= 0.01 * (target - from),
+          "the middle of the glide moves at a steady speed: "
+                  + std::to_string(early - late));
+    // the knees: the first and last steps are much shorter than the middle
+    const double middle_step = (at[1300] - at[1200]) / 100.0;
+    const double first_step  = at[1] - at[0];
+    const double last_step   = at[passes] - at[passes - 1];
+    check(first_step < 0.1 * middle_step && last_step < 0.1 * middle_step,
+          "the glide has a short knee at each end");
+    for (int n = 0; n < 20; ++n) {
+        pass(processor, "the glide resting");
     }
-    check(std::fabs(state_of() - target) <= 2.0 / 16384.0
-                  && std::fabs(pitch_of() - target) <= 3.0 / 16384.0,
-          "the glide lands within a word of the target: "
-                  + std::to_string(state_of() - target));
+    check(std::fabs(pitch_of() - target) <= 3.0 / 16384.0,
+          "the glide stays on the note after its time");
 }
 
 // An envelope from a note on to its release, pass for pass by its formula:

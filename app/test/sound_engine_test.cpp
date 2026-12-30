@@ -56,6 +56,11 @@ public:
     int rows      = 0;        // of the program loaded last
     int cycles    = 0;        // of its pass
     std::vector<int> strokes; // the voices the note-ons stroked, in order
+    uint64_t frames = 0;      // the audio clock's TDM frames
+
+    uint64_t audio_frames() const override {
+        return frames;
+    }
 
     void write(std::span<const Write> writes) override {
         swaps.emplace_back(writes.begin(), writes.end());
@@ -1362,34 +1367,39 @@ void test_mono_modes() {
                       && link.strokes.size() == strokes + 2,
               "Mono returns to the held key with a new attack and a stroke");
     }
-    // The glide's rate word: the envelopes' law over the preset's seconds;
-    // zero in Poly and with glide off.
+    // The glide's progress step: the scaled progress runs to glide_scale
+    // (the word maximum) over the glide time, zero in Poly and with glide off.
     {
         Played played;
         SoundEngine &engine          = played.engine;
         engine.channel[0].part.mode  = PLAY_LEGATO;
         engine.channel[0].part.glide = 0.5f;
         engine.commit();
-        const int64_t rate =
-                csp::envelope_rate(0.5f / csp::fall_time_constants);
-        check(played.dword(played.wires().glide_rate) == rate && rate > 0,
-              "the glide rate is the envelope rate of its time over ln(1000)");
+        constexpr int64_t scale_raw = (int64_t{1} << 17) - 2;
+        const int64_t step          = static_cast<int64_t>(
+                std::ceil(static_cast<double>(scale_raw)
+                                   * static_cast<double>(int64_t{1} << csp::word_bits)
+                                   / (0.5 * csp::pass_rate)));
+        check(played.dword(played.wires().glide_step) == step && step > 0,
+              "the glide step carries its progress over its time in passes");
         engine.channel[0].part.glide = 0.0f;
         engine.commit();
-        check(played.dword(played.wires().glide_rate) == 0,
-              "glide off is a zero rate");
+        check(played.dword(played.wires().glide_step) == 0,
+              "glide off is a zero step");
         engine.channel[0].part.glide = 0.5f;
         engine.channel[0].part.mode  = PLAY_POLY;
         engine.commit();
-        check(played.dword(played.wires().glide_rate) == 0,
+        check(played.dword(played.wires().glide_step) == 0,
               "Poly has no glide, whatever the preset's time");
         engine.note_on(0, 60, 1.0f);
         const Wiring::Voice &wires = played.voice_wires(played.struck_last());
-        check(played.dword(wires.glide) == played.dword(wires.note),
-              "a Poly note seeds the glide state to its note");
+        check(played.word(wires.glide_from) == played.word(wires.note)
+                      && played.dword(wires.glide_phase) == 0,
+              "a Poly note starts its glide at its own pitch");
     }
-    // A note that glides writes its target and leaves the state to slide; a
-    // note that does not writes both. Auto slides only over an overlapping key.
+    // A note that glides writes its target and restarts the progress from
+    // the pitch sounding; a note that does not writes its own pitch as the
+    // start. Auto slides only over an overlapping key.
     {
         Played played;
         SoundEngine &engine          = played.engine;
@@ -1400,16 +1410,27 @@ void test_mono_modes() {
         engine.note_on(0, 60, 1.0f);
         const int v                = played.struck_last();
         const Wiring::Voice &wires = played.voice_wires(v);
-        check(link.written(played.at(wires.glide)) != nullptr
-                      && played.dword(wires.glide) == played.dword(wires.note),
-              "a note that starts alone seeds the glide state to its pitch");
+        check(link.written(played.at(wires.glide_from)) != nullptr
+                      && played.word(wires.glide_from)
+                                 == played.word(wires.note)
+                      && played.word(wires.glide_knee) > 0,
+              "a note that starts alone starts its glide at its own pitch");
         engine.note_on(0, 72, 1.0f); // overlapping, Auto off: glide
         check(std::fabs(played.octaves(wires.note) - 1.0) < 1e-3
-                      && link.written(played.at(wires.glide)) == nullptr,
-              "a gliding note writes the target and leaves the state");
-        engine.note_off(0, 72);
-        check(link.written(played.at(wires.glide)) == nullptr,
-              "the return to the held key glides as well");
+                      && std::fabs(played.octaves(wires.glide_from)) < 1e-3
+                      && link.written(played.at(wires.glide_phase)) != nullptr,
+              "a gliding note starts from the pitch sounding and restarts the progress");
+        // Partway through the glide the next note starts from where the
+        // curve has got to: 0.25 s of a 0.5 s glide.
+        link.frames       = 48000 / 4;
+        const int32_t mid = played.word(wires.glide_from);
+        engine.note_on(0, 84, 1.0f);
+        const int32_t started = played.word(wires.glide_from);
+        check(started > mid && started < played.word(wires.note),
+              "a note during a glide starts from where the glide has got to");
+        engine.note_off(0, 84);
+        check(std::fabs(played.octaves(wires.glide_from)) > 0.0,
+              "the return to the held key glides from the pitch sounding");
 
         // Auto: only an overlapping key glides
         engine.channel[0].part.glide_auto = true;
@@ -1417,12 +1438,12 @@ void test_mono_modes() {
         engine.all_notes_off(0);
         engine.note_on(0, 60, 1.0f);
         engine.note_off(0, 60);
-        engine.note_on(0, 72, 1.0f); // alone: no glide, the state goes out
-        check(link.written(played.at(wires.glide)) != nullptr,
-              "with Auto a key struck alone jumps to its pitch");
-        engine.note_on(0, 60, 1.0f); // overlapping: glide
-        check(link.written(played.at(wires.glide)) == nullptr,
-              "with Auto an overlapping key glides");
+        engine.note_on(0, 72, 1.0f); // alone: no glide, the start is its note
+        check(std::fabs(played.octaves(wires.glide_from) - 1.0) < 1e-3,
+              "with Auto a key struck alone starts at its own pitch");
+        engine.note_on(0, 60, 1.0f); // overlapping: glide from 72
+        check(std::fabs(played.octaves(wires.glide_from) - 1.0) < 1e-3,
+              "with Auto an overlapping key starts from the pitch sounding");
     }
     // The pedal in the mono modes: it holds a released key in the stack and
     // settles the voice when it comes up.

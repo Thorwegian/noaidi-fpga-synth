@@ -394,8 +394,8 @@ ports.
 - Everything else standard (key tracking, pan, unison detune and
   spread, velocity curves, splits/layers, arpeggiator, chord memory,
   damper/sostenuto) is firmware-side and fully supported by this map; the
-  glide's slide is a pole of the control program on the voice's pitch
-  state, the firmware its rate and seed.
+  glide's slide is a soft-knee curve of the control program on the voice's
+  pitch state, the firmware its curve words and start pitch.
 
 ## BSRAM — measured
 
