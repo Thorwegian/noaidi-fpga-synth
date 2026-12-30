@@ -2,7 +2,7 @@
 
 - Seeds are a diagnostic of the tool, never part of the build. The seed sweep is a monitor, not a gate: it starts after the board take.
 
-- The AAC litmus test: anything that would get lost in a 320 kbps AAC encode of an exposed note is insignificant to the sound of the synth. It does not cover what costs headroom (DC offset, sub-20 Hz): inaudible, and still a defect.
+- The AAC litmus test: anything that would get lost in a 128 kbps stereo AAC-LC encode of an exposed note is insignificant to the sound of the synth. It does not cover what costs headroom (DC offset, sub-20 Hz): inaudible, and still a defect.
 
 - Agents never source ESP-IDF's `export.sh`.
 
