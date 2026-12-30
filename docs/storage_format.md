@@ -437,6 +437,19 @@ What the sound asks of the part that plays it.
 |---|---|---|
 | `gain` | dB, the sound's own level: at 0, with the channel's volume at 0, a partial is at its full scale and one oscillator alone reaches 0 dBFS; `-inf` = off | −77.5 … +18, or `-inf` |
 | `bend_range` | semitones, whole | 0 … 48 |
+| `mode` | name: `"poly"`, `"legato"`, `"mono"` | |
+| `glide` | seconds, 0 = off | 0 … 10 |
+| `glide_auto` | boolean: true = glide only when a key arrives while another is held | |
+
+`mode` is how the part plays the keys: `"poly"` is the 32-voice pool;
+`"legato"` and `"mono"` play on one voice with last-note priority over the
+held keys, Legato holding the envelopes over an overlapping key and Mono
+starts them again on every key. `glide` is the slide's time, from the
+envelopes' ln(1000) time constants (a thousandth of the interval left),
+the same seconds whatever the interval (fixed time); it is used in Legato
+and Mono only, where CC 5's law reaches from 31.25 ms to 10 s
+([midi_schema.md](midi_schema.md)). `glide_auto` glides only between
+overlapping keys. A change of play mode releases the part's held notes.
 
 The gain is the preset maker's: a sound of many partials, or one that plays
 chords, is turned down by it until it sits where it should against the
@@ -515,6 +528,9 @@ amount = 0.5
 [part]
 gain = -18.0618
 bend_range = 2
+mode = "poly"
+glide = 0
+glide_auto = false
 ```
 
 ## `system.toml`

@@ -68,6 +68,7 @@ enum {
     field_mod_cut_amount,
     field_mod_pit_amount,
     field_key_track,
+    field_glide_rate,
     field_lfos
 };
 
@@ -200,6 +201,7 @@ void wire_channel(Graph &graph, Wiring &wiring, int c) {
     channel.key_track      = graph.source();
     channel.mod_cut_amount = graph.source();
     channel.mod_pit_amount = graph.source();
+    channel.glide_rate     = graph.source(Width::dword);
     // the cutoff and the tracking of the bend
     channel.cutoff = graph.sum(graph.multiply(channel.bend, channel.key_track),
                                channel.cutoff_base);
@@ -220,6 +222,7 @@ void wire_channel(Graph &graph, Wiring &wiring, int c) {
     fields.push_back(channel.mod_cut_amount);
     fields.push_back(channel.mod_pit_amount);
     fields.push_back(channel.key_track);
+    fields.push_back(channel.glide_rate);
     for (size_t l = 0; l < channel.swing.size(); ++l) {
         if (paths.moves[l].none()) {
             continue;
@@ -250,7 +253,19 @@ void wire_voice(Graph &graph, Wiring &wiring, int v) {
         channel_records.push_back(channel.record);
     }
     voice.channel = graph.pointer(channel_records);
-    voice.note    = graph.source();
+    voice.note    = graph.source(Width::dword);
+    // The voice's glided note: a one-pole on the note word toward the note
+    // the engine writes, at the channel's rate, in a dword as an envelope's
+    // level is. The engine writes the state with a note that does not glide
+    // and leaves it to slide with one that does; pitch and key tracking read
+    // the state's word.
+    const Wire sliding  = graph.delay(Width::dword);
+    const Wire distance = graph.difference(voice.note, sliding);
+    const Wire glided   = graph.multiply_add(
+            sliding, distance, graph.through(voice.channel, field_glide_rate));
+    graph.connect(sliding, glided);
+    voice.glide     = sliding;
+    const Wire note = graph.multiply(glided, graph.constant(full));
     std::array<Wire, Wiring::envelope_count> envelope;
     for (size_t e = 0; e < envelope.size(); ++e) {
         voice.velocity[e] = graph.source();
@@ -312,8 +327,7 @@ void wire_voice(Graph &graph, Wiring &wiring, int v) {
     // quarter of itself in its word, a depth reaching 32 octaves where a
     // word holds 8, and its product is taken four times.
     const Wire pitch = graph.multiply_add(
-            swung(graph.sum(voice.note,
-                            graph.through(voice.channel, field_bend)),
+            swung(graph.sum(note, graph.through(voice.channel, field_bend)),
                   Wiring::moves_pitch),
             envelope[Wiring::envelope_mod],
             graph.through(voice.channel, field_mod_pit_amount));
@@ -321,7 +335,7 @@ void wire_voice(Graph &graph, Wiring &wiring, int v) {
             graph.multiply(envelope[Wiring::envelope_mod],
                            graph.through(voice.channel, field_mod_cut_amount));
     cutoff = graph.multiply(cutoff, graph.constant(4 * csp::word_one));
-    cutoff = graph.multiply_add(cutoff, voice.note,
+    cutoff = graph.multiply_add(cutoff, note,
                                 graph.through(voice.channel, field_key_track));
     cutoff = graph.sum(swung(cutoff, Wiring::moves_cutoff),
                        graph.through(voice.channel, field_cutoff));
@@ -412,9 +426,29 @@ void put(Writes &writes, int address, int32_t raw, bool force = false) {
     writes.push_back({address, raw, force});
 }
 
-// A MIDI note, in octaves from middle C.
-int32_t note_word(int note) {
-    return octaves(static_cast<float>(note - middle_c));
+// A MIDI note, in octaves from middle C, as a dword: the note word's own
+// value and the fraction below its smallest step.
+int64_t note_dword(int note) {
+    return dword(static_cast<float>(note - middle_c) / semitones_an_octave);
+}
+
+// The voice of a channel that played its last note: the one struck last
+// among the channel's voices, held or still releasing; −1 for none.
+int channel_voice(const std::array<SoundEngine::Voice, voice_count> &voices,
+                  int c) {
+    int pick = -1;
+    for (int v = 0; v < voice_count; ++v) {
+        const SoundEngine::Voice &voice = voices[static_cast<size_t>(v)];
+        if (voice.state == SoundEngine::Voice::State::idle
+            || voice.channel != c) {
+            continue;
+        }
+        if (pick < 0
+            || voice.struck > voices[static_cast<size_t>(pick)].struck) {
+            pick = v;
+        }
+    }
+    return pick;
 }
 
 // The loudness a note at the softest loses at a sensitivity of 100 %: ten
@@ -689,6 +723,7 @@ bool SoundEngine::reload(const Wiring::Paths &paths) {
     for (Voice &voice : voices_) {
         voice.state = Voice::State::idle;
     }
+    held_count_.fill(0); // the voices are all silent: no key sounds
     // which sinks a partial reads follows the paths: every voice is pointed
     // anew
     pointed_.fill(std::nullopt);
@@ -806,6 +841,9 @@ void SoundEngine::commit_channel(int c, bool whole, Writes &writes) {
                                 || now.filter.key_track != was.filter.key_track
                                 || wheel_changes(WHEEL_DEST_CUTOFF);
     const bool bend_changed = whole || now.bend != was.bend;
+    const bool mode_changed = now.part.mode != was.part.mode;
+    const bool glide_changed =
+            whole || mode_changed || now.part.glide != was.part.glide;
     std::array<bool, Wiring::channel_lfo_count> lfo_changed;
     for (size_t l = 0; l < lfo_changed.size(); ++l) {
         lfo_changed[l] = whole || !same(now.lfo[l], was.lfo[l])
@@ -832,6 +870,20 @@ void SoundEngine::commit_channel(int c, bool whole, Writes &writes) {
     }
     if (bend_changed) {
         pitch_bend(c, writes);
+    }
+    if (glide_changed) {
+        glide_rate(c, writes);
+    }
+    if (mode_changed) {
+        // A change of play mode ends the notes the old mode held; the stack
+        // goes with them, so the new mode starts from the keys down next.
+        held_count_[c] = 0;
+        for (int v = 0; v < voice_count; ++v) {
+            const Voice &voice = voices_[v];
+            if (voice.state == Voice::State::held && voice.channel == c) {
+                release(v, writes);
+            }
+        }
     }
     for (size_t l = 0; l < lfo_changed.size(); ++l) {
         if (lfo_changed[l]) {
@@ -926,6 +978,19 @@ void SoundEngine::cutoff(int c, Writes &writes) const {
 void SoundEngine::pitch_bend(int c, Writes &writes) const {
     put(writes, address(wiring().channels[static_cast<size_t>(c)].bend),
         octaves(committed_[static_cast<size_t>(c)].bend));
+}
+
+// The glide's rate: the envelopes' own rate word, its time a thousandth of
+// the interval (ln(1000) time constants). Poly has no glide, so its rate
+// is zero there.
+void SoundEngine::glide_rate(int c, Writes &writes) const {
+    const Channel &parameters = committed_[c];
+    const float glide =
+            parameters.part.mode == PLAY_POLY ? 0.0f : parameters.part.glide;
+    const int64_t rate =
+            glide > 0.0f ? csp::envelope_rate(glide / csp::fall_time_constants)
+                         : 0;
+    wide(writes, address(wiring().channels[c].glide_rate), rate);
 }
 
 // A channel's LFO: the shape, rate, destination and depth. Its record is
@@ -1138,7 +1203,63 @@ int SoundEngine::pick_voice() const {
     return *first(Voice::State::held, &Voice::struck);
 }
 
+// The note target and the glide's state. A note that glides writes only the
+// target, leaving the state to slide from where it stands; one that does
+// not writes both. The state is the CSP's own after the target: its write
+// is forced, as an envelope's level's.
+void SoundEngine::write_pitch(int v, int note, bool glide,
+                              Writes &writes) const {
+    const Wiring::Voice &wires = wiring().voices[static_cast<size_t>(v)];
+    const int64_t target       = note_dword(note);
+    wide(writes, address(wires.note), target);
+    if (!glide) {
+        wide(writes, address(wires.glide), target, true);
+    }
+}
+
+// One of the channel's keys on a voice. `restart` is a new attack, with its
+// velocity and the fades from nothing (Mono, a key struck alone, a voice
+// taken while releasing); without it the envelopes, the fades and the
+// velocity go on (Legato, an overlapping key).
+void SoundEngine::move_voice(int v, int c, int note, float velocity,
+                             bool restart, bool glide, Writes &writes) {
+    Voice &voice               = voices_[static_cast<size_t>(v)];
+    const Wiring::Voice &wires = wiring().voices[static_cast<size_t>(v)];
+    if (!restart) {
+        voice.note   = static_cast<uint8_t>(note);
+        voice.struck = ++order_;
+        write_pitch(v, note, glide, writes);
+        return;
+    }
+    voice          = Voice{};
+    voice.state    = Voice::State::held;
+    voice.channel  = static_cast<uint8_t>(c);
+    voice.note     = static_cast<uint8_t>(note);
+    voice.velocity = velocity;
+    voice.struck   = ++order_;
+    point(v);
+    // A voice taken from its last note is not the note: the stroke clears
+    // its filter and limiter state, at whatever the partials now point at.
+    // It goes with the pointers, before the attack's words, so the first
+    // pass of the attack is already on a fresh filter.
+    link_.stroke(v);
+    put(writes, address(wires.channel),
+        graph().address(wiring().channels[static_cast<size_t>(c)].record));
+    write_pitch(v, note, glide, writes);
+    velocity_amounts(v, writes);
+    for (size_t l = 0; l < wires.fade.size(); ++l) {
+        if (wiring().paths.moves[l].any()) {
+            wide(writes, address(wires.fade[l]), 0, true);
+        }
+    }
+    enter(v, Wiring::stage_attack, writes);
+}
+
 void SoundEngine::note_on(int c, int note, float velocity) {
+    if (committed_[static_cast<size_t>(c)].part.mode != PLAY_POLY) {
+        mono_note_on(c, note, velocity);
+        return;
+    }
     const int v    = pick_voice();
     Voice &voice   = voices_[static_cast<size_t>(v)];
     voice          = Voice{};
@@ -1149,20 +1270,12 @@ void SoundEngine::note_on(int c, int note, float velocity) {
     voice.struck   = ++order_;
 
     point(v);
-    // A voice taken from its last note is not the note: the stroke clears
-    // its filter and limiter state, at whatever the partials now point at.
-    // It goes with the pointers, before the attack's words, so the
-    // first pass of the attack is already on a fresh filter.
     link_.stroke(v);
-    // The channel, the pitch and the velocity's amounts go in with the
-    // attack, in one swap, so the attack's first pass already has them; and
-    // the fades at nothing, the note taking its channel's LFOs from there.
-    // They are the CSP's: sent whatever was last written.
     const Wiring::Voice &wires = wiring().voices[static_cast<size_t>(v)];
     Writes writes;
     put(writes, address(wires.channel),
         graph().address(wiring().channels[static_cast<size_t>(c)].record));
-    put(writes, address(wires.note), note_word(note));
+    write_pitch(v, note, false, writes);
     velocity_amounts(v, writes);
     for (size_t l = 0; l < wires.fade.size(); ++l) {
         if (wiring().paths.moves[l].any()) {
@@ -1176,6 +1289,10 @@ void SoundEngine::note_on(int c, int note, float velocity) {
 // Note offs pair with note ons first in, first out. A voice whose key was
 // stolen carries another note by now, and its note off finds nothing.
 void SoundEngine::note_off(int c, int note) {
+    if (committed_[static_cast<size_t>(c)].part.mode != PLAY_POLY) {
+        mono_note_off(c, note);
+        return;
+    }
     std::optional<int> pick;
     for (int v = 0; v < voice_count; ++v) {
         const Voice &voice = voices_[static_cast<size_t>(v)];
@@ -1194,7 +1311,133 @@ void SoundEngine::note_off(int c, int note) {
     link_.write(writes);
 }
 
+// ---- the mono modes ------------------------------------------------------------------------------
+
+void SoundEngine::push_held(int c, int note, uint8_t velocity) {
+    auto &keys = held_[static_cast<size_t>(c)];
+    int &count = held_count_[static_cast<size_t>(c)];
+    if (count == voice_count) {
+        // as deep as the voice pool: the oldest key goes
+        std::shift_left(keys.begin(), keys.begin() + count, 1);
+        --count;
+    }
+    keys[static_cast<size_t>(count++)] = {static_cast<uint8_t>(note), velocity,
+                                          true};
+}
+
+void SoundEngine::mono_note_on(int c, int note, float velocity) {
+    const Channel &parameters = committed_[static_cast<size_t>(c)];
+    auto &keys                = held_[static_cast<size_t>(c)];
+    const int count           = held_count_[static_cast<size_t>(c)];
+    const bool overlapping    = std::any_of(keys.begin(), keys.begin() + count,
+                                            [](const HeldKey &key) {
+                                             return key.down;
+                                         });
+    push_held(c, note, static_cast<uint8_t>(std::lround(velocity * 127.0f)));
+    int v               = channel_voice(voices_, c);
+    const bool sounding = v >= 0;
+    if (!sounding) {
+        v = pick_voice();
+    }
+    // Legato holds the envelopes over an overlapping key; Mono, and every
+    // key struck while no other is down, starts them again. Auto glides
+    // only when the new key comes while another is held; without it the
+    // slide starts from wherever the voice's pitch is.
+    const bool smooth =
+            parameters.part.mode == PLAY_LEGATO && overlapping
+            && voices_[static_cast<size_t>(v)].state == Voice::State::held;
+    const bool glide = parameters.part.glide > 0.0f && sounding
+                       && !(parameters.part.glide_auto && !overlapping);
+    Writes writes;
+    move_voice(v, c, note, velocity, !smooth, glide, writes);
+    link_.write(writes);
+}
+
+void SoundEngine::mono_note_off(int c, int note) {
+    auto &keys = held_[static_cast<size_t>(c)];
+    int &count = held_count_[static_cast<size_t>(c)];
+    int at     = -1;
+    for (int i = count - 1; i >= 0; --i) {
+        if (keys[static_cast<size_t>(i)].note == note) {
+            at = i;
+            break;
+        }
+    }
+    if (at < 0) {
+        return;
+    }
+    if (sustain_[static_cast<size_t>(c)]) {
+        keys[static_cast<size_t>(at)].down = false; // the pedal holds it
+        return;
+    }
+    const bool was_top = at == count - 1;
+    for (int i = at; i + 1 < count; ++i) {
+        keys[static_cast<size_t>(i)] = keys[static_cast<size_t>(i + 1)];
+    }
+    --count;
+    if (was_top) {
+        settle(c);
+    }
+}
+
+// The channel's voice when a top key comes off: the newest key still in the
+// stack sounds (gliding from the note it leaves when the pitch slides), or
+// the voice is released. One step, whatever the pedal let go with it.
+void SoundEngine::settle(int c) {
+    const auto i = static_cast<size_t>(c);
+    const int v  = channel_voice(voices_, c);
+    if (held_count_[i] == 0) {
+        if (v >= 0
+            && voices_[static_cast<size_t>(v)].state == Voice::State::held) {
+            Writes writes;
+            release(v, writes);
+            link_.write(writes);
+        }
+        return;
+    }
+    const HeldKey &key = held_[i][static_cast<size_t>(held_count_[i] - 1)];
+    const bool sounding =
+            v >= 0
+            && voices_[static_cast<size_t>(v)].state != Voice::State::idle;
+    if (sounding && voices_[static_cast<size_t>(v)].state == Voice::State::held
+        && voices_[static_cast<size_t>(v)].note == key.note) {
+        return; // the voice already sounds it
+    }
+    const Channel &parameters = committed_[i];
+    const bool smooth =
+            parameters.part.mode == PLAY_LEGATO && sounding
+            && voices_[static_cast<size_t>(v)].state == Voice::State::held;
+    // another key is held by definition here: Auto glides too
+    const bool glide = parameters.part.glide > 0.0f && sounding;
+    const int picked = v >= 0 ? v : pick_voice();
+    Writes writes;
+    move_voice(picked, c, key.note, static_cast<float>(key.velocity) / 127.0f,
+               !smooth, glide, writes);
+    link_.write(writes);
+}
+
+// The pedal in the mono modes: while it is down the engine has the note offs
+// themselves (sustain_pedal is called before them), so up is where the keys
+// it let go fall out of the stack and the voice settles once.
+void SoundEngine::sustain_pedal(int channel, bool down) {
+    const auto c = static_cast<size_t>(channel);
+    sustain_[c]  = down;
+    if (down || committed_[c].part.mode == PLAY_POLY) {
+        return;
+    }
+    auto &keys = held_[c];
+    int kept   = 0;
+    for (int i = 0; i < held_count_[c]; ++i) {
+        if (keys[static_cast<size_t>(i)].down) {
+            keys[static_cast<size_t>(kept++)] = keys[static_cast<size_t>(i)];
+        }
+    }
+    held_count_[c] = kept;
+    settle(channel);
+}
+
 void SoundEngine::all_notes_off(int c) {
+    held_count_[static_cast<size_t>(c)] = 0;
     Writes writes;
     for (int v = 0; v < voice_count; ++v) {
         const Voice &voice = voices_[static_cast<size_t>(v)];
@@ -1208,6 +1451,7 @@ void SoundEngine::all_notes_off(int c) {
 }
 
 void SoundEngine::all_sound_off(int c) {
+    held_count_[static_cast<size_t>(c)] = 0;
     Writes writes;
     for (int v = 0; v < voice_count; ++v) {
         Voice &voice = voices_[static_cast<size_t>(v)];

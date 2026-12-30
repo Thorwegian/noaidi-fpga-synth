@@ -52,6 +52,12 @@ public:
         }
         return datum_.u.fp64;
     }
+    std::optional<bool> as_bool() const {
+        if (datum_.type != TOML_BOOLEAN) {
+            return std::nullopt;
+        }
+        return datum_.u.boolean;
+    }
 
     // A key of this table.
     std::optional<Value> get(const char *key) const {

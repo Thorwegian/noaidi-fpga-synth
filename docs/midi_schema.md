@@ -39,13 +39,15 @@ multi-timbrality a MIDI channel is one of them.
 
 ## CC map
 
-Goal: **enough CCs to program a basic preset
-without SysEx** — the whole of preset.h reachable from a controller.
-Standard/quasi-standard CC numbers where they exist; the MIDI
-undefined block (20–31, 102–119) for everything else. All 7-bit
-unless a fine partner is listed. Discrete selectors take a small
-integer value; continuous params scale in the CC's law (the preset's
-units are [storage_format.md](storage_format.md)'s).
+Each setting of a part is on a CC here; the numbers are standard or
+quasi-standard where they exist and the MIDI undefined block (20–31,
+102–119) for the rest, the map having been made when there was no panel.
+A control added since goes on a CC where one has a standard MIDI use and
+the control is played (performance: the wheel, the pedal, the play mode,
+portamento); a preset-only setting without such a CC travels by SysEx and
+is on the web panel. All 7-bit unless a fine partner is listed. Discrete
+selectors take a small integer value; continuous params scale in the CC's
+law (the preset's units are [storage_format.md](storage_format.md)'s).
 
 **Global / performance**
 | CC | Target | Notes |
@@ -58,6 +60,10 @@ units are [storage_format.md](storage_format.md)'s).
 | 0 / 32 | Bank Select MSB / LSB | sets the channel's bank, MSB × 128 + LSB, for its next Program Change; no sound changes until then ([storage_format.md](storage_format.md) "Banks") |
 | Program Change | load a program | loads the channel's current bank's program from `banks.toml`; sounding notes switch at once. A row that holds no preset loads the init sound. A file that does not read is logged and changes nothing |
 | 64 | sustain (damper) pedal | ≥64 = down. A note-off while the pedal is down keeps the voice sounding (no release); pedal up releases every voice the pedal was holding. A key struck again while sustained gets a new voice. Omni for now |
+| 5 | portamento time | `part.glide`, 0 = off; 1 … 127 an equal-ratio law from 31.25 ms (a 1/64 note at 120 BPM) to 10 s: 0.03125 × 320^((val − 1)/126) s, 4.68 % a step, every position the same ratio. At 120 BPM a beat is CC 62 (510 ms), a bar CC 92, four bars CC 122. The time to come within a thousandth of the interval (ln(1000) time constants). Legato and Mono only: Poly has no glide |
+| 65 | portamento auto | `part.glide_auto`: ≤63 Auto off, ≥64 Auto on. Auto glides only when a key arrives while another is held |
+| 126 / 127 | Mono Mode On / Poly Mode On | 126, any value → Mono; 127 at 0 → Poly. A change of play mode releases the part's held notes; 126 and 127 also carry All Notes Off as the standard says |
+| 68 | Legato Footswitch | ≥64 → Legato; ≤63 returns to the mode before Legato (remembered per channel) |
 | 1 | mod wheel | moves the one parameter the preset routes it to (CC 3), by the preset's amount at the wheel's top (CC 9), on top of what the preset has there; at rest the preset is as written. Performance, not preset state |
 | 3 | mod wheel destination | 4-way, `val >> 5` (0, 32, 64, 96 on the panel): LFO 1's depth / LFO 2's depth / the cutoff / the pitch of oscillator 2. On an LFO's depth the wheel adds to whatever that LFO moves (vibrato with LFO 1 on the pitch), and its part waits for that LFO's delay with the preset's (CC 78, CC 89): the wheel sets how deep the LFO is once it is in |
 | 9 | mod wheel amount | what the wheel's top adds, in the destination's unit. SQUARE LAW to the destination's top, top × (`val`/127)², so the knob's lower half holds the small amounts: on an LFO's depth the top is where that LFO's own depth knobs end (just under 16 semitones on either pitch, just under 4 octaves on the cutoff, just under 25 points of pulse width, the whole level on the amplitude), on the cutoff 5 octaves (60 semitones), on oscillator 2's pitch one octave. A change of the destination (CC 3), or of the destination of the LFO the wheel is on (CC 114, CC 112), works the amount out again from the knob's last position |
@@ -132,8 +138,21 @@ CC values share the top rung, 21 of them for the amp envelope's D and R.
 | — | rate | follows the clock (Auto/Internal); step rate is a division, not a free CC |
 
 Not mapped: source→destination routing beyond the wheel's four
-destinations and the env/LFO destinations above; glide/portamento
-(standard CC 5 / 65).
+destinations and the env/LFO destinations above.
+
+**Play modes and glide.** A part plays in Poly, Legato or Mono
+(`part.mode`, `[part]` in the preset file). Poly is the 32-voice pool.
+Legato is monophonic with last-note priority: a key pressed while another
+is held changes the pitch without restarting the envelopes, and releasing
+the top key returns to the held one the same way. Mono is monophonic with
+last-note priority too, but every key starts the envelopes again, the
+return to a held key included. Glide slides the pitch in Legato and Mono
+only: one pole on the note word in the control program, its time the
+preset's `glide` in seconds (the envelopes' ln(1000) time constants), the
+same seconds whatever the interval. Auto (CC 65) glides only between
+overlapping keys. A mono part's sustain pedal holds a released key in the
+engine's stack and, up, settles once on the newest key still down or
+releases. A change of play mode releases the part's held notes.
 
 Amp-envelope CCs are committed as the channel's envelope rows (one page swap);
 nothing in the firmware times a tail from them.
@@ -186,7 +205,10 @@ the way a hardware synth's panel does.
   destination before the depth or the amount it scales, and the wheel
   after the LFOs. `app/test/cc_map_test.cpp` round-trips all 128 values
   of every preset CC and of the strip's four: apply, dump, apply, the same
-  preset and the same strip.
+  preset and the same strip. The play mode reads back as the mode behind
+  Legato — Poly Mode On (CC 127, 0) or Mono Mode On (CC 126, 0) — and then
+  CC 68 on for Legato or off, so a replay lands on the same mode and the
+  same return mode.
 - **What belongs to no part.** The effects scene and the test tone have no
   CC, so they travel as the SysEx frames that set them (ops `0x20`, `0x21`,
   `0x30` below): after the CCs in every state response, and whenever a

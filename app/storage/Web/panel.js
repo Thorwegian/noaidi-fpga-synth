@@ -27,6 +27,14 @@ const choice = (number, name, options) =>
         ({kind: "choice", number, name, options});
 const select = (number, name, options) =>
         ({kind: "select", number, name, options});
+// The play mode's three states are three channel mode messages, not one
+// controller: the address "play" encodes the state as its message.
+const playMode = () => ({
+    kind: "choice",
+    name: "mode",
+    address: "play",
+    options: {poly: 0, legato: 1, mono: 2}
+});
 
 // A switch's positions, by the value that selects each.
 const WAVES = {
@@ -116,6 +124,7 @@ const PART = {
         knob(9, "amount"),
     ],
     "velocity": [knob(86, "to volume"), knob(87, "to filter")],
+    "play": [playMode(), knob(5, "glide"), choice(65, "auto", {off: 0, auto: 127})],
 };
 
 // A channel's strip on the mixer. Unity is 100 on the volume.
@@ -154,6 +163,8 @@ const EFFECTS = {
 
 const CHANNELS = 16;
 const SENDS = 2;
+// The mode each channel's Legato returns to, as the last mode message said.
+const modeBehind = new Array(CHANNELS).fill(0);
 
 // The channel mode messages that end every note of a channel.
 const ALL_SOUND_OFF = 120;
@@ -229,6 +240,7 @@ const letters = new TextEncoder();
 
 // An address names one value of the synth's:
 //   cc/<channel>/<controller>                 a controller of a part
+//   play/<channel>                            a part's play mode
 //   effect/<send>                             the effect a send runs
 //   parameter/<send>/<effect>/<parameter>     a parameter of that effect
 // Channels count from 0 here, as on the wire; sends from 1, as in the SysEx.
@@ -238,6 +250,11 @@ function encode(address, value) {
     switch (kind) {
     case "cc":
         return [0xB0 | first, second, value];
+    case "play":
+        // poly is Poly Mode On, legato the Legato Footswitch, mono Mono Mode On
+        return value === 0 ? [0xB0 | first, 127, 0]
+             : value === 1 ? [0xB0 | first, 68, 127]
+                           : [0xB0 | first, 126, 0];
     case "effect":
         return [...SYSEX, EFFECT_SELECT, first, value, 0xF7];
     case "parameter":
@@ -333,6 +350,14 @@ function hear(message) {
             bankSelect[channel][first / 32] = second;
         } else if (first === ALL_NOTES_OFF || first === ALL_SOUND_OFF) {
             silence(channel);
+        } else if (first === 127 && second === 0) {
+            modeBehind[channel] = 0;
+            show(`play/${channel}`, 0);
+        } else if (first === 126) {
+            modeBehind[channel] = 2;
+            show(`play/${channel}`, 2);
+        } else if (first === 68) {
+            show(`play/${channel}`, second >= 64 ? 1 : modeBehind[channel]);
         }
         show(`cc/${channel}/${first}`, second);
         break;
@@ -573,7 +598,9 @@ let channel = 0; // the part the part's page shows
 const part = Object.entries(PART).flatMap(([module, definitions]) => {
     const built = definitions.map(build);
     for (const widget of built) {
-        widget.element.title = `CC ${widget.definition.number}`;
+        widget.element.title = widget.definition.address
+                ? "CC 126, 127, 68"
+                : `CC ${widget.definition.number}`;
     }
     const controls = document.getElementById(module);
     controls.append(...built.map((widget) => widget.element));
@@ -585,7 +612,9 @@ const part = Object.entries(PART).flatMap(([module, definitions]) => {
 function turnTo(page) {
     channel = page;
     for (const widget of part) {
-        bind(widget, `cc/${channel}/${widget.definition.number}`);
+        bind(widget, widget.definition.address
+                ? `${widget.definition.address}/${channel}`
+                : `cc/${channel}/${widget.definition.number}`);
     }
     showProgram();
     redraw();

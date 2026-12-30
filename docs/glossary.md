@@ -45,6 +45,13 @@ a bit count follows only where a reader needs it.
   business; a voice is one possible grouping, not the only one.
 - **channel** — a MIDI channel, and the scope between voice and global:
   each channel is its own little synth that happens to share resources.
+- **legato**, **mono** — the two monophonic play modes of a part: Legato
+  keeps the envelopes over an overlapping key, Mono starts them again; both
+  play one voice with last-note priority over the held keys
+  ([midi_schema.md](midi_schema.md)).
+- **glide** (portamento) — the pitch's slide between notes in the two mono
+  modes, a fixed time; a pole of the control program on the voice's pitch
+  state.
 - **scope ladder** — **global** fans out to all channels, **channel** to all
   voices on one channel, **voice** to all partials of one voice. Nothing in
   the CSP is global by intent: every register the firmware calls "global"

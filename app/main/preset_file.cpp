@@ -77,6 +77,16 @@ public:
         }
     }
 
+    void flag(const char *key, bool &field) {
+        const auto value = table_ ? table_->get(key) : std::nullopt;
+        if (!value) {
+            return;
+        }
+        if (const auto on = value->as_bool()) {
+            field = *on;
+        }
+    }
+
 private:
     toml::Value root_;
     std::optional<toml::Value> table_;
@@ -117,6 +127,10 @@ public:
         entries_.push_back(
                 {table_, element_, key,
                  preset_units::text(names, static_cast<int>(field))});
+    }
+
+    void flag(const char *key, const bool &field) {
+        entries_.push_back({table_, element_, key, field ? "true" : "false"});
     }
 
     static std::vector<Entry> of(const preset_t &preset) {

@@ -66,6 +66,7 @@ inline constexpr const char *lfo_destinations[] = {
         "pulse_width", "osc2_pitch", "pitch", "cutoff", "amplitude"};
 inline constexpr const char *wheel_destinations[] = {"lfo1_depth", "lfo2_depth",
                                                      "cutoff", "osc2_pitch"};
+inline constexpr const char *play_modes[]         = {"poly", "legato", "mono"};
 
 // ── The ranges ──────────────────────────────────────────────────────
 // What the engine can practically do, not what a MIDI controller reaches.
@@ -93,6 +94,7 @@ inline constexpr Range lfo_rate{0.0029f, 187.0f};
 inline constexpr Range lfo_delay{0.0f, 10.0f};
 inline constexpr Range gain{-77.5f, 18.0f, 0.0f, -infinity};
 inline constexpr Range bend_range{0.0f, 48.0f, 1.0f};
+inline constexpr Range glide{0.0f, 10.0f};
 
 // An LFO's depth, in its destination's unit.
 constexpr Range lfo_depth(lfo_dest_t destination) {
@@ -135,6 +137,7 @@ constexpr Range wheel_amount(const preset_t &preset) {
 //   visitor.element(name, index)
 //   visitor.number(key, field, range)   field: float & or const float &
 //   visitor.name(key, field, names)     field: an enumeration, likewise
+//   visitor.flag(key, field)            field: bool & or const bool &
 template <typename Preset, typename Visitor>
 void visit(Preset &preset, Visitor &&visitor) {
     visitor.table("voice");
@@ -191,6 +194,9 @@ void visit(Preset &preset, Visitor &&visitor) {
     visitor.table("part");
     visitor.number("gain", preset.part.gain, gain);
     visitor.number("bend_range", preset.part.bend_range, bend_range);
+    visitor.name("mode", preset.part.mode, play_modes);
+    visitor.number("glide", preset.part.glide, glide);
+    visitor.flag("glide_auto", preset.part.glide_auto);
 }
 
 } // namespace preset_units

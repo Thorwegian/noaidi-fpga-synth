@@ -126,6 +126,9 @@ std::string differences(const preset_t &a, const preset_t &b) {
     field("wheel.amount", a.wheel.amount, b.wheel.amount);
     field("part.gain", a.part.gain, b.part.gain);
     field("part.bend_range", a.part.bend_range, b.part.bend_range);
+    field("part.mode", a.part.mode, b.part.mode);
+    field("part.glide", a.part.glide, b.part.glide);
+    field("part.glide_auto", a.part.glide_auto, b.part.glide_auto);
     return out;
 }
 
@@ -334,6 +337,100 @@ void test_wheel() {
           "and by its size: the knob has no sign");
 }
 
+void test_play_mode() {
+    preset_t preset;
+    preset_init(&preset);
+    cc_map::Knobs knobs = cc_map::knobs_of(preset);
+    // CC 5: 0 off, and the equal-ratio law from a 1/64 note at 120 BPM to
+    // ten seconds
+    check(cc_map::apply(preset, knobs, 5, 0) && preset.part.glide == 0.0f,
+          "CC 5 at 0 turns portamento off");
+    cc_map::apply(preset, knobs, 5, 1);
+    check(std::fabs(preset.part.glide - 0.03125f) < 1e-7f,
+          "CC 5 at 1 is 31.25 ms, a 1/64 note at 120 BPM");
+    cc_map::apply(preset, knobs, 5, 127);
+    check(std::fabs(preset.part.glide - 10.0f) < 1e-4f,
+          "CC 5 at 127 is ten seconds");
+    cc_map::apply(preset, knobs, 5, 62);
+    check(std::fabs(preset.part.glide - 0.510f) < 0.005f,
+          "CC 5 at 62 is about the beat at 120 BPM");
+    bool equal_ratio = true;
+    float previous   = 0.0f;
+    for (int value = 1; value <= 127; ++value) {
+        cc_map::apply(preset, knobs, 5, static_cast<uint8_t>(value));
+        if (value > 1) {
+            equal_ratio = equal_ratio
+                          && std::fabs(preset.part.glide / previous - 1.04684f)
+                                     < 1e-3f;
+        }
+        previous = preset.part.glide;
+    }
+    check(equal_ratio, "CC 5's steps are one ratio: 4.68 % a step");
+
+    // CC 65 is the Auto switch, thresholded at the middle
+    cc_map::apply(preset, knobs, 65, 63);
+    check(!preset.part.glide_auto, "CC 65 at 63 turns Auto off");
+    cc_map::apply(preset, knobs, 65, 64);
+    check(preset.part.glide_auto, "CC 65 at 64 turns Auto on");
+
+    // The mode messages, and Legato's return to the mode behind it
+    check(cc_map::apply(preset, knobs, 126, 0) && preset.part.mode == PLAY_MONO,
+          "CC 126 is Mono Mode On");
+    check(cc_map::apply(preset, knobs, 68, 127)
+                  && preset.part.mode == PLAY_LEGATO,
+          "CC 68 on is Legato");
+    check(cc_map::apply(preset, knobs, 68, 0) && preset.part.mode == PLAY_MONO,
+          "CC 68 off returns to the mode before Legato: Mono");
+    check(cc_map::apply(preset, knobs, 127, 0) && preset.part.mode == PLAY_POLY,
+          "CC 127 at 0 is Poly Mode On");
+    check(!cc_map::apply(preset, knobs, 127, 1)
+                  && preset.part.mode == PLAY_POLY,
+          "CC 127 carries 0: another value does nothing");
+    cc_map::apply(preset, knobs, 68, 127);
+    check(cc_map::apply(preset, knobs, 68, 0) && preset.part.mode == PLAY_POLY,
+          "CC 68 off returns to the Poly it left");
+
+    // The read-back: 127 for Poly, 126 for Mono, 68 on for Legato, and the
+    // mode behind Legato before it
+    auto recorded = [](const preset_t &p, const cc_map::Knobs &k) {
+        const std::vector<Message> messages = dump_of(p, k);
+        return messages;
+    };
+    auto mode_of = [](const std::vector<Message> &messages, int cc) {
+        for (const Message &message : messages) {
+            if (message.cc == cc) {
+                return static_cast<int>(message.value);
+            }
+        }
+        return -1;
+    };
+    preset.part.mode = PLAY_POLY;
+    {
+        const std::vector<Message> m =
+                recorded(preset, cc_map::knobs_of(preset));
+        check(mode_of(m, 127) == 0 && mode_of(m, 68) == 0
+                      && mode_of(m, 126) == -1,
+              "a Poly preset reads back as Poly and the legato switch off");
+    }
+    preset.part.mode = PLAY_MONO;
+    {
+        const std::vector<Message> m =
+                recorded(preset, cc_map::knobs_of(preset));
+        check(mode_of(m, 126) == 0 && mode_of(m, 68) == 0
+                      && mode_of(m, 127) == -1,
+              "a Mono preset reads back as Mono");
+    }
+    preset.part.mode     = PLAY_LEGATO;
+    cc_map::Knobs legato = cc_map::knobs_of(preset);
+    legato.legato_return = PLAY_MONO;
+    {
+        const std::vector<Message> m = recorded(preset, legato);
+        check(mode_of(m, 126) == 0 && mode_of(m, 68) == 127
+                      && mode_of(m, 127) == -1,
+              "a Legato preset reads back as its mode behind and the switch on");
+    }
+}
+
 void test_round_trip() {
     // The baseline is the init preset within the knobs' reach: preset_init()
     // holds a few values no knob lands on (a decay of 0.59 s where the knob's
@@ -357,6 +454,9 @@ void test_round_trip() {
             continue; // the RPN is applied by the firmware, not the map
         }
         for (int value = 0; value < 128; ++value) {
+            if (which.cc == 127 && value != 0) {
+                continue; // Poly Mode On carries 0; any other value is none
+            }
             preset_t preset     = init;
             cc_map::Knobs knobs = cc_map::knobs_of(preset);
             check(cc_map::apply(preset, knobs, which.cc,
@@ -441,6 +541,7 @@ int main(int argc, char **argv) {
     test_cutoff_grid();
     test_lfo();
     test_wheel();
+    test_play_mode();
     test_round_trip();
     test_strip();
     for (int i = 1; i < argc; ++i) {

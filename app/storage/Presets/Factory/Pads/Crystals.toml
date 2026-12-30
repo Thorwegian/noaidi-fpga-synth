@@ -62,3 +62,6 @@ amount = 0.5
 [part]
 gain = -12.4175
 bend_range = 2
+mode = "poly"
+glide = 0
+glide_auto = false

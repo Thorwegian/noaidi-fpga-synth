@@ -69,4 +69,7 @@ void preset_init(preset_t *p) {
 
     p->part.gain       = 0.0f; // a partial at full scale
     p->part.bend_range = 2.0f;
+    p->part.mode       = PLAY_POLY;
+    p->part.glide      = 0.0f;
+    p->part.glide_auto = false;
 }

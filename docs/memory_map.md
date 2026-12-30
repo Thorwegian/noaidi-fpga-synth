@@ -391,9 +391,11 @@ ports.
   (TDM) partial pipeline — voices never see each other's state.
 - **Long effects delays need external memory**: total FPGA BSRAM is
   828 kbit. A 1 s stereo delay at 96 kHz/24-bit is ~4.6 Mbit.
-- Everything else standard (glide, key tracking, pan, unison detune and
+- Everything else standard (key tracking, pan, unison detune and
   spread, velocity curves, splits/layers, arpeggiator, chord memory,
-  damper/sostenuto) is firmware-side and fully supported by this map.
+  damper/sostenuto) is firmware-side and fully supported by this map; the
+  glide's slide is a pole of the control program on the voice's pitch
+  state, the firmware its rate and seed.
 
 ## BSRAM — measured
 

@@ -1279,6 +1279,207 @@ void test_voices() {
     }
 }
 
+// The play modes and the glide: one voice and a stack of held keys in Legato
+// and Mono, the envelopes held or restarted as each mode says, the glide
+// rate the envelopes' law, and its state seeded or left to slide.
+void test_mono_modes() {
+    // Legato: an overlapping key keeps the voice, its envelopes and its fades
+    {
+        Played played;
+        SoundEngine &engine         = played.engine;
+        Recorder &link              = played.link;
+        engine.channel[0].part.mode = PLAY_LEGATO;
+        engine.commit();
+        const size_t strokes = link.strokes.size();
+        engine.note_on(0, 60, 1.0f);
+        const int v                = played.struck_last();
+        const Wiring::Voice &wires = played.voice_wires(v);
+        check(engine.voices()[v].state == Voice::State::held
+                      && engine.voices()[v].note == 60
+                      && link.strokes.size() == strokes + 1,
+              "Legato's first key starts the channel's voice");
+        engine.note_on(0, 64, 0.5f);
+        check(played.struck_last() == v
+                      && engine.voices()[v].state == Voice::State::held
+                      && engine.voices()[v].note == 64
+                      && std::fabs(played.octaves(wires.note) - 4.0 / 12.0)
+                                 < 1e-3,
+              "an overlapping key in Legato plays on the same voice");
+        check(link.strokes.size() == strokes + 1,
+              "an overlapping key in Legato does not stroke the voice");
+        bool restarted = false;
+        for (const Write &write : link.swaps.back()) {
+            restarted = restarted || write.address == played.at(wires.stage[0])
+                        || write.address == played.at(wires.stage[1])
+                        || write.address == played.at(wires.fade[0]);
+        }
+        check(!restarted, "an overlapping key in Legato leaves the envelopes "
+                          "and the fades");
+        check(engine.voices()[v].velocity == 1.0f,
+              "the first key's velocity stands in Legato");
+        engine.note_off(0, 64);
+        check(engine.voices()[v].state == Voice::State::held
+                      && std::fabs(played.octaves(wires.note)) < 1e-3
+                      && link.strokes.size() == strokes + 1,
+              "releasing the top key returns to the held key, without a stroke");
+        engine.note_off(0, 60);
+        check(engine.voices()[v].state == Voice::State::releasing,
+              "the last key off releases the voice");
+    }
+    // Mono: every key restarts the envelopes, the returned key included
+    {
+        Played played;
+        SoundEngine &engine         = played.engine;
+        Recorder &link              = played.link;
+        engine.channel[0].part.mode = PLAY_MONO;
+        engine.commit();
+        engine.note_on(0, 60, 1.0f);
+        const int v                = played.struck_last();
+        const Wiring::Voice &wires = played.voice_wires(v);
+        const size_t strokes       = link.strokes.size();
+        engine.note_on(0, 64, 0.5f);
+        bool attack = false;
+        for (const Write &write : link.swaps.back()) {
+            attack = attack
+                     || (write.address == played.at(wires.stage[0])
+                         && write.force);
+        }
+        check(played.struck_last() == v && link.strokes.size() == strokes + 1
+                      && attack,
+              "Mono plays an overlapping key on the one voice, stroked and "
+              "attacked again");
+        check(engine.voices()[v].velocity == 0.5f,
+              "Mono takes the new key's velocity");
+        engine.note_off(0, 64);
+        bool returned_attack = false;
+        for (const Write &write : link.swaps.back()) {
+            returned_attack = returned_attack
+                              || (write.address == played.at(wires.stage[0])
+                                  && write.force);
+        }
+        check(engine.voices()[v].state == Voice::State::held
+                      && engine.voices()[v].note == 60 && returned_attack
+                      && link.strokes.size() == strokes + 2,
+              "Mono returns to the held key with a new attack and a stroke");
+    }
+    // The glide's rate word: the envelopes' law over the preset's seconds;
+    // zero in Poly and with glide off.
+    {
+        Played played;
+        SoundEngine &engine          = played.engine;
+        engine.channel[0].part.mode  = PLAY_LEGATO;
+        engine.channel[0].part.glide = 0.5f;
+        engine.commit();
+        const int64_t rate =
+                csp::envelope_rate(0.5f / csp::fall_time_constants);
+        check(played.dword(played.wires().glide_rate) == rate && rate > 0,
+              "the glide rate is the envelope rate of its time over ln(1000)");
+        engine.channel[0].part.glide = 0.0f;
+        engine.commit();
+        check(played.dword(played.wires().glide_rate) == 0,
+              "glide off is a zero rate");
+        engine.channel[0].part.glide = 0.5f;
+        engine.channel[0].part.mode  = PLAY_POLY;
+        engine.commit();
+        check(played.dword(played.wires().glide_rate) == 0,
+              "Poly has no glide, whatever the preset's time");
+        engine.note_on(0, 60, 1.0f);
+        const Wiring::Voice &wires = played.voice_wires(played.struck_last());
+        check(played.dword(wires.glide) == played.dword(wires.note),
+              "a Poly note seeds the glide state to its note");
+    }
+    // A note that glides writes its target and leaves the state to slide; a
+    // note that does not writes both. Auto slides only over an overlapping key.
+    {
+        Played played;
+        SoundEngine &engine          = played.engine;
+        Recorder &link               = played.link;
+        engine.channel[0].part.mode  = PLAY_LEGATO;
+        engine.channel[0].part.glide = 0.5f;
+        engine.commit();
+        engine.note_on(0, 60, 1.0f);
+        const int v                = played.struck_last();
+        const Wiring::Voice &wires = played.voice_wires(v);
+        check(link.written(played.at(wires.glide)) != nullptr
+                      && played.dword(wires.glide) == played.dword(wires.note),
+              "a note that starts alone seeds the glide state to its pitch");
+        engine.note_on(0, 72, 1.0f); // overlapping, Auto off: glide
+        check(std::fabs(played.octaves(wires.note) - 1.0) < 1e-3
+                      && link.written(played.at(wires.glide)) == nullptr,
+              "a gliding note writes the target and leaves the state");
+        engine.note_off(0, 72);
+        check(link.written(played.at(wires.glide)) == nullptr,
+              "the return to the held key glides as well");
+
+        // Auto: only an overlapping key glides
+        engine.channel[0].part.glide_auto = true;
+        engine.commit();
+        engine.all_notes_off(0);
+        engine.note_on(0, 60, 1.0f);
+        engine.note_off(0, 60);
+        engine.note_on(0, 72, 1.0f); // alone: no glide, the state goes out
+        check(link.written(played.at(wires.glide)) != nullptr,
+              "with Auto a key struck alone jumps to its pitch");
+        engine.note_on(0, 60, 1.0f); // overlapping: glide
+        check(link.written(played.at(wires.glide)) == nullptr,
+              "with Auto an overlapping key glides");
+    }
+    // The pedal in the mono modes: it holds a released key in the stack and
+    // settles the voice when it comes up.
+    {
+        Played played;
+        SoundEngine &engine         = played.engine;
+        engine.channel[0].part.mode = PLAY_LEGATO;
+        engine.commit();
+        engine.note_on(0, 60, 1.0f);
+        const int v = played.struck_last();
+        engine.note_on(0, 64, 1.0f);
+        engine.sustain_pedal(0, true);
+        engine.note_off(0, 64);
+        check(engine.voices()[v].state == Voice::State::held
+                      && engine.voices()[v].note == 64,
+              "the pedal holds a released key's voice");
+        engine.note_off(0, 60);
+        check(engine.voices()[v].state == Voice::State::held,
+              "and the keys it lets go too");
+        engine.sustain_pedal(0, false);
+        check(engine.voices()[v].state == Voice::State::releasing,
+              "pedal up releases the voice when no key is down");
+    }
+    {
+        Played played;
+        SoundEngine &engine         = played.engine;
+        Recorder &link              = played.link;
+        engine.channel[0].part.mode = PLAY_LEGATO;
+        engine.commit();
+        engine.note_on(0, 60, 1.0f);
+        const int v          = played.struck_last();
+        const size_t strokes = link.strokes.size();
+        engine.note_on(0, 64, 1.0f);
+        engine.sustain_pedal(0, true);
+        engine.note_off(0, 64);
+        engine.sustain_pedal(0, false);
+        check(engine.voices()[v].state == Voice::State::held
+                      && engine.voices()[v].note == 60
+                      && link.strokes.size() == strokes,
+              "pedal up settles on the key still down, without a stroke");
+    }
+    // A change of play mode releases the held notes and empties the stack.
+    {
+        Played played;
+        SoundEngine &engine = played.engine;
+        engine.note_on(0, 60, 1.0f);
+        const int v                 = played.struck_last();
+        engine.channel[0].part.mode = PLAY_MONO;
+        engine.commit();
+        check(engine.voices()[v].state == Voice::State::releasing,
+              "a change of play mode releases the notes the old mode held");
+        engine.note_off(0, 60);
+        check(engine.voices()[v].state == Voice::State::releasing,
+              "and the stack is gone with them");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1296,6 +1497,7 @@ int main() {
     test_sound();
     test_pointers();
     test_voices();
+    test_mono_modes();
     if (failures == 0) {
         std::printf("sound engine: ALL PASS\n");
     }

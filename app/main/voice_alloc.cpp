@@ -217,9 +217,11 @@ void note_on(uint8_t channel, uint8_t note, uint8_t velocity) {
     s_engine->note_on(channel, note, static_cast<float>(velocity) / 127.0f);
 }
 
-// With the part's pedal down the note off waits for it to come up.
+// With the part's pedal down the note off waits for it to come up. A mono
+// part's pedal is the engine's (its note stack holds the key), so the note
+// off goes through.
 void note_off(uint8_t channel, uint8_t note) {
-    if (!s_sustain_pedal[channel]) {
+    if (!s_sustain_pedal[channel] || part(channel).part.mode != PLAY_POLY) {
         s_engine->note_off(channel, note);
     } else if (s_held_back[channel][note] < SoundEngine::voice_count) {
         ++s_held_back[channel][note];
@@ -230,6 +232,7 @@ void note_off(uint8_t channel, uint8_t note) {
 // sends every note off it held back.
 void sustain_pedal_update(uint8_t channel, bool down) {
     s_sustain_pedal[channel] = down;
+    s_engine->sustain_pedal(channel, down);
     if (down) {
         return;
     }
@@ -312,21 +315,32 @@ bool handle_cc(uint8_t channel, uint8_t num, uint8_t val) {
     case 123: // all notes off: the notes the pedal holds included
         s_sustain_pedal[channel] = false;
         s_held_back[channel].fill(0);
+        s_engine->sustain_pedal(channel, false);
         s_engine->all_notes_off(channel);
         return false;
     case 120: // all sound off: immediate silence
         s_sustain_pedal[channel] = false;
         s_held_back[channel].fill(0);
+        s_engine->sustain_pedal(channel, false);
         s_engine->all_sound_off(channel);
         return false;
 
     // ---- the channel's strip and the preset: cc_map's laws, onto the
     // part's tree ----
     default: {
+        const play_mode_t old_mode = part(channel).part.mode;
         const bool edited =
                 cc_map::apply(part(channel).strip, num, val)
                 || cc_map::apply(part(channel), s_knobs[channel], num, val);
-        s_edited = s_edited || edited;
+        if (edited && part(channel).part.mode != old_mode) {
+            // A change of play mode ends the notes the old mode held, and
+            // goes in at once, before the next note is played under it.
+            s_held_back[channel].fill(0);
+            commit();
+            s_edited = false;
+        } else {
+            s_edited = s_edited || edited;
+        }
         return edited;
     }
     }
@@ -394,9 +408,13 @@ void flush_pending_edits(int64_t now) {
 // preset is in place before the next event. Held voices of the part follow it
 // too: their pitch is theirs, but the sound around it is the part's.
 void apply_preset(const preset_request_t &request, int64_t now) {
-    const uint8_t channel = request.channel;
-    part(channel)         = *reinterpret_cast<const preset_t *>(request.preset);
-    s_knobs[channel]      = cc_map::knobs_of(
+    const uint8_t channel      = request.channel;
+    const play_mode_t old_mode = part(channel).part.mode;
+    part(channel) = *reinterpret_cast<const preset_t *>(request.preset);
+    if (part(channel).part.mode != old_mode) {
+        s_held_back[channel].fill(0); // the engine ends the notes at commit
+    }
+    s_knobs[channel] = cc_map::knobs_of(
             part(channel)); // the preset's values stand; the knobs follow them
     commit();
     s_edited     = false;

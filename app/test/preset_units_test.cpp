@@ -106,6 +106,9 @@ public:
     void name(const char *, const Name &field, Names) {
         fields_.push_back(static_cast<float>(field));
     }
+    void flag(const char *, const bool &field) {
+        fields_.push_back(field ? 1.0f : 0.0f);
+    }
 
     static std::vector<float> of(const preset_t &preset) {
         Fields fields;
@@ -150,6 +153,10 @@ public:
     template <typename Name>
     void name(const char *, Name &field, Names names) {
         field = static_cast<Name>(pick(static_cast<int>(names.size())));
+    }
+
+    void flag(const char *, bool &field) {
+        field = pick(2) != 0;
     }
 
 private:
@@ -208,6 +215,8 @@ public:
 
     template <typename Name>
     void name(const char *, const Name &, Names) {}
+
+    void flag(const char *, const bool &) {}
 };
 
 static void check_round_trips() {

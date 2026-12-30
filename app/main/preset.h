@@ -13,6 +13,8 @@
 
 #pragma once
 
+#include <stdbool.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -126,6 +128,16 @@ typedef struct {
 } wheel_t;
 
 // ── [part] ──────────────────────────────────────────────────────────
+// How the part plays the keys: Poly is the voice pool, Legato and Mono are
+// one voice (Legato holds the envelopes over overlapping keys, Mono
+// restarts them on every key), and the glide slides the pitch in the mono
+// modes.
+typedef enum {
+    PLAY_POLY = 0,
+    PLAY_LEGATO,
+    PLAY_MONO,
+} play_mode_t;
+
 // What the sound asks of the part that plays it. The part's level in the
 // mix, its pan and its effects sends are not here: they are the channel's
 // (channel_strip.hpp).
@@ -136,6 +148,11 @@ typedef struct {
     // sound of many partials is turned down by its gain.
     float gain;
     float bend_range; // semitones the pitch wheel reaches, whole
+    play_mode_t mode;
+    // Seconds to come within a thousandth of the interval; 0 is off.
+    float glide;
+    // True: glide only when a key arrives while another is held.
+    bool glide_auto;
 } preset_part_t;
 
 // ── The preset ──────────────────────────────────────────────────────

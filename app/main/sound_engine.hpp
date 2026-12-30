@@ -47,12 +47,13 @@
 //               the pulse width, the gain), by a depth of its own; with the
 //               bend, the cutoff and the key tracking, the channel's cutoff
 //               for its voices
-//   a voice     two envelopes, amp and mod, a fade for each of its
-//               channel's LFOs, rising from its note on, and through a
-//               movable wire to its channel, its sinks: the pitch,
-//               oscillator 2's pitch, the cutoff, the gain and each
-//               oscillator's pulse width, with the LFOs' swings in them,
-//               each weighed by the voice's fade
+//   a voice     two envelopes, amp and mod, a glide on its note (a one-pole
+//               sliding the pitch toward the note at the channel's rate), a
+//               fade for each of its channel's LFOs, rising from its note
+//               on, and through a movable wire to its channel, its sinks:
+//               the pitch, oscillator 2's pitch, the cutoff, the gain and
+//               each oscillator's pulse width, with the LFOs' swings in
+//               them, each weighed by the voice's fade
 //
 // Every channel is wired alike and every voice alike, whatever its preset,
 // so the graph finds them to be copies and loops over them. Each of a
@@ -175,11 +176,17 @@ public:
     // ---- events ------------------------------------------------------------
 
     // A key struck: `note` is its MIDI number, `velocity` runs from 0 to 1,
-    // the hardest. Every note on gets a voice of its own, so a key struck
-    // again sounds over its last tail.
+    // the hardest. In Poly every note on gets a voice of its own, so a key
+    // struck again sounds over its last tail; in Legato and Mono the part
+    // plays on one voice, a held key's stack above the newer keys.
     void note_on(int channel, int note, float velocity);
     // A key let go: the oldest keystroke of that note still held is released.
     void note_off(int channel, int note);
+    // The sustain pedal of the channel, for its mono modes: while it is down
+    // a key's note off leaves the key in the stack and the voice sounding;
+    // up, the voice settles on the newest key still down or releases. Poly
+    // parts hold their notes back in the synth model and ignore this.
+    void sustain_pedal(int channel, bool down);
     // Every held note of the channel is released.
     void all_notes_off(int channel);
     // Every voice of the channel is silent at once.
@@ -309,6 +316,9 @@ public:
             // loads, and nothing writes it again
             std::array<Wire, channel_lfo_count> phase;
             Wire bend, cutoff_base, key_track, mod_cut_amount, mod_pit_amount;
+            // The glide's rate, a dword: the fraction of the distance left
+            // a pass, zero in Poly and with glide off.
+            Wire glide_rate;
             // the pulse widths, where an LFO moves them: what a voice's
             // swing is around
             std::array<Wire, PRESET_NUM_OSC> duty_base;
@@ -326,7 +336,13 @@ public:
 
         struct Voice {
             Wire channel; // movable: the address of a channel
+            // The note it is played at, a dword: the target the glide slides
+            // the state toward, on the channel's rate.
             Wire note;
+            // The glided note, a dword the program keeps: the engine writes
+            // it to the note when the note does not glide, and leaves it to
+            // slide when it does.
+            Wire glide;
             std::array<Wire, envelope_count> velocity; // an envelope's amount
             // How much of each of its channel's LFOs the voice takes, a
             // dword the program keeps: the engine writes it to nothing at a
@@ -462,16 +478,31 @@ private:
     void mod_envelope(int c, Writes &writes) const;
     void cutoff(int c, Writes &writes) const;
     void pitch_bend(int c, Writes &writes) const;
+    void glide_rate(int c, Writes &writes) const;
     void lfo(int c, int which, Writes &writes) const;
     void sound(int c, Writes &writes) const;
 
     // A voice's words.
     void velocity_amounts(int v, Writes &writes) const;
+    void write_pitch(int v, int note, bool glide, Writes &writes) const;
     void enter(int v, int stage, Writes &writes) const;
     void silence(int v, Writes &writes) const;
     void release(int v, Writes &writes);
     void point(int v);
     int pick_voice() const;
+
+    // The mono modes: one voice the channel plays and the held keys above.
+    struct HeldKey {
+        uint8_t note     = 0;
+        uint8_t velocity = 0;     // the MIDI velocity, 0 to 127
+        bool down        = false; // false: the pedal holds it after its key
+    };
+    void push_held(int c, int note, uint8_t velocity);
+    void move_voice(int v, int c, int note, float velocity, bool restart,
+                    bool glide, Writes &writes);
+    void mono_note_on(int c, int note, float velocity);
+    void mono_note_off(int c, int note);
+    void settle(int c);
 
     Link &link_;
     std::unique_ptr<Wired> wired_;
@@ -484,6 +515,10 @@ private:
     std::array<Voice, voice_count> voices_;
     std::array<std::optional<Pointing>, voice_count> pointed_;
     uint32_t order_ = 0; // counts the notes on and off
+
+    std::array<std::array<HeldKey, voice_count>, channel_count> held_;
+    std::array<int, channel_count> held_count_{};
+    std::array<bool, channel_count> sustain_{};
 };
 
 static_assert(

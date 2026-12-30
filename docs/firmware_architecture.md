@@ -82,12 +82,19 @@ engine's tree; a note on or off is the engine's event.
   values.
 - **Commits.** CC edits and the wheel are committed at most 66 times a
   second, whatever the CC rate, so a controller sweep cannot flood the link.
-  A pitch bend and a loaded preset are committed at once.
+  A pitch bend, a loaded preset and a change of play mode are committed at
+  once.
+- **Play modes.** CC 126/127 and 68 edit the part's `mode`. A change of
+  mode is committed at once and releases the channel's held notes (CC 126
+  and 127 as the standard says), so the next key already plays under the
+  new mode's rule.
 - **Sustain pedal** (CC 64): while it is down, a note off is held back,
   counted by its note, and the engine's voice stays held, its envelopes
   where they are. Pedal up sends every note off it held back; a key struck
   again while the pedal holds its last strike gets a voice of its own, and
-  the note offs release the strikes oldest first.
+  the note offs release the strikes oldest first. A mono part's pedal is
+  the engine's: the note offs go through and the engine's key stack holds
+  the key.
 
 ## sound engine
 
@@ -106,14 +113,20 @@ CSP's memory or holds a voice number.
   compares each channel with what it committed last, converts what changed
   to words and hands them to the link as one batch, which is one swap.
 - **Events.** `note_on(channel, note, velocity)`, `note_off(channel, note)`,
-  `all_notes_off(channel)` and `all_sound_off(channel)`. An event is sent at
-  once, with the parameters last committed.
+  `sustain_pedal(channel, down)`, `all_notes_off(channel)` and
+  `all_sound_off(channel)`. An event is sent at once, with the parameters
+  last committed.
 - **Voices.** The engine keeps the voices (Voice lifecycle, below): it picks
   the voice for a note, pairs a note off with its note on, gates the
   envelopes, moves the voice's wire to its channel, points its partials at
   that channel's sinks, and strokes the note-on into the pipeline
   (`STROKE`, memory_map.md) so the voice starts with no filter or limiter
-  state of the last note it carried.
+  state of the last note it carried. In Legato and Mono a channel plays on
+  one voice (the one that last played it, held or releasing) and keeps a
+  stack of its held keys, newest last, last-note priority: an overlapping
+  key in Legato writes the new note without the attack, the stroke or the
+  fades, while Mono starts them again on every key; releasing the top key
+  returns to the next held one.
 - **Wiring.** The engine builds the DSP graph (`csp/dsp_graph.hpp`) with
   loops, and the synth's sizes are its: 16 channels, 32 voices of 8
   partials. A graph is wired for a set of paths (`Wiring::Paths`: what a
@@ -138,6 +151,16 @@ CSP's memory or holds a voice number.
   passes, set with the LFO's other words. The engine writes a voice's fades
   to nothing at its note-on, with the attack, and nothing after: a delay
   turned under a held note changes the slope from where the fade is.
+- **The glide.** The pitch's slide is the program's too: a voice's glide
+  state is a dword the program keeps (one pass's fraction of the distance
+  left, `glide += (note − glide) × rate`), the note word is the target,
+  and the channel's rate word is `csp::envelope_rate` of the preset's
+  `glide` over ln(1000), zero in Poly and with glide off. Pitch and key
+  tracking both read the glided note. The engine writes the state with a
+  note that does not glide (Poly, glide off, a key struck alone under
+  Auto, the first note of a silent voice) and leaves it with one that
+  does; the state's write is forced, as an envelope's level's, because the
+  CSP has moved it since.
 - **Rewire and reload.** The first commit, and a commit of a tree with
   other paths than the wired ones, wires a graph for the tree's paths, has
   it build its program and loads it with every word the engine owns: a
@@ -220,6 +243,20 @@ different facts:
   level-sensitive gate, so a voice stolen while held gets a new attack
   like any other, from the level it is at, whichever preset or channel
   takes it.
+- **Legato and Mono.** In these two play modes a channel has one voice and
+  a stack of its held keys (newest last, as deep as the voice pool),
+  last-note priority. A key pressed while another is held pushes onto the
+  stack and plays the channel's voice: Legato writes the new note and
+  leaves the envelopes, the fades and the first key's velocity; Mono writes
+  the attack and the fades, strokes the voice and takes the new velocity.
+  A note-off of a key below the top only removes it; the top key's off
+  settles on the next key still held, the same way (Mono with a new attack
+  and its stored velocity, Legato without), or releases the voice when the
+  stack is empty. While the sustain pedal is down a note-off leaves its key
+  in the stack, held by the pedal; on pedal up the keys the pedal let go
+  fall out and the voice settles once, on the newest key still down or in
+  release. A change of play mode clears the stack and releases the held
+  voices.
 
 ## Preset storage
 

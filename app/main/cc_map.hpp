@@ -48,6 +48,8 @@ struct Knobs {
     DepthKnobs lfo_depth[PRESET_NUM_LFO];
     // CC 9: none until it is moved or the preset is read back.
     std::optional<uint8_t> wheel_amount;
+    // CC 68: the mode the legato switch returns to when it goes off.
+    play_mode_t legato_return = PLAY_POLY;
 };
 
 // A CC into the preset and the knobs. False when it is not a preset CC: the
@@ -66,7 +68,7 @@ using Emit = void (*)(uint8_t cc, uint8_t value, void *user);
 void dump(const preset_t &preset, const Knobs &knobs, Emit emit, void *user);
 
 // The messages a dump emits, the same number whatever the preset.
-inline constexpr int dump_messages = 50;
+inline constexpr int dump_messages = 54;
 
 // The CCs of a channel's strip, which are no preset's: the volume (7), the
 // pan (10) and the two effects sends (91, 93). A CC into the strip, false

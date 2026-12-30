@@ -226,6 +226,19 @@ float lfo_delay_of(int value) {
     return preset_units::lfo_delay.high * turn * turn;
 }
 
+// Portamento time: CC 5. 0 is off; 1 … 127 an equal-ratio law from 31.25 ms
+// (a 1/64 note at 120 BPM) to 10 s: 0.03125 × 320^((v − 1) / 126) s, 4.68 %
+// a step. Every position shifts the time by the same ratio.
+constexpr float glide_floor = 0.03125f;
+float glide_of(int value) {
+    if (value == 0) {
+        return 0.0f;
+    }
+    return glide_floor
+           * std::pow(preset_units::glide.high / glide_floor,
+                      static_cast<float>(value - 1) / 126.0f);
+}
+
 // ---- the LFO depth knobs ----------------------------------------------------------------------
 //
 // Coarse and Fine make one depth: Coarse counts whole units of span, several
@@ -389,6 +402,31 @@ bool apply(preset_t &preset, Knobs &knobs, uint8_t cc, uint8_t value) {
     case 31:
         preset.filter.key_track = key_track_of(value);
         return true;
+    case 5:
+        preset.part.glide = glide_of(value);
+        return true;
+    case 65:
+        preset.part.glide_auto = value >= 64;
+        return true;
+    case 68:
+        if (value >= 64) {
+            if (preset.part.mode != PLAY_LEGATO) {
+                knobs.legato_return = preset.part.mode;
+                preset.part.mode    = PLAY_LEGATO;
+            }
+        } else if (preset.part.mode == PLAY_LEGATO) {
+            preset.part.mode = knobs.legato_return;
+        }
+        return true;
+    case 126:
+        preset.part.mode = PLAY_MONO;
+        return true;
+    case 127:
+        if (value != 0) {
+            return false;
+        }
+        preset.part.mode = PLAY_POLY;
+        return true;
 
     // ---- the oscillators and the voice structure ----
     case 20:
@@ -536,6 +574,8 @@ Knobs knobs_of(const preset_t &preset) {
                 lfo_knobs_of(preset.lfo[i].destination, preset.lfo[i].depth);
     }
     knobs.wheel_amount = wheel_amount_knob(preset);
+    knobs.legato_return =
+            preset.part.mode == PLAY_LEGATO ? PLAY_POLY : preset.part.mode;
     return knobs;
 }
 
@@ -558,7 +598,16 @@ void dump_lfo(const preset_t &preset, const Knobs &knobs, int i, Emit emit,
 } // namespace
 
 void dump(const preset_t &preset, const Knobs &knobs, Emit emit, void *user) {
-    // global
+    // global: the play mode as the mode behind Legato and then the legato
+    // switch itself, so a replay lands on the same mode and the same return
+    // mode; the portamento's time and its auto switch
+    const play_mode_t behind_legato = preset.part.mode == PLAY_LEGATO
+                                              ? knobs.legato_return
+                                              : preset.part.mode;
+    emit(behind_legato == PLAY_MONO ? 126 : 127, 0, user);
+    emit(68, preset.part.mode == PLAY_LEGATO ? 127 : 0, user);
+    emit(5, nearest(glide_of, preset.part.glide), user);
+    emit(65, preset.part.glide_auto ? 127 : 0, user);
     emit(119, nearest(volume_of, preset.part.gain), user);
     emit(101, 0, user);
     emit(100, 0, user);
