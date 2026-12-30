@@ -86,7 +86,13 @@ License: CERN-OHL-S v2
 
 - A synthesiser is a 3D renderer for music. A raytracer that traces no rays has failed, however green its tests: a sample is to a sound what a pixel is to a picture.
 
-- What works for the eye often works for the ear. The two senses share their machinery: a logarithmic response, masking, and a common-and-difference split (luma and chroma, mid and side). A method proven in pictures is a candidate for sound and vice versa. A candidate is tried against what it would replace, in simulation or on the instrument, before it is believed.
+- A method proven in one domain is a candidate in another, the eye and the ear above all: the two senses share their machinery (a logarithmic response, masking, a common-and-difference split). A candidate is tried against what it would replace, in simulation or on the instrument, before it is believed. Reminders, as pairs:
+  - Luma and chroma; mid and side.
+  - Supersampling a picture; oversampling an oscillator.
+  - A mipmap; the size of an FFT, a wavetable band-limited per octave.
+  - GLSL's `mix` and `smoothstep`; a crossfade, a curve eased at both ends.
+  - CIE XYZ and CIELAB, a colour as three numbers on an even scale; a sound's spectral shape and envelope (tristimulus, the mel scale).
+  - A slow serial port's FIFO; the buffer between two stages of a DSP pipeline.
 
 - A voice is a little monophonic synthesiser of its own that just happens to be controlled by the same channel as the others: they meet at the channel and nowhere else.
 
