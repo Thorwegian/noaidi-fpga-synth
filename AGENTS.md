@@ -12,6 +12,8 @@
 
 - Every take carries a control that must not move and a known value that must be right.
 
+- Plot what a run gave and look at the picture, the same one the human gets. A plot shows a mistake; it does not say how something sounds.
+
 - Agents write canonical C++ with the STL, *never* janky C hacks (C-style buffer juggling, sentinel values). C++ where it protects (RAII, std::string/std::string_view, std::optional, strong types, no raw buffers); a libc or POSIX call where it is the precise tool for the job (strcasestr, fsync, rename): chip (newlib) and host (glibc) are both POSIX. C code that does not conform goes on the agent's task list: agents *will* port C modules to C++ at every chance (dependencies excepted).
 
 - Check what the processor does before using a function. The ESP32-S3's FPU has no transcendental functions (sine, cosine, exponential, power, logarithm): none where samples, chunks or messages are processed.
@@ -83,6 +85,8 @@ License: CERN-OHL-S v2
 # Paradigms
 
 - A synthesiser is a 3D renderer for music. A raytracer that traces no rays has failed, however green its tests: a sample is to a sound what a pixel is to a picture.
+
+- What works for the eye often works for the ear. The two senses share their machinery: a logarithmic response, masking, and a common-and-difference split (luma and chroma, mid and side). A method proven in pictures is a candidate for sound and vice versa. A candidate is tried against what it would replace, in simulation or on the instrument, before it is believed.
 
 - A voice is a little monophonic synthesiser of its own that just happens to be controlled by the same channel as the others: they meet at the channel and nowhere else.
 
