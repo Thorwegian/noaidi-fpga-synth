@@ -99,7 +99,7 @@ static midi_parser_t s_ble_parser;
 // the BLE-MIDI framing needs. 4 KB ≈ 8 max-MTU packets or hundreds of
 // typical 5-byte ones.
 #define BLE_RX_RB_SIZE    4096
-#define BLE_RX_TASK_STACK 3072
+#define BLE_RX_TASK_STACK 2048
 static RingbufHandle_t s_rx_rb;
 static uint32_t s_rx_drops;
 

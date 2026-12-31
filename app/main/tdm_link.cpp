@@ -688,12 +688,12 @@ void tdm_link_init(void) {
     // deadlines the firmware has (task_priority.h): nothing that can wait
     // runs ahead of the bus on core 0, and the effects task has core 1 to
     // itself.
-    if (xTaskCreatePinnedToCore(tdm_task, "tdm_link", 6144, nullptr,
+    if (xTaskCreatePinnedToCore(tdm_task, "tdm_link", 3584, nullptr,
                                 TASK_PRIORITY_AUDIO_BUS, nullptr, 0)
         != pdPASS) {
         ESP_ERROR_CHECK(ESP_ERR_NO_MEM);
     }
-    if (xTaskCreatePinnedToCore(effects_task, "effects", 6144, nullptr,
+    if (xTaskCreatePinnedToCore(effects_task, "effects", 3584, nullptr,
                                 TASK_PRIORITY_EFFECTS, nullptr, 1)
         != pdPASS) {
         ESP_ERROR_CHECK(ESP_ERR_NO_MEM);

@@ -324,6 +324,13 @@ histories, a program's image), goes to the PSRAM. What is touched
 very rarely could go to the file system, and does not while the PSRAM has
 room.
 
+A task's stack is sized from what the task has used: the deepest use `tasks`
+has shown after the passes and the soaks of `tools/lab` have run in one boot,
+plus at least 1 KiB, rounded up to half a KiB. A stack that would gain less
+than 1 KiB by it keeps its size. So does one whose deep paths have not all
+been run (TinyUSB's task, with the sound card's streams open), and so do
+ESP-IDF's own tasks.
+
 What tells the two apart on a running synth:
 
 - `mem` on the console prints them on a line each: what is free, the least

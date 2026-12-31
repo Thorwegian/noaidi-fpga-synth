@@ -38,7 +38,7 @@ namespace {
 
 constexpr const char *tag = "engine_link";
 
-constexpr int task_stack = 4096;
+constexpr int task_stack = 2560;
 // 1 kHz control rate. Paced by an esp_timer notifying the task, so the rate
 // does not depend on the FreeRTOS tick (CONFIG_FREERTOS_HZ, pinned to 1000
 // in sdkconfig.defaults).

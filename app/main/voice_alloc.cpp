@@ -47,7 +47,7 @@ namespace {
 constexpr const char *tag = "voice_alloc";
 
 constexpr int queue_length = 64;
-constexpr int task_stack   = 6144;
+constexpr int task_stack   = 3072;
 
 // The sound engine. The voice task alone sets its parameters, commits and
 // sends its events: every other task hands its preset over through the
