@@ -45,7 +45,7 @@ inline constexpr int delay_param_feedback   = 2; // 0..127 -> 0..0.95
 inline constexpr int delay_param_lowpass    = 3; // 0..127 -> 500 Hz..20 kHz
 inline constexpr int delay_param_highpass   = 4; // 0..127 -> 20 Hz..2 kHz
 inline constexpr int chorus_param_rate      = 0; // 0..127 -> 0.05..2.0 Hz
-inline constexpr int reverb_param_decay     = 0; // 0..127 -> 0.3..2.0 s
+inline constexpr int reverb_param_decay     = 0; // 0..127 -> 0.3..8.0 s
 inline constexpr int reverb_param_lowpass   = 1; // 0..127 -> 500 Hz..20 kHz
 inline constexpr int reverb_param_highpass  = 2; // 0..127 -> 20 Hz..2 kHz
 
@@ -53,8 +53,8 @@ inline constexpr int reverb_param_highpass  = 2; // 0..127 -> 20 Hz..2 kHz
 inline constexpr uint8_t delay_feedback_default = 47;
 // 36/127 of the rate range is 0.60 Hz, the Chorus's default.
 inline constexpr uint8_t chorus_rate_default = 36;
-// 90/127 of the decay range is 1.50 s, the plate's default.
-inline constexpr uint8_t reverb_decay_default = 90;
+// 20/127 of the decay range is 1.51 s, the plate's default.
+inline constexpr uint8_t reverb_decay_default = 20;
 // The tone corners' defaults: the Delay's loop passes 303 Hz to 4.96 kHz,
 // the plate 351 Hz to 3.50 kHz.
 inline constexpr uint8_t delay_lowpass_default   = 79;
@@ -71,7 +71,7 @@ inline float chorus_rate_from_param(uint8_t value) {
 }
 
 inline float reverb_decay_from_param(uint8_t value) {
-    return 0.3f + static_cast<float>(value) / 127.0f * 1.7f;
+    return 0.3f + static_cast<float>(value) / 127.0f * 7.7f;
 }
 
 // A tone corner in Hz, on a logarithmic scale: the low-pass from 500 Hz to

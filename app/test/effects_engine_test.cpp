@@ -160,18 +160,18 @@ int main() {
     {
         effects::Scene plate;
         effects::select_effect(plate.send[1], effects::Id::reverb);
-        check(plate.send[1].param[effects::reverb_param_decay] == 90,
-              "selecting the Reverb loads decay 1.50 s");
+        check(plate.send[1].param[effects::reverb_param_decay] == 20,
+              "selecting the Reverb loads decay 1.51 s");
         effects::Engine engine;
         engine.configure(plate, 120.0f);
-        // the Reverb's wet is one block late (2*Reverb::block samples at
-        // 48 kHz): 300 chunks (4800 samples) reach it
-        const Wet wet = run(engine, 300, 1);
+        // 400 chunks (6400 samples): the Reverb's taps and the start of
+        // its convolved response
+        const Wet wet = run(engine, 400, 1);
         float peak    = 0.0f;
         for (float v : wet.left) {
             peak = std::fmax(peak, std::fabs(v));
         }
-        std::printf("  reverb: wet peak over 300 chunks %.4f\n", peak);
+        std::printf("  reverb: wet peak over 400 chunks %.4f\n", peak);
         // The plate spreads the impulse's energy over the whole decay as
         // noise, and the output low-pass's twin rounds it off: the wet's
         // peak is about a hundredth of the impulse.

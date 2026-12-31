@@ -493,18 +493,33 @@ subtract = linear scaling) and just gains a sensitivity amount.
   36 dB under full scale, cross-faded in and out, while the effects stand
   still and the USB sound card's capture is silent
   ([firmware_architecture.md](firmware_architecture.md), "The save
-  sound"). The Reverb is an impulse convolution: uniform
-  partitioned overlap-add FFT (esp-dsp), blocks of 1024, the partitions'
-  spectra stored 16-bit in the PSRAM (one response table, one history a
-  channel), the products of all partitions but the first summed in slices
-  while the block's input arrives. Its impulse response is exponentially decaying white noise
-  (a random sign at every sample, every sample the envelope's size),
-  60 dB down at the decay time, with the plate's high-pass (a parameter of
-  the Reverb, 350 Hz as it loads) applied to the response as it is generated.
-  The plate's low-pass (a parameter too, 3.5 kHz as it loads) is the one
-  pole ahead of the decimation to 24 kHz, so it moves without a new
-  response. A new decay or high-pass is built once the two have been still
-  for 250 ms; every other effect parameter follows at once. The bring-up sources still answer to the console:
+  sound"). The Reverb is an impulse convolution at 24 kHz: the send is
+  decimated by two behind a one-pole 10 kHz low-pass and the wet
+  interpolated back. The convolution is a uniform partitioned overlap-add
+  FFT (esp-dsp), in blocks of 2048 for a decay up to 3.0 s and of 4096
+  above it, to 8.0 s: the multiply-accumulate's cost goes as the decay over
+  the block. A transform of two blocks of real samples is an FFT of one
+  block's worth of complex points (`fft_complex.hpp`), which keeps its
+  working buffer in the chip's own RAM at the size a block of 2048 needs.
+  The partitions' spectra are stored 16-bit in the PSRAM (one response
+  table, one history a channel). The response's first two blocks are not
+  convolved: taps on a delay line of the send stand in for them as early
+  reflections, one every 256 samples (16 of them, or 32), so the wet
+  starts with the send, and every partition that is convolved meets a
+  block already in hand: the transforms and the products for the next wet
+  block are done in steps while that block's input arrives. The impulse
+  response is exponentially decaying white noise (a random sign at every
+  sample, every sample the envelope's size), 60 dB down at the decay time,
+  with the plate's high-pass (a parameter of the Reverb, 350 Hz as it
+  loads) and its low-pass (a parameter too, 3.5 kHz as it loads) applied to
+  the response as it is generated. The low-pass is one pole whose corner
+  falls six octaves across the decay, from the corner that is set to a
+  sixty-fourth of it, so the top of the tail dies before its bottom, as a
+  room's does; the taps take the high-pass and one pole at the set corner.
+  A new decay, high-pass or low-pass is built once the three have been
+  still for 250 ms, and the wet is silent while it is built (0.15 s at a
+  decay of 2 s, 0.38 s at 6 s, 0.51 s at 8 s, on the board); every other
+  effect parameter follows at once. The bring-up sources still answer to the console:
   `tdm echo send1|send2|off|probe`, delayed by `tdm delay <ms>` (0 to
   1000).
 - **Output low-pass** (`output_lpf.sv`): a one-pole 6 dB/oct lowpass on the

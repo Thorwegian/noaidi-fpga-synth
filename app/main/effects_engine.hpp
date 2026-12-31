@@ -54,9 +54,9 @@ class Engine {
 public:
     static constexpr std::size_t frames = 16;
     // A knob sweep sends a value per step, and every step of the plate's
-    // decay or high-pass wants a new response: the plate waits until the
-    // two have been still for 250 ms of frames, so one turn of a knob
-    // costs one rebuild.
+    // decay or of a tone corner wants a new response: the plate waits
+    // until the three have been still for 250 ms of frames, so one turn of
+    // a knob costs one rebuild.
     static constexpr std::size_t response_hold = 12000;
 
     Engine() {
@@ -70,7 +70,6 @@ public:
             channel.set_coefficient(output_lowpass_coefficient);
         }
         // Nothing rings yet: the plate takes its numbers without the hold.
-        reverb_.set_lowpass(tables_.lowpass[plate_lowpass_]);
         build_response();
     }
 
@@ -123,15 +122,13 @@ public:
                     const uint8_t decay    = slot.param[reverb_param_decay];
                     const uint8_t highpass = slot.param[reverb_param_highpass];
                     const uint8_t lowpass  = slot.param[reverb_param_lowpass];
-                    if (decay != plate_decay_ || highpass != plate_highpass_) {
+                    if (decay != plate_decay_ || highpass != plate_highpass_
+                        || lowpass != plate_lowpass_) {
                         plate_decay_    = decay;
                         plate_highpass_ = highpass;
+                        plate_lowpass_  = lowpass;
                         response_still_ = 0;
                         response_due_   = true;
-                    }
-                    if (lowpass != plate_lowpass_) {
-                        plate_lowpass_ = lowpass;
-                        reverb_.set_lowpass(tables_.lowpass[lowpass]);
                     }
                 }
                 break;
@@ -213,7 +210,8 @@ public:
 private:
     void build_response() {
         reverb_.set_response(reverb_decay_from_param(plate_decay_),
-                             highpass_from_param(plate_highpass_));
+                             highpass_from_param(plate_highpass_),
+                             lowpass_from_param(plate_lowpass_));
         response_due_ = false;
     }
 
